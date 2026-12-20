@@ -1,0 +1,243 @@
+task {
+  buf data[1048576];
+  words iv:u64[8];
+  words perm[16];
+  words cv_stack:u64[432];
+  words st:u64[16];
+  words mm:u64[16];
+  words tmp:u64[16];
+  words bwords:u64[16];
+  words bout:u64[16];
+  words chunk_cv:u64[8];
+  words new_cv:u64[8];
+  words pwords:u64[16];
+  words pout:u64[16];
+  buf out[128];
+
+  proc init_consts() {
+    iv[0] = 1779033703u;
+    iv[1] = 3144134277u;
+    iv[2] = 1013904242u;
+    iv[3] = 2773480762u;
+    iv[4] = 1359893119u;
+    iv[5] = 2600822924u;
+    iv[6] = 528734635u;
+    iv[7] = 1541459225u;
+
+    perm[0] = 2; perm[1] = 6; perm[2] = 3; perm[3] = 10;
+    perm[4] = 7; perm[5] = 0; perm[6] = 4; perm[7] = 13;
+    perm[8] = 1; perm[9] = 11; perm[10] = 12; perm[11] = 5;
+    perm[12] = 9; perm[13] = 14; perm[14] = 15; perm[15] = 8;
+    return 0;
+  }
+
+  proc rotr32(x:u64, n):u64 {
+    let v = bit(x, 4294967295u);
+    return bit(bor(ushr(v, n), shl(v, 32 - n)), 4294967295u);
+  }
+
+  proc g_fn(a, b, c, d, mx:u64, my:u64) {
+    let m32 = 4294967295u;
+    var sa = bit(wrap_add(wrap_add(st[a], st[b]), mx), m32);
+    var sd = rotr32(bxor(st[d], sa), 16);
+    var sc = bit(wrap_add(st[c], sd), m32);
+    var sb = rotr32(bxor(st[b], sc), 12);
+    sa = bit(wrap_add(wrap_add(sa, sb), my), m32);
+    sd = rotr32(bxor(sd, sa), 8);
+    sc = bit(wrap_add(sc, sd), m32);
+    sb = rotr32(bxor(sb, sc), 7);
+    st[a] = sa;
+    st[b] = sb;
+    st[c] = sc;
+    st[d] = sd;
+    return 0;
+  }
+
+  proc compress_common(counter:u64, block_len:u64, flags:u64) {
+    st[8] = iv[0];
+    st[9] = iv[1];
+    st[10] = iv[2];
+    st[11] = iv[3];
+    st[12] = bit(counter, 4294967295u);
+    st[13] = ushr(counter, 32);
+    st[14] = block_len;
+    st[15] = flags;
+
+    var r = 0;
+    while r < 7 {
+      g_fn(0, 4, 8, 12, mm[0], mm[1]);
+      g_fn(1, 5, 9, 13, mm[2], mm[3]);
+      g_fn(2, 6, 10, 14, mm[4], mm[5]);
+      g_fn(3, 7, 11, 15, mm[6], mm[7]);
+      g_fn(0, 5, 10, 15, mm[8], mm[9]);
+      g_fn(1, 6, 11, 12, mm[10], mm[11]);
+      g_fn(2, 7, 8, 13, mm[12], mm[13]);
+      g_fn(3, 4, 9, 14, mm[14], mm[15]);
+      if r < 6 {
+        var i = 0;
+        while i < 16 {
+          tmp[i] = mm[perm[i]];
+          i += 1;
+        }
+        i = 0;
+        while i < 16 {
+          mm[i] = tmp[i];
+          i += 1;
+        }
+      }
+      r += 1;
+    }
+    return 0;
+  }
+
+  proc hash_chunk_1024(chunk_off, chunk_counter:u64) {
+    var i = 0;
+    while i < 8 {
+      chunk_cv[i] = iv[i];
+      i += 1;
+    }
+    var b = 0;
+    while b < 16 {
+      let bp = chunk_off + shl(b, 6);
+      i = 0;
+      while i < 16 {
+        bwords[i] = u64(load32(data, bp + shl(i, 2)));
+        i += 1;
+      }
+      var fl = 0u;
+      if b == 0 { fl = bor(fl, 1u); }
+      if b == 15 { fl = bor(fl, 2u); }
+      i = 0;
+      while i < 8 {
+        st[i] = chunk_cv[i];
+        i += 1;
+      }
+      i = 0;
+      while i < 16 {
+        mm[i] = bwords[i];
+        i += 1;
+      }
+      compress_common(chunk_counter, 64u, fl);
+      i = 0;
+      while i < 8 {
+        let hi = st[i + 8];
+        bout[i] = bxor(st[i], hi);
+        bout[i + 8] = bxor(hi, chunk_cv[i]);
+        i += 1;
+      }
+      i = 0;
+      while i < 8 {
+        chunk_cv[i] = bout[i];
+        i += 1;
+      }
+      b += 1;
+    }
+    i = 0;
+    while i < 8 {
+      new_cv[i] = chunk_cv[i];
+      i += 1;
+    }
+    return 0;
+  }
+
+  proc parent_compress(flags:u64) {
+    var i = 0;
+    while i < 8 {
+      st[i] = iv[i];
+      i += 1;
+    }
+    i = 0;
+    while i < 16 {
+      mm[i] = pwords[i];
+      i += 1;
+    }
+    compress_common(0u, 64u, flags);
+    i = 0;
+    while i < 8 {
+      let hi = st[i + 8];
+      pout[i] = bxor(st[i], hi);
+      pout[i + 8] = bxor(hi, iv[i]);
+      i += 1;
+    }
+    return 0;
+  }
+
+  proc put_hex_byte(pos, val):i64 {
+    let hi = shr(val, 4);
+    let lo = bit(val, 15);
+    var ch = 48 + hi;
+    if hi >= 10 { ch = 87 + hi; }
+    out[pos] = ch;
+    var cl = 48 + lo;
+    if lo >= 10 { cl = 87 + lo; }
+    out[pos + 1] = cl;
+    return pos + 2;
+  }
+
+  proc main() {
+    init_consts();
+    let buf_len = 1048576;
+    var i = 0;
+    while i < buf_len {
+      let v = bxor(u64(i * 31 + 17), u64(shr(i, 7)));
+      data[i] = i64(bit(v, 255u));
+      i += 1;
+    }
+
+    var stack_len = 0;
+    var chunk_counter = 0u;
+    var rep = 0;
+    while rep < 128 {
+      var off = 0;
+      while off < buf_len {
+        hash_chunk_1024(off, chunk_counter);
+        chunk_counter += 1u;
+        var total_chunks = chunk_counter;
+        while bit(total_chunks, 1u) == 0u {
+          stack_len -= 1;
+          let sbase = shl(stack_len, 3);
+          var k = 0;
+          while k < 8 {
+            pwords[k] = cv_stack[sbase + k];
+            pwords[k + 8] = new_cv[k];
+            k += 1;
+          }
+          var fl = 4u;
+          if total_chunks == 131072u && stack_len == 0 {
+            fl = bor(fl, 8u);
+          }
+          parent_compress(fl);
+          k = 0;
+          while k < 8 {
+            new_cv[k] = pout[k];
+            k += 1;
+          }
+          total_chunks = ushr(total_chunks, 1);
+        }
+        let sbase = shl(stack_len, 3);
+        var k = 0;
+        while k < 8 {
+          cv_stack[sbase + k] = new_cv[k];
+          k += 1;
+        }
+        stack_len += 1;
+        off += 1024;
+      }
+      rep += 1;
+    }
+
+    var pos = put(out, 0, "RESULT=");
+    var w = 0;
+    while w < 8 {
+      let word = cv_stack[w];
+      pos = put_hex_byte(pos, i64(bit(word, 255u)));
+      pos = put_hex_byte(pos, i64(bit(ushr(word, 8), 255u)));
+      pos = put_hex_byte(pos, i64(bit(ushr(word, 16), 255u)));
+      pos = put_hex_byte(pos, i64(bit(ushr(word, 24), 255u)));
+      w += 1;
+    }
+    out[pos] = 10;
+    write(1, out, 0, pos + 1);
+    return 0;
+  }
+}

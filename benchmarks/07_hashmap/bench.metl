@@ -1,0 +1,247 @@
+task {
+  words k0:u64[4194304];
+  words v0:u64[4194304];
+  buf s0[4194304];
+
+  words k1:u64[4194304];
+  words v1:u64[4194304];
+  buf s1[4194304];
+
+  var cur;
+  var cap;
+  var count;
+  var used;
+  var out_val:u64;
+  buf out[128];
+
+  proc mix64(x:u64):u64 {
+    var z = wrap_add(x, 11400714819323198485u);
+    z = wrap_mul(bxor(z, ushr(z, 30)), 13787848793156543929u);
+    z = wrap_mul(bxor(z, ushr(z, 27)), 10723151780598845931u);
+    return bxor(z, ushr(z, 31));
+  }
+
+  proc hm_rehash(new_cap) {
+    let ocap = cap;
+    let new_mask = u64(new_cap - 1);
+    if cur == 0 {
+      var ci = 0;
+      while ci < new_cap {
+        s1[ci] = 0;
+        ci += 1;
+      }
+      var i = 0;
+      while i < ocap {
+        if s0[i] == 1 {
+          let key = k0[i];
+          let val = v0[i];
+          var idx = i64(bit(mix64(key), new_mask));
+          while s1[idx] != 0 {
+            idx = i64(bit(u64(idx + 1), new_mask));
+          }
+          k1[idx] = key;
+          v1[idx] = val;
+          s1[idx] = 1;
+        }
+        i += 1;
+      }
+      cur = 1;
+    } else {
+      var ci = 0;
+      while ci < new_cap {
+        s0[ci] = 0;
+        ci += 1;
+      }
+      var i = 0;
+      while i < ocap {
+        if s1[i] == 1 {
+          let key = k1[i];
+          let val = v1[i];
+          var idx = i64(bit(mix64(key), new_mask));
+          while s0[idx] != 0 {
+            idx = i64(bit(u64(idx + 1), new_mask));
+          }
+          k0[idx] = key;
+          v0[idx] = val;
+          s0[idx] = 1;
+        }
+        i += 1;
+      }
+      cur = 0;
+    }
+    cap = new_cap;
+    used = count;
+    return 0;
+  }
+
+  proc hm_put(key:u64, val:u64) {
+    if (used + 1) * 10 >= cap * 7 {
+      var next_cap = cap * 2;
+      if count * 2 < cap { next_cap = cap; }
+      hm_rehash(next_cap);
+    }
+    let mask = u64(cap - 1);
+    var idx = i64(bit(mix64(key), mask));
+    var first_tomb = -1;
+    if cur == 0 {
+      var done = 0;
+      while done == 0 {
+        let st = s0[idx];
+        if st == 0 {
+          var slot = idx;
+          if first_tomb != -1 {
+            slot = first_tomb;
+          } else {
+            used += 1;
+          }
+          k0[slot] = key;
+          v0[slot] = val;
+          s0[slot] = 1;
+          count += 1;
+          done = 1;
+        } else {
+          if st == 1 && k0[idx] == key {
+            v0[idx] = val;
+            done = 1;
+          } else {
+            if st == 2 && first_tomb == -1 {
+              first_tomb = idx;
+            }
+            idx = i64(bit(u64(idx + 1), mask));
+          }
+        }
+      }
+    } else {
+      var done = 0;
+      while done == 0 {
+        let st = s1[idx];
+        if st == 0 {
+          var slot = idx;
+          if first_tomb != -1 {
+            slot = first_tomb;
+          } else {
+            used += 1;
+          }
+          k1[slot] = key;
+          v1[slot] = val;
+          s1[slot] = 1;
+          count += 1;
+          done = 1;
+        } else {
+          if st == 1 && k1[idx] == key {
+            v1[idx] = val;
+            done = 1;
+          } else {
+            if st == 2 && first_tomb == -1 {
+              first_tomb = idx;
+            }
+            idx = i64(bit(u64(idx + 1), mask));
+          }
+        }
+      }
+    }
+    return 0;
+  }
+
+  proc hm_get(key:u64) {
+    let mask = u64(cap - 1);
+    var idx = i64(bit(mix64(key), mask));
+    if cur == 0 {
+      while true {
+        let st = s0[idx];
+        if st == 0 { return 0; }
+        if st == 1 && k0[idx] == key {
+          out_val = v0[idx];
+          return 1;
+        }
+        idx = i64(bit(u64(idx + 1), mask));
+      }
+    } else {
+      while true {
+        let st = s1[idx];
+        if st == 0 { return 0; }
+        if st == 1 && k1[idx] == key {
+          out_val = v1[idx];
+          return 1;
+        }
+        idx = i64(bit(u64(idx + 1), mask));
+      }
+    }
+    return 0;
+  }
+
+  proc hm_del(key:u64) {
+    let mask = u64(cap - 1);
+    var idx = i64(bit(mix64(key), mask));
+    if cur == 0 {
+      while true {
+        let st = s0[idx];
+        if st == 0 { return 0; }
+        if st == 1 && k0[idx] == key {
+          s0[idx] = 2;
+          count -= 1;
+          return 1;
+        }
+        idx = i64(bit(u64(idx + 1), mask));
+      }
+    } else {
+      while true {
+        let st = s1[idx];
+        if st == 0 { return 0; }
+        if st == 1 && k1[idx] == key {
+          s1[idx] = 2;
+          count -= 1;
+          return 1;
+        }
+        idx = i64(bit(u64(idx + 1), mask));
+      }
+    }
+    return 0;
+  }
+
+  proc main() {
+    cur = 0;
+    cap = 16;
+    count = 0;
+    used = 0;
+
+    var i = 0u;
+    while i < 1500000u {
+      hm_put(mix64(wrap_add(i, 1u)), wrap_add(wrap_mul(i, 3u), 7u));
+      i = wrap_add(i, 1u);
+    }
+    i = 0u;
+    var removed = 0;
+    while i < 500000u {
+      removed += hm_del(mix64(wrap_add(i, 1u)));
+      i = wrap_add(i, 1u);
+    }
+    if removed < 0 { return 2; }
+    i = 1500000u;
+    while i < 2000000u {
+      hm_put(mix64(wrap_add(i, 1u)), wrap_add(wrap_mul(i, 3u), 7u));
+      i = wrap_add(i, 1u);
+    }
+
+    var found = 0u;
+    var vsum = 0u;
+    i = 0u;
+    while i < 2000000u {
+      if hm_get(mix64(wrap_add(i, 1u))) != 0 {
+        found = wrap_add(found, 1u);
+        vsum = wrap_add(vsum, out_val);
+      }
+      i = wrap_add(i, 1u);
+    }
+
+    var pos = put(out, 0, "RESULT=");
+    pos = putnum(out, pos, count);
+    out[pos] = 58;
+    pos = putnum(out, pos + 1, found);
+    out[pos] = 58;
+    pos = putnum(out, pos + 1, vsum);
+    out[pos] = 10;
+    write(1, out, 0, pos + 1);
+    return 0;
+  }
+}

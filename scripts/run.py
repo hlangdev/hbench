@@ -282,6 +282,34 @@ def get_lang_specs(cc: str) -> dict[str, dict]:
             "compile": lambda src, out: ["alien", "--file", str(src), "-O2", "--out-elf", str(out)],
             "run": lambda src, out: [str(out)],
         },
+        "metl": {
+            "label": "Metal (metal)",
+            "ext": "metl",
+            "tool": "metal",
+            "version_cmd": ["metal", "--help"],
+            "compile": lambda src, out: (
+                ["metal", "build", str(src), "--io", "--workers", "--opt", "-o", str(out)]
+                if "_mt_" in src.parent.name
+                else ["metal", "build", str(src), "--io", "--opt", "-o", str(out)]
+            ),
+            "run": lambda src, out: [str(out)],
+        },
+        "swt": {
+            "label": "Sweat (sweat)",
+            "ext": "swt",
+            "tool": "sweat",
+            "version_cmd": ["sweat", "--version"],
+            "compile": lambda src, out: ["sweat", "build", str(src), "--release", "-o", str(out)],
+            "run": lambda src, out: [str(out)],
+        },
+        "fire": {
+            "label": "Fire (fire)",
+            "ext": "fire",
+            "tool": "fire",
+            "version_cmd": ["fire", "--version"],
+            "compile": lambda src, out: ["fire", "build", str(src), "-o", str(out)],
+            "run": lambda src, out: [str(out)],
+        },
     }
 
 
@@ -428,8 +456,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Run hbench cross-language benchmark suite.")
     parser.add_argument(
         "--langs",
-        default="c,zig,rs,d,v,go,cs,h,aln",
-        help="Comma-separated languages (c,zig,rs,d,v,go,cs,h,aln)",
+        default="c,zig,rs,d,v,go,cs,h,aln,metl,swt",
+        help="Comma-separated languages (c,zig,rs,d,v,go,cs,h,aln,metl,swt,fire)",
     )
     parser.add_argument("--cc", default="gcc", help="C compiler binary (default: gcc)")
     parser.add_argument(

@@ -1,0 +1,148 @@
+task {
+  buf img[2097152];
+  buf wout[24];
+  buf res[384];
+  buf out[128];
+
+  proc job(tid, n):i64 {
+    let width = 4096;
+    let height = 4096;
+    let max_iter = 256;
+    let row_bytes = 512;
+    let inv_w = 2.0f64 / f64(width);
+    let inv_h = 2.0f64 / f64(height);
+    let fnv_off = 14695981039346656037u;
+    let fnv_prime = 1099511628211u;
+    let mix = 11400714819323198485u;
+
+    var inside = 0u;
+    var total_iters = 0u;
+    var xor_hash = 0u;
+
+    var y = tid;
+    while y < height {
+      let ci = f64(y) * inv_h - 1.0f64;
+      let row_off = y * row_bytes;
+      var byte_acc = 0;
+      var rh = bxor(fnv_off, wrap_mul(u64(y + 1), mix));
+      var x = 0;
+      while x < width {
+        let cr = f64(x) * inv_w - 1.5f64;
+        var zr = 0.0f64;
+        var zi = 0.0f64;
+        var iter = 0;
+        var escaped = 0;
+        while iter < max_iter && escaped == 0 {
+          let zr2 = zr * zr;
+          let zi2 = zi * zi;
+          if zr2 + zi2 > 4.0f64 {
+            escaped = 1;
+          } else {
+            zi = 2.0f64 * zr * zi + ci;
+            zr = zr2 - zi2 + cr;
+            iter += 1;
+          }
+        }
+        total_iters = wrap_add(total_iters, u64(iter));
+        byte_acc = shl(byte_acc, 1);
+        if iter == max_iter {
+          byte_acc = byte_acc + 1;
+          inside = wrap_add(inside, 1u);
+        }
+        if bit(x, 7) == 7 {
+          let bidx = row_off + shr(x, 3);
+          img[bidx] = byte_acc;
+          rh = wrap_mul(bxor(rh, u64(img[bidx])), fnv_prime);
+          byte_acc = 0;
+        }
+        x += 1;
+      }
+      xor_hash = bxor(xor_hash, rh);
+      y += n;
+    }
+
+    store64(wout, 0, inside);
+    store64(wout, 8, total_iters);
+    store64(wout, 16, xor_hash);
+    write(1, wout, 0, 24);
+    return 0;
+  }
+
+  proc main() {
+    let used = ordered(16, job, res);
+    var inside = 0u;
+    var iters = 0u;
+    var hash = 0u;
+
+    if used < 0 {
+      let width = 4096;
+      let height = 4096;
+      let max_iter = 256;
+      let row_bytes = 512;
+      let inv_w = 2.0f64 / f64(width);
+      let inv_h = 2.0f64 / f64(height);
+      let fnv_off = 14695981039346656037u;
+      let fnv_prime = 1099511628211u;
+      let mix = 11400714819323198485u;
+      var y = 0;
+      while y < height {
+        let ci = f64(y) * inv_h - 1.0f64;
+        let row_off = y * row_bytes;
+        var byte_acc = 0;
+        var rh = bxor(fnv_off, wrap_mul(u64(y + 1), mix));
+        var x = 0;
+        while x < width {
+          let cr = f64(x) * inv_w - 1.5f64;
+          var zr = 0.0f64;
+          var zi = 0.0f64;
+          var iter = 0;
+          var escaped = 0;
+          while iter < max_iter && escaped == 0 {
+            let zr2 = zr * zr;
+            let zi2 = zi * zi;
+            if zr2 + zi2 > 4.0f64 {
+              escaped = 1;
+            } else {
+              zi = 2.0f64 * zr * zi + ci;
+              zr = zr2 - zi2 + cr;
+              iter += 1;
+            }
+          }
+          iters = wrap_add(iters, u64(iter));
+          byte_acc = shl(byte_acc, 1);
+          if iter == max_iter {
+            byte_acc = byte_acc + 1;
+            inside = wrap_add(inside, 1u);
+          }
+          if bit(x, 7) == 7 {
+            let bidx = row_off + shr(x, 3);
+            img[bidx] = byte_acc;
+            rh = wrap_mul(bxor(rh, u64(img[bidx])), fnv_prime);
+            byte_acc = 0;
+          }
+          x += 1;
+        }
+        hash = bxor(hash, rh);
+        y += 1;
+      }
+    } else {
+      var k = 0;
+      while k < used {
+        inside = wrap_add(inside, load64(res, k));
+        iters = wrap_add(iters, load64(res, k + 8));
+        hash = bxor(hash, load64(res, k + 16));
+        k += 24;
+      }
+    }
+
+    var pos = put(out, 0, "RESULT=");
+    pos = putnum(out, pos, inside);
+    out[pos] = 58;
+    pos = putnum(out, pos + 1, iters);
+    out[pos] = 58;
+    pos = putnum(out, pos + 1, hash);
+    out[pos] = 10;
+    write(1, out, 0, pos + 1);
+    return 0;
+  }
+}

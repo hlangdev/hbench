@@ -1,0 +1,207 @@
+task {
+  words re:f64[262144];
+  words im:f64[262144];
+  buf out[128];
+
+  proc floor_i64(x:f64):i64 {
+    let bits = to_bits(x);
+    let sign = ushr(bits, 63);
+    let exp = i64(bit(ushr(bits, 52), 2047u)) - 1023;
+    let mag = bit(bits, 9223372036854775807u);
+    if exp < 0 {
+      if sign != 0u && mag != 0u { return -1; }
+      return 0;
+    }
+    let mant = bor(bit(bits, 4503599627370495u), 4503599627370496u);
+    if exp >= 52 {
+      if exp >= 62 { return 0; }
+      let v = i64(shl(mant, exp - 52));
+      if sign != 0u { return 0 - v; }
+      return v;
+    }
+    let shift = 52 - exp;
+    let ipart = i64(ushr(mant, shift));
+    let mask = shl(1u, shift) - 1u;
+    let has_frac = bit(mant, mask) != 0u;
+    if sign != 0u {
+      if has_frac { return 0 - ipart - 1; }
+      return 0 - ipart;
+    }
+    return ipart;
+  }
+
+  proc trunc_i64(x:f64):i64 {
+    let bits = to_bits(x);
+    let sign = ushr(bits, 63);
+    let exp = i64(bit(ushr(bits, 52), 2047u)) - 1023;
+    if exp < 0 { return 0; }
+    let mant = bor(bit(bits, 4503599627370495u), 4503599627370496u);
+    if exp >= 52 {
+      if exp >= 62 { fail("trunc overflow"); }
+      let v = i64(shl(mant, exp - 52));
+      if sign != 0u { return 0 - v; }
+      return v;
+    }
+    let ipart = i64(ushr(mant, 52 - exp));
+    if sign != 0u { return 0 - ipart; }
+    return ipart;
+  }
+
+  proc ker_sin(r:f64):f64 {
+    let s1 = from_bits64(13818544856648471893u);
+    let s2 = from_bits64(4575957461383581969u);
+    let s3 = from_bits64(13774824197408792602u);
+    let s4 = from_bits64(4523617214285662004u);
+    let s5 = from_bits64(13716528800881525988u);
+    let s6 = from_bits64(4460272573143870729u);
+    let s7 = from_bits64(13648976655441704991u);
+    let s8 = from_bits64(4389130328383466826u);
+    let z = r * r;
+    let p = s1 + z * (s2 + z * (s3 + z * (s4 + z * (s5 + z * (s6 + z * (s7 + z * s8))))));
+    return r + r * z * p;
+  }
+
+  proc ker_cos(r:f64):f64 {
+    let c2 = from_bits64(4586165620538955093u);
+    let c3 = from_bits64(13787419979223755799u);
+    let c4 = from_bits64(4537941361671905306u);
+    let c5 = from_bits64(13732177094651715420u);
+    let c6 = from_bits64(4477122120089393304u);
+    let c7 = from_bits64(13666517717442657437u);
+    let c8 = from_bits64(4407590220077447199u);
+    let z = r * r;
+    let p = c2 + z * (c3 + z * (c4 + z * (c5 + z * (c6 + z * (c7 + z * c8)))));
+    let hz = 0.5f64 * z;
+    let w = 1.0f64 - hz;
+    return w + (((1.0f64 - w) - hz) + z * z * p);
+  }
+
+  proc sin_f64(x:f64):f64 {
+    let inv_hp = from_bits64(4603909380684499075u);
+    let p1 = from_bits64(4609753056924401664u);
+    let p2 = from_bits64(4454258360616747008u);
+    let p3 = from_bits64(4297306550709743731u);
+    let n = floor_i64(x * inv_hp + 0.5f64);
+    let nf = f64(n);
+    let r = ((x - nf * p1) - nf * p2) - nf * p3;
+    let q = bit(n, 3);
+    if q == 0 { return ker_sin(r); }
+    if q == 1 { return ker_cos(r); }
+    if q == 2 { return -ker_sin(r); }
+    return -ker_cos(r);
+  }
+
+  proc cos_f64(x:f64):f64 {
+    let inv_hp = from_bits64(4603909380684499075u);
+    let p1 = from_bits64(4609753056924401664u);
+    let p2 = from_bits64(4454258360616747008u);
+    let p3 = from_bits64(4297306550709743731u);
+    let n = floor_i64(x * inv_hp + 0.5f64);
+    let nf = f64(n);
+    let r = ((x - nf * p1) - nf * p2) - nf * p3;
+    let q = bit(n, 3);
+    if q == 0 { return ker_cos(r); }
+    if q == 1 { return -ker_sin(r); }
+    if q == 2 { return -ker_cos(r); }
+    return ker_sin(r);
+  }
+
+  proc fft_inplace(n) {
+    var j = 0;
+    var i = 1;
+    while i < n {
+      var bitv = shr(n, 1);
+      while bit(j, bitv) != 0 {
+        j = i64(bxor(u64(j), u64(bitv)));
+        bitv = shr(bitv, 1);
+      }
+      j = i64(bxor(u64(j), u64(bitv)));
+      if i < j {
+        let tr = re[i];
+        re[i] = re[j];
+        re[j] = tr;
+        let ti = im[i];
+        im[i] = im[j];
+        im[j] = ti;
+      }
+      i += 1;
+    }
+
+    let pi = from_bits64(4614256656552045848u);
+    var flen = 2;
+    while flen <= n {
+      let half = shr(flen, 1);
+      let ang = (-2.0f64 * pi) / f64(flen);
+      let wlen_r = cos_f64(ang);
+      let wlen_i = sin_f64(ang);
+      var base = 0;
+      while base < n {
+        var wr = 1.0f64;
+        var wi = 0.0f64;
+        var k = 0;
+        while k < half {
+          let u = base + k;
+          let v = u + half;
+          let rv = re[v];
+          let iv = im[v];
+          let vr = rv * wr - iv * wi;
+          let vi = rv * wi + iv * wr;
+          let ur = re[u];
+          let ui = im[u];
+          re[u] = ur + vr;
+          im[u] = ui + vi;
+          re[v] = ur - vr;
+          im[v] = ui - vi;
+          let nwr = wr * wlen_r - wi * wlen_i;
+          let nwi = wr * wlen_i + wi * wlen_r;
+          wr = nwr;
+          wi = nwi;
+          k += 1;
+        }
+        base += flen;
+      }
+      flen = shl(flen, 1);
+    }
+    return 0;
+  }
+
+  proc main() {
+    let n = 262144;
+    let passes = 12;
+    var sum_r = 0.0f64;
+    var sum_i = 0.0f64;
+    var p = 0;
+    while p < passes {
+      var i = 0;
+      while i < n {
+        let v1 = bit(i * 73 + p * 31 + 19, 1023);
+        let v2 = bit(i * 19 + p * 97 + 7, 1023);
+        re[i] = (f64(v1) - 512.0f64) / 512.0f64;
+        im[i] = (f64(v2) - 512.0f64) / 1024.0f64;
+        i += 1;
+      }
+      fft_inplace(n);
+      var s = 0;
+      while s < n {
+        sum_r += re[s];
+        sum_i += im[s];
+        s += 17;
+      }
+      p += 1;
+    }
+
+    var ar = 0.5f64;
+    if sum_r < 0.0f64 { ar = -0.5f64; }
+    var ai = 0.5f64;
+    if sum_i < 0.0f64 { ai = -0.5f64; }
+    let qr = trunc_i64(sum_r * 100.0f64 + ar);
+    let qi = trunc_i64(sum_i * 100.0f64 + ai);
+    var pos = put(out, 0, "RESULT=");
+    pos = putnum(out, pos, qr);
+    out[pos] = 58;
+    pos = putnum(out, pos + 1, qi);
+    out[pos] = 10;
+    write(1, out, 0, pos + 1);
+    return 0;
+  }
+}

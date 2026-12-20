@@ -1,0 +1,323 @@
+# Iterative state-machine JSON parser (Metal does not allow mutual recursion).
+task {
+  buf data[12800064];
+  words stk[1024];
+  buf out[128];
+  var data_len;
+  var pos;
+  var obj_count;
+  var str_bytes;
+  var int_sum;
+  var dec_sum;
+  var true_count;
+
+  proc append_i64(at, v) {
+    var cur = at;
+    var val = v;
+    if val < 0 {
+      data[cur] = 45;
+      cur += 1;
+      val = -val;
+    }
+    return putnum(data, cur, val);
+  }
+
+  proc skip_ws() {
+    while pos < data_len {
+      let c = data[pos];
+      if c == 32 || c == 10 || c == 13 || c == 9 {
+        pos += 1;
+      } else {
+        return 0;
+      }
+    }
+    return 0;
+  }
+
+  proc parse_string() {
+    pos += 1;
+    while pos < data_len {
+      let c = data[pos];
+      pos += 1;
+      if c == 34 { return 0; }
+      if c == 92 && pos < data_len {
+        pos += 1;
+        str_bytes += 1;
+      } else {
+        str_bytes += 1;
+      }
+    }
+    return 0;
+  }
+
+  proc parse_number() {
+    var sign = 1;
+    if pos < data_len && data[pos] == 45 {
+      sign = -1;
+      pos += 1;
+    }
+    var iv = 0;
+    var digits_done = 0;
+    while pos < data_len && digits_done == 0 {
+      let c = data[pos];
+      if c >= 48 && c <= 57 {
+        iv = iv * 10 + (c - 48);
+        pos += 1;
+      } else {
+        digits_done = 1;
+      }
+    }
+    if pos < data_len && data[pos] == 46 {
+      pos += 1;
+      var frac = 0;
+      var digits = 0;
+      var fdone = 0;
+      while pos < data_len && fdone == 0 {
+        let c = data[pos];
+        if c >= 48 && c <= 57 {
+          if digits < 2 {
+            frac = frac * 10 + (c - 48);
+            digits += 1;
+          }
+          pos += 1;
+        } else {
+          fdone = 1;
+        }
+      }
+      while digits < 2 {
+        frac *= 10;
+        digits += 1;
+      }
+      dec_sum += sign * (iv * 100 + frac);
+    } else {
+      int_sum += sign * iv;
+    }
+    return 0;
+  }
+
+  # States: 0 = parse value, 1 = after object value, 2 = after array value,
+  #         3 = object key/member start, 4 = array elem start.
+  proc parse_root() {
+    var sp = 0;
+    stk[sp] = 0;
+    sp += 1;
+
+    while sp > 0 {
+      sp -= 1;
+      let st = stk[sp];
+      if st == 0 {
+        skip_ws();
+        if pos < data_len {
+          let c = data[pos];
+          if c == 123 {
+            obj_count += 1;
+            pos += 1;
+            skip_ws();
+            if pos < data_len && data[pos] == 125 {
+              pos += 1;
+            } else {
+              stk[sp] = 3;
+              sp += 1;
+            }
+          } else {
+            if c == 91 {
+              pos += 1;
+              skip_ws();
+              if pos < data_len && data[pos] == 93 {
+                pos += 1;
+              } else {
+                stk[sp] = 4;
+                sp += 1;
+              }
+            } else {
+              if c == 34 {
+                parse_string();
+              } else {
+                if c == 116 {
+                  true_count += 1;
+                  pos += 4;
+                } else {
+                  if c == 102 {
+                    pos += 5;
+                  } else {
+                    if c == 110 {
+                      pos += 4;
+                    } else {
+                      parse_number();
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      } else {
+        if st == 3 {
+          if pos < data_len {
+            skip_ws();
+            parse_string();
+            skip_ws();
+            if pos < data_len && data[pos] == 58 { pos += 1; }
+            stk[sp] = 1;
+            sp += 1;
+            stk[sp] = 0;
+            sp += 1;
+          }
+        } else {
+          if st == 1 {
+            skip_ws();
+            if pos < data_len {
+              let c = data[pos];
+              if c == 44 {
+                pos += 1;
+                stk[sp] = 3;
+                sp += 1;
+              } else {
+                if c == 125 {
+                  pos += 1;
+                }
+              }
+            }
+          } else {
+            if st == 4 {
+              if pos < data_len {
+                stk[sp] = 2;
+                sp += 1;
+                stk[sp] = 0;
+                sp += 1;
+              }
+            } else {
+              skip_ws();
+              if pos < data_len {
+                let c = data[pos];
+                if c == 44 {
+                  pos += 1;
+                  stk[sp] = 4;
+                  sp += 1;
+                } else {
+                  if c == 93 {
+                    pos += 1;
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    return 0;
+  }
+
+  proc main() {
+    let count = 100000;
+    var p = 0;
+    data[p] = 91;
+    p += 1;
+    var i = 0;
+    while i < count {
+      if i > 0 {
+        data[p] = 44;
+        p += 1;
+      }
+      p = put(data, p, "{");
+      data[p] = 34;
+      p = put(data, p + 1, "id");
+      data[p] = 34;
+      data[p + 1] = 58;
+      p = append_i64(p + 2, i);
+
+      data[p] = 44;
+      data[p + 1] = 34;
+      p = put(data, p + 2, "active");
+      data[p] = 34;
+      data[p + 1] = 58;
+      p += 2;
+      if i % 3 != 0 {
+        p = put(data, p, "true,");
+      } else {
+        p = put(data, p, "false,");
+      }
+      data[p] = 34;
+      p = put(data, p + 1, "score");
+      data[p] = 34;
+      data[p + 1] = 58;
+      p = append_i64(p + 2, (i * 17) % 1000);
+      data[p] = 46;
+      p += 1;
+      let frac = (i * 31) % 100;
+      if frac < 10 {
+        data[p] = 48;
+        p += 1;
+      }
+      p = append_i64(p, frac);
+
+      data[p] = 44;
+      data[p + 1] = 34;
+      p = put(data, p + 2, "tags");
+      data[p] = 34;
+      data[p + 1] = 58;
+      data[p + 2] = 91;
+      data[p + 3] = 34;
+      p += 4;
+      if bit(i, 1) == 0 {
+        p = put(data, p, "alpha");
+      } else {
+        p = put(data, p, "gamma");
+      }
+      data[p] = 34;
+      data[p + 1] = 44;
+      data[p + 2] = 34;
+      p += 3;
+      if bit(i, 2) == 0 {
+        p = put(data, p, "beta");
+      } else {
+        p = put(data, p, "delta");
+      }
+      data[p] = 34;
+      data[p + 1] = 93;
+      data[p + 2] = 44;
+      data[p + 3] = 34;
+      p = put(data, p + 4, "meta");
+      data[p] = 34;
+      data[p + 1] = 58;
+      data[p + 2] = 123;
+      data[p + 3] = 34;
+      p = put(data, p + 4, "x");
+      data[p] = 34;
+      data[p + 1] = 58;
+      p = append_i64(p + 2, (i * 13) % 500);
+      data[p] = 44;
+      data[p + 1] = 34;
+      p = put(data, p + 2, "y");
+      data[p] = 34;
+      data[p + 1] = 58;
+      p = append_i64(p + 2, -((i * 7) % 500));
+      p = put(data, p, "}}");
+      i += 1;
+    }
+    data[p] = 93;
+    data_len = p + 1;
+
+    pos = 0;
+    obj_count = 0;
+    str_bytes = 0;
+    int_sum = 0;
+    dec_sum = 0;
+    true_count = 0;
+    parse_root();
+
+    var op = put(out, 0, "RESULT=");
+    op = putnum(out, op, obj_count);
+    out[op] = 58;
+    op = putnum(out, op + 1, str_bytes);
+    out[op] = 58;
+    op = putnum(out, op + 1, int_sum);
+    out[op] = 58;
+    op = putnum(out, op + 1, dec_sum);
+    out[op] = 58;
+    op = putnum(out, op + 1, true_count);
+    out[op] = 10;
+    write(1, out, 0, op + 1);
+    return 0;
+  }
+}

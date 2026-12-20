@@ -1,0 +1,308 @@
+use std.io (println)
+use std.rt (wrapping_add, rotr, to_u8, to_u32, to_u64, to_usize)
+
+const IV0: U32 = 0x6a09e667u32
+const IV1: U32 = 0xbb67ae85u32
+const IV2: U32 = 0x3c6ef372u32
+const IV3: U32 = 0xa54ff53au32
+const IV4: U32 = 0x510e527fu32
+const IV5: U32 = 0x9b05688cu32
+const IV6: U32 = 0x1f83d9abu32
+const IV7: U32 = 0x5be0cd19u32
+
+const FLAG_CHUNK_START: U32 = 1u32
+const FLAG_CHUNK_END: U32 = 2u32
+const FLAG_PARENT: U32 = 4u32
+const FLAG_ROOT: U32 = 8u32
+
+@inline(always)
+fn load_u32_le(ref src: Bytes, off: USize) -> U32 {
+  let b0 = to_u32(src[off])
+  let b1 = to_u32(src[off + 1usize]) << 8u32
+  let b2 = to_u32(src[off + 2usize]) << 16u32
+  let b3 = to_u32(src[off + 3usize]) << 24u32
+  b0 | b1 | b2 | b3
+}
+
+fn blake3_compress(
+  inout cv: [U32; 8],
+  ref words: [U32; 16],
+  counter: U64,
+  block_len: U32,
+  flags: U32
+) -> Unit {
+  var s0 = cv[0usize]
+  var s1 = cv[1usize]
+  var s2 = cv[2usize]
+  var s3 = cv[3usize]
+  var s4 = cv[4usize]
+  var s5 = cv[5usize]
+  var s6 = cv[6usize]
+  var s7 = cv[7usize]
+  var s8 = IV0
+  var s9 = IV1
+  var s10 = IV2
+  var s11 = IV3
+  var s12 = to_u32(counter)
+  var s13 = to_u32(counter >> 32u64)
+  var s14 = block_len
+  var s15 = flags
+
+  var m0 = words[0usize]
+  var m1 = words[1usize]
+  var m2 = words[2usize]
+  var m3 = words[3usize]
+  var m4 = words[4usize]
+  var m5 = words[5usize]
+  var m6 = words[6usize]
+  var m7 = words[7usize]
+  var m8 = words[8usize]
+  var m9 = words[9usize]
+  var m10 = words[10usize]
+  var m11 = words[11usize]
+  var m12 = words[12usize]
+  var m13 = words[13usize]
+  var m14 = words[14usize]
+  var m15 = words[15usize]
+
+  var r: Int = 0
+  while r < 7 {
+    s0 = wrapping_add(wrapping_add(s0, s4), m0)
+    s12 = rotr(s12 ^ s0, 16u32)
+    s8 = wrapping_add(s8, s12)
+    s4 = rotr(s4 ^ s8, 12u32)
+    s0 = wrapping_add(wrapping_add(s0, s4), m1)
+    s12 = rotr(s12 ^ s0, 8u32)
+    s8 = wrapping_add(s8, s12)
+    s4 = rotr(s4 ^ s8, 7u32)
+
+    s1 = wrapping_add(wrapping_add(s1, s5), m2)
+    s13 = rotr(s13 ^ s1, 16u32)
+    s9 = wrapping_add(s9, s13)
+    s5 = rotr(s5 ^ s9, 12u32)
+    s1 = wrapping_add(wrapping_add(s1, s5), m3)
+    s13 = rotr(s13 ^ s1, 8u32)
+    s9 = wrapping_add(s9, s13)
+    s5 = rotr(s5 ^ s9, 7u32)
+
+    s2 = wrapping_add(wrapping_add(s2, s6), m4)
+    s14 = rotr(s14 ^ s2, 16u32)
+    s10 = wrapping_add(s10, s14)
+    s6 = rotr(s6 ^ s10, 12u32)
+    s2 = wrapping_add(wrapping_add(s2, s6), m5)
+    s14 = rotr(s14 ^ s2, 8u32)
+    s10 = wrapping_add(s10, s14)
+    s6 = rotr(s6 ^ s10, 7u32)
+
+    s3 = wrapping_add(wrapping_add(s3, s7), m6)
+    s15 = rotr(s15 ^ s3, 16u32)
+    s11 = wrapping_add(s11, s15)
+    s7 = rotr(s7 ^ s11, 12u32)
+    s3 = wrapping_add(wrapping_add(s3, s7), m7)
+    s15 = rotr(s15 ^ s3, 8u32)
+    s11 = wrapping_add(s11, s15)
+    s7 = rotr(s7 ^ s11, 7u32)
+
+    s0 = wrapping_add(wrapping_add(s0, s5), m8)
+    s15 = rotr(s15 ^ s0, 16u32)
+    s10 = wrapping_add(s10, s15)
+    s5 = rotr(s5 ^ s10, 12u32)
+    s0 = wrapping_add(wrapping_add(s0, s5), m9)
+    s15 = rotr(s15 ^ s0, 8u32)
+    s10 = wrapping_add(s10, s15)
+    s5 = rotr(s5 ^ s10, 7u32)
+
+    s1 = wrapping_add(wrapping_add(s1, s6), m10)
+    s12 = rotr(s12 ^ s1, 16u32)
+    s11 = wrapping_add(s11, s12)
+    s6 = rotr(s6 ^ s11, 12u32)
+    s1 = wrapping_add(wrapping_add(s1, s6), m11)
+    s12 = rotr(s12 ^ s1, 8u32)
+    s11 = wrapping_add(s11, s12)
+    s6 = rotr(s6 ^ s11, 7u32)
+
+    s2 = wrapping_add(wrapping_add(s2, s7), m12)
+    s13 = rotr(s13 ^ s2, 16u32)
+    s8 = wrapping_add(s8, s13)
+    s7 = rotr(s7 ^ s8, 12u32)
+    s2 = wrapping_add(wrapping_add(s2, s7), m13)
+    s13 = rotr(s13 ^ s2, 8u32)
+    s8 = wrapping_add(s8, s13)
+    s7 = rotr(s7 ^ s8, 7u32)
+
+    s3 = wrapping_add(wrapping_add(s3, s4), m14)
+    s14 = rotr(s14 ^ s3, 16u32)
+    s9 = wrapping_add(s9, s14)
+    s4 = rotr(s4 ^ s9, 12u32)
+    s3 = wrapping_add(wrapping_add(s3, s4), m15)
+    s14 = rotr(s14 ^ s3, 8u32)
+    s9 = wrapping_add(s9, s14)
+    s4 = rotr(s4 ^ s9, 7u32)
+
+    if r < 6 {
+      let t0 = m2
+      let t1 = m6
+      let t2 = m3
+      let t3 = m10
+      let t4 = m7
+      let t5 = m0
+      let t6 = m4
+      let t7 = m13
+      let t8 = m1
+      let t9 = m11
+      let t10 = m12
+      let t11 = m5
+      let t12 = m9
+      let t13 = m14
+      let t14 = m15
+      let t15 = m8
+      m0 = t0
+      m1 = t1
+      m2 = t2
+      m3 = t3
+      m4 = t4
+      m5 = t5
+      m6 = t6
+      m7 = t7
+      m8 = t8
+      m9 = t9
+      m10 = t10
+      m11 = t11
+      m12 = t12
+      m13 = t13
+      m14 = t14
+      m15 = t15
+    }
+    r += 1
+  }
+
+  cv[0usize] = s0 ^ s8
+  cv[1usize] = s1 ^ s9
+  cv[2usize] = s2 ^ s10
+  cv[3usize] = s3 ^ s11
+  cv[4usize] = s4 ^ s12
+  cv[5usize] = s5 ^ s13
+  cv[6usize] = s6 ^ s14
+  cv[7usize] = s7 ^ s15
+}
+
+fn hash_chunk_1024(ref buf: Bytes, off: USize, chunk_counter: U64, inout cv: [U32; 8], inout words: [U32; 16]) -> Unit {
+  cv[0usize] = IV0
+  cv[1usize] = IV1
+  cv[2usize] = IV2
+  cv[3usize] = IV3
+  cv[4usize] = IV4
+  cv[5usize] = IV5
+  cv[6usize] = IV6
+  cv[7usize] = IV7
+  var b: USize = 0usize
+  while b < 16usize {
+    let bp = off + b * 64usize
+    words[0usize] = load_u32_le(buf, bp)
+    words[1usize] = load_u32_le(buf, bp + 4usize)
+    words[2usize] = load_u32_le(buf, bp + 8usize)
+    words[3usize] = load_u32_le(buf, bp + 12usize)
+    words[4usize] = load_u32_le(buf, bp + 16usize)
+    words[5usize] = load_u32_le(buf, bp + 20usize)
+    words[6usize] = load_u32_le(buf, bp + 24usize)
+    words[7usize] = load_u32_le(buf, bp + 28usize)
+    words[8usize] = load_u32_le(buf, bp + 32usize)
+    words[9usize] = load_u32_le(buf, bp + 36usize)
+    words[10usize] = load_u32_le(buf, bp + 40usize)
+    words[11usize] = load_u32_le(buf, bp + 44usize)
+    words[12usize] = load_u32_le(buf, bp + 48usize)
+    words[13usize] = load_u32_le(buf, bp + 52usize)
+    words[14usize] = load_u32_le(buf, bp + 56usize)
+    words[15usize] = load_u32_le(buf, bp + 60usize)
+    var fl: U32 = 0u32
+    if b == 0usize {
+      fl = fl | FLAG_CHUNK_START
+    }
+    if b == 15usize {
+      fl = fl | FLAG_CHUNK_END
+    }
+    blake3_compress(inout cv, words, chunk_counter, 64u32, fl)
+    b += 1usize
+  }
+}
+
+fn main() io -> Unit {
+  let buf_len: USize = 1048576usize
+  var buf = Bytes.filled(buf_len, 0u8)
+  var i: USize = 0usize
+  while i < buf_len {
+    buf[i] = to_u8(((i * 31usize + 17usize) ^ (i >> 7usize)) & 0xffusize)
+    i += 1usize
+  }
+
+  var cv_stack: [U32; 432] = [0u32; 432]
+  var stack_len: USize = 0usize
+  var chunk_counter: U64 = 0u64
+  var new_cv: [U32; 8] = [0u32; 8]
+  var words: [U32; 16] = [0u32; 16]
+
+  var rep: Int = 0
+  while rep < 128 {
+    var off: USize = 0usize
+    while off < buf_len {
+      hash_chunk_1024(buf, off, chunk_counter, inout new_cv, inout words)
+      chunk_counter += 1u64
+      var total_chunks = chunk_counter
+      while (total_chunks & 1u64) == 0u64 {
+        stack_len -= 1usize
+        let base = stack_len * 8usize
+        var k: USize = 0usize
+        while k < 8usize {
+          words[k] = cv_stack[base + k]
+          words[8usize + k] = new_cv[k]
+          k += 1usize
+        }
+        new_cv[0usize] = IV0
+        new_cv[1usize] = IV1
+        new_cv[2usize] = IV2
+        new_cv[3usize] = IV3
+        new_cv[4usize] = IV4
+        new_cv[5usize] = IV5
+        new_cv[6usize] = IV6
+        new_cv[7usize] = IV7
+        var fl = FLAG_PARENT
+        if total_chunks == 131072u64 && stack_len == 0usize {
+          fl = fl | FLAG_ROOT
+        }
+        blake3_compress(inout new_cv, words, 0u64, 64u32, fl)
+        total_chunks = total_chunks >> 1u64
+      }
+      let base = stack_len * 8usize
+      var k: USize = 0usize
+      while k < 8usize {
+        cv_stack[base + k] = new_cv[k]
+        k += 1usize
+      }
+      stack_len += 1usize
+      off += 1024usize
+    }
+    rep += 1
+  }
+
+  var digest = Bytes.filled(32usize, 0u8)
+  var k: USize = 0usize
+  while k < 8usize {
+    let w = cv_stack[k]
+    digest[k * 4usize] = to_u8(w & 0xffu32)
+    digest[k * 4usize + 1usize] = to_u8((w >> 8u32) & 0xffu32)
+    digest[k * 4usize + 2usize] = to_u8((w >> 16u32) & 0xffu32)
+    digest[k * 4usize + 3usize] = to_u8((w >> 24u32) & 0xffu32)
+    k += 1usize
+  }
+  let hex_chars = b"0123456789abcdef"
+  var out_hex = Bytes.filled(64usize, 0u8)
+  k = 0usize
+  while k < 32usize {
+    let b = to_usize(digest[k])
+    out_hex[k * 2usize] = hex_chars[b >> 4usize]
+    out_hex[k * 2usize + 1usize] = hex_chars[b & 15usize]
+    k += 1usize
+  }
+  let hex_str = out_hex.as_string()
+  println("RESULT={hex_str}")
+}

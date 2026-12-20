@@ -1,0 +1,131 @@
+-- Dense 512x512 f64 matrix multiplication (i-k-j)
+
+partial def writeAll(fd: u64, s: Bytes, off: u64) : u64 uses [Io]
+  requires off <= byteLen(s)
+:=
+  if off = byteLen(s) then 0 else
+  let n := try Io.write(fd, s)
+           catch Io.Denied then 0 catch Io.Invalid then 0 catch Io.Failure then 0;
+  if n = 0 || n > byteLen(s) - off then 1 else writeAll(fd, s, off + n)
+
+partial def initA(a: ByteBuf, i: u64, j: u64, n: u64, f512: u64) : ByteBuf
+  requires n = 512
+  requires byteBufLen(a) = 2_097_152
+:=
+  if i >= 512 then a else
+  if j >= 512 then initA(a, i + 1, 0, n, f512) else
+  let raw := (i * 131 + j * 17) % 1024;
+  let val := Float.div(Float.sub(Float.fromU64(raw), f512), f512);
+  let idx := i * 512 + j;
+  let na := if idx * 8 + 8 <= byteBufLen(a) then byteBufSet64(a, idx, val) else a;
+  if byteBufLen(na) = 2_097_152 then initA(na, i, j + 1, n, f512) else na
+
+partial def initB(b: ByteBuf, i: u64, j: u64, n: u64, f512: u64) : ByteBuf
+  requires n = 512
+  requires byteBufLen(b) = 2_097_152
+:=
+  if i >= 512 then b else
+  if j >= 512 then initB(b, i + 1, 0, n, f512) else
+  let raw := (i * 37 + j * 97) % 1024;
+  let val := Float.div(Float.sub(Float.fromU64(raw), f512), f512);
+  let idx := i * 512 + j;
+  let nb := if idx * 8 + 8 <= byteBufLen(b) then byteBufSet64(b, idx, val) else b;
+  if byteBufLen(nb) = 2_097_152 then initB(nb, i, j + 1, n, f512) else nb
+
+partial def mulJ(c: ByteBuf, b: Bytes, i: u64, k: u64, j: u64, aik: u64) : ByteBuf
+  requires i < 512
+  requires k < 512
+  requires byteLen(b) = 2_097_152
+  requires byteBufLen(c) = 2_097_152
+:=
+  if j >= 512 then c else
+  let cidx := i * 512 + j;
+  let bidx := k * 512 + j;
+  let boff := bidx * 8;
+  let bval := byteGet(b, boff) +
+              byteGet(b, boff + 1) * 256 +
+              byteGet(b, boff + 2) * 65536 +
+              byteGet(b, boff + 3) * 16777216 +
+              byteGet(b, boff + 4) * 4294967296 +
+              byteGet(b, boff + 5) * 1099511627776 +
+              byteGet(b, boff + 6) * 281474976710656 +
+              byteGet(b, boff + 7) * 72057594037927936;
+  let cval := if cidx * 8 + 8 <= byteBufLen(c) then byteBufGet64(c, cidx) else 0;
+  let nval := Float.add(cval, Float.mul(aik, bval));
+  let nc := if cidx * 8 + 8 <= byteBufLen(c) then byteBufSet64(c, cidx, nval) else c;
+  if byteBufLen(nc) = 2_097_152 then mulJ(nc, b, i, k, j + 1, aik) else nc
+
+partial def mulIK(c: ByteBuf, a: Bytes, b: Bytes, i: u64, k: u64) : ByteBuf
+  requires byteLen(a) = 2_097_152
+  requires byteLen(b) = 2_097_152
+  requires byteBufLen(c) = 2_097_152
+:=
+  if i >= 512 then c else
+  if k >= 512 then mulIK(c, a, b, i + 1, 0) else
+  let aoff := (i * 512 + k) * 8;
+  let aik := byteGet(a, aoff) +
+             byteGet(a, aoff + 1) * 256 +
+             byteGet(a, aoff + 2) * 65536 +
+             byteGet(a, aoff + 3) * 16777216 +
+             byteGet(a, aoff + 4) * 4294967296 +
+             byteGet(a, aoff + 5) * 1099511627776 +
+             byteGet(a, aoff + 6) * 281474976710656 +
+             byteGet(a, aoff + 7) * 72057594037927936;
+  let nc := mulJ(c, b, i, k, 0, aik);
+  if byteBufLen(nc) = 2_097_152 then mulIK(nc, a, b, i, k + 1) else nc
+
+partial def sumTrace(c: Bytes, i: u64, acc: u64) : u64
+  requires byteLen(c) = 2_097_152
+:=
+  if i >= 512 then acc else
+  let off := (i * 512 + i) * 8;
+  let v := byteGet(c, off) +
+           byteGet(c, off + 1) * 256 +
+           byteGet(c, off + 2) * 65536 +
+           byteGet(c, off + 3) * 16777216 +
+           byteGet(c, off + 4) * 4294967296 +
+           byteGet(c, off + 5) * 1099511627776 +
+           byteGet(c, off + 6) * 281474976710656 +
+           byteGet(c, off + 7) * 72057594037927936;
+  sumTrace(c, i + 1, Float.add(acc, v))
+
+partial def sumSample(c: Bytes, idx: u64, acc: u64) : u64
+  requires byteLen(c) = 2_097_152
+:=
+  if idx >= 262_144 then acc else
+  let off := idx * 8;
+  let v := byteGet(c, off) +
+           byteGet(c, off + 1) * 256 +
+           byteGet(c, off + 2) * 65536 +
+           byteGet(c, off + 3) * 16777216 +
+           byteGet(c, off + 4) * 4294967296 +
+           byteGet(c, off + 5) * 1099511627776 +
+           byteGet(c, off + 6) * 281474976710656 +
+           byteGet(c, off + 7) * 72057594037927936;
+  sumSample(c, idx + 7, Float.add(acc, v))
+
+partial def main() : u64 uses [Io] :=
+  let nbytes := 2_097_152;
+  let f512 := Float.fromU64(512);
+  let a0 := byteBuf(nbytes);
+  let a := if byteBufLen(a0) = nbytes then initA(a0, 0, 0, 512, f512) else a0;
+  let b0 := byteBuf(nbytes);
+  let b := if byteBufLen(b0) = nbytes then initB(b0, 0, 0, 512, f512) else b0;
+  let c0 := byteBuf(nbytes);
+  let c := if byteBufLen(a) = nbytes && byteBufLen(b) = nbytes && byteBufLen(c0) = nbytes
+           then mulIK(c0, byteBufBytes(a), byteBufBytes(b), 0, 0) else c0;
+  let trace := if byteBufLen(c) = nbytes then sumTrace(byteBufBytes(c), 0, 0) else 0;
+  let sample := if byteBufLen(c) = nbytes then sumSample(byteBufBytes(c), 0, 0) else 0;
+  let fscale := Float.fromU64(1_000_000);
+  let fhalf := Float.parse(lit("0.5"));
+  let fmhalf := Float.parse(lit("-0.5"));
+  let trOut := Float.toI64(Float.add(Float.mul(trace, fscale), if Float.cmp(trace, 0) = 0 then fmhalf else fhalf));
+  let spOut := Float.toI64(Float.add(Float.mul(sample, fscale), if Float.cmp(sample, 0) = 0 then fmhalf else fhalf));
+  let out := byteBuf(0);
+  let out1 := byteBufAppend(out, lit("RESULT="));
+  let r1 := Float.format(Float.fromI64(trOut), lit("%.0f"), mutBuf(out1));
+  let out2 := if byteBufLen(out1) < 1024 then byteBufPush(out1, 58) else out1;
+  let r2 := Float.format(Float.fromI64(spOut), lit("%.0f"), mutBuf(out2));
+  let out3 := if byteBufLen(out2) < 1024 then byteBufPush(out2, 10) else out2;
+  let w := writeAll(Io.stdout, byteBufBytes(out3), 0);
+  if r1 != 0 || r2 != 0 || w != 0 then 1 else 0

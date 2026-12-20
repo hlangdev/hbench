@@ -1,0 +1,206 @@
+use std.io (println)
+use std.rt (wrapping_add, wrapping_mul, to_u8, to_u32, to_u64, to_usize)
+
+const CORPUS_LEN: USize = 16777216usize
+const COMP_CAP: USize = 17301568usize
+const HASH_SIZE: USize = 65536usize
+const MAX_DIST: USize = 32767usize
+const MAX_MATCH: USize = 131usize
+const EMPTY_SLOT: U32 = 0xffffffffu32
+
+@inline(always)
+fn load_u32_le(ref src: Bytes, off: USize) -> U32 {
+  let b0 = to_u32(src[off])
+  let b1 = to_u32(src[off + 1usize]) << 8u32
+  let b2 = to_u32(src[off + 2usize]) << 16u32
+  let b3 = to_u32(src[off + 3usize]) << 24u32
+  b0 | b1 | b2 | b3
+}
+
+@inline(always)
+fn hash4(v: U32) -> USize {
+  to_usize(wrapping_mul(v, 2654435761u32) >> 16u32)
+}
+
+fn lz77_compress(ref src: Bytes, n: USize, inout dst: Bytes) -> USize {
+  var ht: List[U32] = List.filled(HASH_SIZE, EMPTY_SLOT)
+  var ip: USize = 0usize
+  var op: USize = 0usize
+  var lit_start: USize = 0usize
+
+  while ip + 4usize <= n {
+    let h = hash4(load_u32_le(src, ip))
+    let cand = ht[h]
+    ht[h] = to_u32(ip)
+
+    var best_len: USize = 0usize
+    var best_dist: USize = 0usize
+    if cand != EMPTY_SLOT {
+      let cpos = to_usize(cand)
+      if ip > cpos && (ip - cpos) <= MAX_DIST {
+        let dist = ip - cpos
+        var max_l = n - ip
+        if max_l > MAX_MATCH {
+          max_l = MAX_MATCH
+        }
+        var mlen: USize = 0usize
+        while mlen < max_l && src[cpos + mlen] == src[ip + mlen] {
+          mlen += 1usize
+        }
+        if mlen >= 4usize {
+          best_len = mlen
+          best_dist = dist
+        }
+      }
+    }
+
+    if best_len >= 4usize {
+      while lit_start < ip {
+        var chunk = ip - lit_start
+        if chunk > 128usize {
+          chunk = 128usize
+        }
+        dst[op] = to_u8(chunk - 1usize)
+        op += 1usize
+        var k: USize = 0usize
+        while k < chunk {
+          dst[op + k] = src[lit_start + k]
+          k += 1usize
+        }
+        op += chunk
+        lit_start += chunk
+      }
+      dst[op] = to_u8(128usize + (best_len - 4usize))
+      dst[op + 1usize] = to_u8(best_dist & 0xffusize)
+      dst[op + 2usize] = to_u8((best_dist >> 8usize) & 0xffusize)
+      op += 3usize
+
+      let next_ip = ip + best_len
+      var cur = ip + 1usize
+      while cur < next_ip && cur + 4usize <= n {
+        ht[hash4(load_u32_le(src, cur))] = to_u32(cur)
+        cur += 1usize
+      }
+      ip = next_ip
+      lit_start = ip
+    } else {
+      ip += 1usize
+    }
+  }
+
+  while lit_start < n {
+    var chunk = n - lit_start
+    if chunk > 128usize {
+      chunk = 128usize
+    }
+    dst[op] = to_u8(chunk - 1usize)
+    op += 1usize
+    var k: USize = 0usize
+    while k < chunk {
+      dst[op + k] = src[lit_start + k]
+      k += 1usize
+    }
+    op += chunk
+    lit_start += chunk
+  }
+  op
+}
+
+fn lz77_decompress(ref src: Bytes, comp_len: USize, inout dst: Bytes) -> USize {
+  var ip: USize = 0usize
+  var op: USize = 0usize
+  while ip < comp_len {
+    let tag = src[ip]
+    ip += 1usize
+    if tag < 128u8 {
+      let len = to_usize(tag) + 1usize
+      var k: USize = 0usize
+      while k < len {
+        dst[op + k] = src[ip + k]
+        k += 1usize
+      }
+      ip += len
+      op += len
+    } else {
+      let len = to_usize(tag - 128u8) + 4usize
+      let d0 = to_usize(src[ip])
+      let d1 = to_usize(src[ip + 1usize]) << 8usize
+      let dist = d0 | d1
+      ip += 2usize
+      let match_pos = op - dist
+      var k: USize = 0usize
+      while k < len {
+        dst[op + k] = dst[match_pos + k]
+        k += 1usize
+      }
+      op += len
+    }
+  }
+  op
+}
+
+fn main() io -> Unit {
+  var src = Bytes.filled(CORPUS_LEN, 0u8)
+  var comp = Bytes.filled(COMP_CAP, 0u8)
+  var dec = Bytes.filled(CORPUS_LEN, 0u8)
+
+  let phrase = b"GET /api/v2/telemetry/frame?engine=bitters&shader=spirv16&pass=deferred HTTP/1.1\n"
+  let plen = phrase.len()
+  var rng: U64 = 0x123456789abcdef0u64
+  var pos: USize = 0usize
+  while pos < CORPUS_LEN {
+    rng = wrapping_add(rng, 0x9e3779b97f4a7c15u64)
+    var z = rng
+    z = wrapping_mul(z ^ (z >> 30u64), 0xbf58476d1ce4e5b9u64)
+    z = wrapping_mul(z ^ (z >> 27u64), 0x94d049bb133111ebu64)
+    z = z ^ (z >> 31u64)
+    if (z & 3u64) != 0u64 {
+      var take = CORPUS_LEN - pos
+      if take > plen {
+        take = plen
+      }
+      var k: USize = 0usize
+      while k < take {
+        src[pos + k] = phrase[k]
+        k += 1usize
+      }
+      if take > 12usize {
+        src[pos + 11usize] = to_u8(48u64 + ((z >> 4u64) & 7u64))
+      }
+      pos += take
+    } else {
+      var run = 8usize + to_usize((z >> 8u64) & 15u64)
+      if run > CORPUS_LEN - pos {
+        run = CORPUS_LEN - pos
+      }
+      var k: USize = 0usize
+      while k < run {
+        let shift = to_u64((k & 7usize) * 8usize)
+        let bval = ((z >> shift) ^ to_u64(pos + k)) & 0xffu64
+        src[pos + k] = to_u8(bval)
+        k += 1usize
+      }
+      pos += run
+    }
+  }
+
+  let comp_len = lz77_compress(src, CORPUS_LEN, inout comp)
+  let dec_len = lz77_decompress(comp, comp_len, inout dec)
+  assert dec_len == CORPUS_LEN
+  var vi: USize = 0usize
+  while vi < CORPUS_LEN {
+    if src[vi] != dec[vi] {
+      std.rt.panic("lz77 roundtrip mismatch")
+    }
+    vi += 1usize
+  }
+
+  var h: U64 = 14695981039346656037u64
+  var i: USize = 0usize
+  while i < CORPUS_LEN {
+    h = wrapping_mul(h ^ to_u64(dec[i]), 1099511628211u64)
+    i += 1usize
+  }
+
+  println("RESULT={comp_len}:{h}")
+}

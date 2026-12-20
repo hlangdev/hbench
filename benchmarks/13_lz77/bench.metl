@@ -1,0 +1,171 @@
+task {
+  buf src[16777216];
+  buf comp[17301568];
+  buf dec[16777216];
+  buf phrase[81];
+  words ht[65536];
+  buf out[128];
+
+  proc hash4(v):i64 {
+    let p = bit(wrap_mul(u64(v), 2654435761u), 4294967295u);
+    return i64(ushr(p, 16));
+  }
+
+  proc lz77_compress(n):i64 {
+    var i = 0;
+    while i < 65536 {
+      ht[i] = 4294967295;
+      i += 1;
+    }
+
+    var ip = 0;
+    var op = 0;
+    var lit_start = 0;
+
+    while ip + 4 <= n {
+      let h = hash4(load32(src, ip));
+      let cand = ht[h];
+      ht[h] = ip;
+
+      var best_len = 0;
+      var best_dist = 0;
+      if cand != 4294967295 && ip > cand && ip - cand <= 32767 {
+        let dist = ip - cand;
+        var max_l = n - ip;
+        if max_l > 131 { max_l = 131; }
+        var mlen = 0;
+        while mlen < max_l && src[cand + mlen] == src[ip + mlen] {
+          mlen += 1;
+        }
+        if mlen >= 4 {
+          best_len = mlen;
+          best_dist = dist;
+        }
+      }
+
+      if best_len >= 4 {
+        while lit_start < ip {
+          var chunk = ip - lit_start;
+          if chunk > 128 { chunk = 128; }
+          comp[op] = chunk - 1;
+          op += 1;
+          copybytes(comp, op, src, lit_start, chunk);
+          op += chunk;
+          lit_start += chunk;
+        }
+        comp[op] = 128 + (best_len - 4);
+        comp[op + 1] = bit(best_dist, 255);
+        comp[op + 2] = bit(shr(best_dist, 8), 255);
+        op += 3;
+
+        let next_ip = ip + best_len;
+        var cur = ip + 1;
+        while cur < next_ip && cur + 4 <= n {
+          ht[hash4(load32(src, cur))] = cur;
+          cur += 1;
+        }
+        ip = next_ip;
+        lit_start = ip;
+      } else {
+        ip += 1;
+      }
+    }
+
+    while lit_start < n {
+      var chunk = n - lit_start;
+      if chunk > 128 { chunk = 128; }
+      comp[op] = chunk - 1;
+      op += 1;
+      copybytes(comp, op, src, lit_start, chunk);
+      op += chunk;
+      lit_start += chunk;
+    }
+
+    return op;
+  }
+
+  proc lz77_decompress(comp_len):i64 {
+    var ip = 0;
+    var op = 0;
+    while ip < comp_len {
+      let tag = comp[ip];
+      ip += 1;
+      if tag < 128 {
+        let mlen = tag + 1;
+        copybytes(dec, op, comp, ip, mlen);
+        ip += mlen;
+        op += mlen;
+      } else {
+        let mlen = (tag - 128) + 4;
+        let dist = comp[ip] + shl(comp[ip + 1], 8);
+        ip += 2;
+        let match_pos = op - dist;
+        var k = 0;
+        while k < mlen {
+          dec[op + k] = dec[match_pos + k];
+          k += 1;
+        }
+        op += mlen;
+      }
+    }
+    return op;
+  }
+
+  proc main() {
+    let n = 16777216;
+    let pn = put(phrase, 0, "GET /api/v2/telemetry/frame?engine=bitters&shader=spirv16&pass=deferred HTTP/1.1");
+    phrase[pn] = 10;
+    let plen = pn + 1;
+
+    var rng = 1311768467463790320u;
+    var pos = 0;
+    while pos < n {
+      rng = wrap_add(rng, 11400714819323198485u);
+      var z = rng;
+      z = wrap_mul(bxor(z, ushr(z, 30)), 13787848793156543929u);
+      z = wrap_mul(bxor(z, ushr(z, 27)), 10723151780598845931u);
+      z = bxor(z, ushr(z, 31));
+      if bit(z, 3u) != 0u {
+        var take = n - pos;
+        if take > plen { take = plen; }
+        copybytes(src, pos, phrase, 0, take);
+        if take > 12 {
+          src[pos + 11] = 48 + i64(bit(ushr(z, 4), 7u));
+        }
+        pos += take;
+      } else {
+        var run = 8 + i64(bit(ushr(z, 8), 15u));
+        if run > n - pos { run = n - pos; }
+        var k = 0;
+        while k < run {
+          let sh = shl(bit(k, 7), 3);
+          let b = bxor(ushr(z, sh), u64(pos + k));
+          src[pos + k] = i64(bit(b, 255u));
+          k += 1;
+        }
+        pos += run;
+      }
+    }
+
+    let comp_len = lz77_compress(n);
+    let dec_len = lz77_decompress(comp_len);
+    if dec_len != n || cmpbytes(src, 0, dec, 0, n) != 0 {
+      fail("lz77 mismatch");
+    }
+
+    var h = 14695981039346656037u;
+    var i = 0;
+    while i < n {
+      h = wrap_mul(bxor(h, u64(dec[i])), 1099511628211u);
+      i += 1;
+    }
+
+    var outp = put(out, 0, "RESULT=");
+    outp = putnum(out, outp, comp_len);
+    out[outp] = 58;
+    outp = putnum(out, outp + 1, h);
+    out[outp] = 10;
+    write(1, out, 0, outp + 1);
+    return 0;
+  }
+}

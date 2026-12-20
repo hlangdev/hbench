@@ -1,0 +1,120 @@
+use std.rt (wrapping_add, wrapping_mul)
+
+fn insertion_sort(inout a: List[U64], lo: USize, hi: USize) {
+  var i = lo + 1usize
+  while i <= hi {
+    let key = a[i]
+    var j = i
+    while j > lo && a[j - 1usize] > key {
+      a[j] = a[j - 1usize]
+      j -= 1usize
+    }
+    a[j] = key
+    i += 1usize
+  }
+}
+
+fn quicksort(inout a: List[U64], n: USize) {
+  if n <= 1usize {
+    return
+  }
+  var stack_lo: [USize; 128] = [0usize; 128]
+  var stack_hi: [USize; 128] = [0usize; 128]
+  var sp = 0usize
+  stack_lo[sp] = 0usize
+  stack_hi[sp] = n - 1usize
+  sp += 1usize
+
+  while sp > 0usize {
+    sp -= 1usize
+    var lo = stack_lo[sp]
+    var hi = stack_hi[sp]
+
+    while hi > lo {
+      if hi - lo <= 16usize {
+        insertion_sort(inout a, lo, hi)
+        break
+      }
+      let mid = lo + ((hi - lo) >> 1usize)
+      if a[mid] < a[lo] {
+        let t = a[lo]
+        a[lo] = a[mid]
+        a[mid] = t
+      }
+      if a[hi] < a[lo] {
+        let t = a[lo]
+        a[lo] = a[hi]
+        a[hi] = t
+      }
+      if a[hi] < a[mid] {
+        let t = a[mid]
+        a[mid] = a[hi]
+        a[hi] = t
+      }
+      let pivot = a[mid]
+
+      var i = lo
+      var j = hi
+      loop {
+        while a[i] < pivot {
+          i += 1usize
+        }
+        while a[j] > pivot {
+          j -= 1usize
+        }
+        if i >= j {
+          break
+        }
+        let t = a[i]
+        a[i] = a[j]
+        a[j] = t
+        i += 1usize
+        j -= 1usize
+      }
+
+      if j - lo < hi - (j + 1usize) {
+        if j + 1usize < hi {
+          stack_lo[sp] = j + 1usize
+          stack_hi[sp] = hi
+          sp += 1usize
+        }
+        hi = j
+      } else {
+        if lo < j {
+          stack_lo[sp] = lo
+          stack_hi[sp] = j
+          sp += 1usize
+        }
+        lo = j + 1usize
+      }
+    }
+  }
+}
+
+fn main() io {
+  let n = 2000000usize
+  var a: List[U64] = List.with_capacity(n)
+
+  var s = 0x123456789ABCDEF0u64
+  for _ in 0usize..n {
+    s = wrapping_add(s, 0x9E3779B97F4A7C15u64)
+    var z = s
+    z = wrapping_mul(z ^ (z >> 30u64), 0xBF58476D1CE4E5B9u64)
+    z = wrapping_mul(z ^ (z >> 27u64), 0x94D049BB133111EBu64)
+    a.push(z ^ (z >> 31u64))
+  }
+
+  quicksort(inout a, n)
+
+  var ok = 1
+  var i = 1usize
+  while i < n {
+    if a[i - 1usize] > a[i] {
+      ok = 0
+      break
+    }
+    i += 1usize
+  }
+
+  print("RESULT={ok}:{a[0usize]}:{a[n >> 1usize]}:{a[n - 1usize]}")
+}

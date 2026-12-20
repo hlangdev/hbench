@@ -1,0 +1,45 @@
+use std.rt (to_u8, to_u64, zeroed_bytes)
+
+fn run_sieve(limit: USize) -> (U64, U64) {
+  let max_k = (limit - 1usize) >> 1usize
+  let nbytes = (max_k >> 3usize) + 1usize
+  var bits = zeroed_bytes(nbytes)
+
+  var k = 1usize
+  loop {
+    let p = (k << 1usize) + 1usize
+    if p * p > limit {
+      break
+    }
+    let b = bits[k >> 3usize]
+    if ((b >> to_u8(k & 7usize)) & 1u8) == 0u8 {
+      var j = (p * p - 1usize) >> 1usize
+      while j <= max_k {
+        let idx = j >> 3usize
+        let mask = to_u8(1usize << (j & 7usize))
+        bits[idx] = bits[idx] | mask
+        j += p
+      }
+    }
+    k += 1usize
+  }
+
+  var count = 1u64
+  var xsum = 2u64
+  var i = 1usize
+  while i <= max_k {
+    let b = bits[i >> 3usize]
+    if ((b >> to_u8(i & 7usize)) & 1u8) == 0u8 {
+      count += 1u64
+      xsum = xsum ^ to_u64((i << 1usize) + 1usize)
+    }
+    i += 1usize
+  }
+
+  (count, xsum)
+}
+
+fn main() io {
+  let (count, xsum) = run_sieve(100000000usize)
+  print("RESULT={count}:{xsum}")
+}

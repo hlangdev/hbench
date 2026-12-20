@@ -1,0 +1,132 @@
+use std.rt (f64_sqrt, f64_to_int)
+
+struct Vec3 {
+  x: F64
+  y: F64
+  z: F64
+}
+
+struct Body {
+  pos: Vec3
+  vel: Vec3
+  mass: F64
+}
+
+fn advance(inout bodies: [Body; 5], dt: F64) {
+  var i = 0usize
+  while i < 5usize {
+    let pix = bodies[i].pos.x
+    let piy = bodies[i].pos.y
+    let piz = bodies[i].pos.z
+    var vix = bodies[i].vel.x
+    var viy = bodies[i].vel.y
+    var viz = bodies[i].vel.z
+    let mi0 = bodies[i].mass
+    var j = i + 1usize
+    while j < 5usize {
+      let dx = pix - bodies[j].pos.x
+      let dy = piy - bodies[j].pos.y
+      let dz = piz - bodies[j].pos.z
+      let dist2 = dx * dx + dy * dy + dz * dz
+      let dist = f64_sqrt(dist2)
+      let mag = dt / (dist2 * dist)
+      let mj = bodies[j].mass * mag
+      let mi = mi0 * mag
+      vix -= dx * mj
+      viy -= dy * mj
+      viz -= dz * mj
+      bodies[j].vel.x += dx * mi
+      bodies[j].vel.y += dy * mi
+      bodies[j].vel.z += dz * mi
+      j += 1usize
+    }
+    bodies[i].vel.x = vix
+    bodies[i].vel.y = viy
+    bodies[i].vel.z = viz
+    i += 1usize
+  }
+  var k = 0usize
+  while k < 5usize {
+    bodies[k].pos.x += bodies[k].vel.x * dt
+    bodies[k].pos.y += bodies[k].vel.y * dt
+    bodies[k].pos.z += bodies[k].vel.z * dt
+    k += 1usize
+  }
+}
+
+fn energy(ref bodies: [Body; 5]) -> F64 {
+  var e = 0.0
+  var i = 0usize
+  while i < 5usize {
+    let bi = bodies[i]
+    e += 0.5 * bi.mass * (bi.vel.x * bi.vel.x + bi.vel.y * bi.vel.y + bi.vel.z * bi.vel.z)
+    var j = i + 1usize
+    while j < 5usize {
+      let bj = bodies[j]
+      let dx = bi.pos.x - bj.pos.x
+      let dy = bi.pos.y - bj.pos.y
+      let dz = bi.pos.z - bj.pos.z
+      e -= (bi.mass * bj.mass) / f64_sqrt(dx * dx + dy * dy + dz * dz)
+      j += 1usize
+    }
+    i += 1usize
+  }
+  e
+}
+
+fn main() io {
+  let pi = 3.141592653589793
+  let solar = 4.0 * pi * pi
+  let days = 365.24
+
+  var bs: [Body; 5] = [
+    Body(
+      pos: Vec3(x: 0.0, y: 0.0, z: 0.0),
+      vel: Vec3(x: 0.0, y: 0.0, z: 0.0),
+      mass: solar
+    ),
+    Body(
+      pos: Vec3(x: 4.8414314424647209, y: -1.16032004402742839, z: -0.103622044471123109),
+      vel: Vec3(x: 0.00166007664274403694 * days, y: 0.00769901118419740425 * days, z: -0.0000690460016972063023 * days),
+      mass: 0.000954791938424326609 * solar
+    ),
+    Body(
+      pos: Vec3(x: 8.34336671824457987, y: 4.12479856412430479, z: -0.403523417114321381),
+      vel: Vec3(x: -0.00276742510726862411 * days, y: 0.00499852801234917238 * days, z: 0.0000230417297573763929 * days),
+      mass: 0.000285885980666130812 * solar
+    ),
+    Body(
+      pos: Vec3(x: 12.894369562139131, y: -15.1111514016986312, z: -0.223307578892655734),
+      vel: Vec3(x: 0.00296460137564761618 * days, y: 0.0023784717395948095 * days, z: -0.0000296589568540237556 * days),
+      mass: 0.0000436624404335156298 * solar
+    ),
+    Body(
+      pos: Vec3(x: 15.3796971148509165, y: -25.9193146099879641, z: 0.179258772950371181),
+      vel: Vec3(x: 0.00268067772490389322 * days, y: 0.00162824170038242295 * days, z: -0.000095159225451971587 * days),
+      mass: 0.0000515138902046611451 * solar
+    )
+  ]
+
+  var px = 0.0
+  var py = 0.0
+  var pz = 0.0
+  for i in 0usize..5usize {
+    px += bs[i].vel.x * bs[i].mass
+    py += bs[i].vel.y * bs[i].mass
+    pz += bs[i].vel.z * bs[i].mass
+  }
+  bs[0usize].vel.x = -px / solar
+  bs[0usize].vel.y = -py / solar
+  bs[0usize].vel.z = -pz / solar
+
+  var step = 0
+  while step < 20000000 {
+    advance(inout bs, 0.01)
+    step += 1
+  }
+
+  let e = energy(bs)
+  let adj = if e < 0.0 { -0.5 } else { 0.5 }
+  let scaled = f64_to_int(e * 1000000000.0 + adj)
+  print("RESULT={scaled}")
+}

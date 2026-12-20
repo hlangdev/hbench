@@ -1,0 +1,72 @@
+task {
+  buf img[524288];
+  buf out[64];
+
+  proc main() {
+    let w = 2048;
+    let h = 2048;
+    let row_bytes = 256;
+    let max_iter = 256;
+    let inv_w = f64(2) / f64(w);
+    let inv_h = f64(2) / f64(h);
+    let one = f64(1);
+    let one_half = 1.5f64;
+    let two = f64(2);
+    let four = f64(4);
+    let zero = f64(0);
+
+    var inside = 0u;
+    var y = 0;
+    while y < h {
+      let ci = f64(y) * inv_h - one;
+      let row = y * row_bytes;
+      var byte_acc = 0;
+      var x = 0;
+      while x < w {
+        let cr = f64(x) * inv_w - one_half;
+        var zr = zero;
+        var zi = zero;
+        var iter = 0;
+        while iter < max_iter {
+          let zr2 = zr * zr;
+          let zi2 = zi * zi;
+          if zr2 + zi2 > four {
+            iter = max_iter + 1;
+          } else {
+            zi = two * zr * zi + ci;
+            zr = zr2 - zi2 + cr;
+            iter += 1;
+          }
+        }
+        byte_acc = bit(shl(byte_acc, 1), 255);
+        if iter == max_iter {
+          byte_acc = i64(bor(u64(byte_acc), 1u));
+          inside += 1u;
+        }
+        if bit(x, 7) == 7 {
+          img[row + shr(x, 3)] = byte_acc;
+          byte_acc = 0;
+        }
+        x += 1;
+      }
+      y += 1;
+    }
+
+    var hash = 14695981039346656037u;
+    let prime = 1099511628211u;
+    let total = row_bytes * h;
+    var i = 0;
+    while i < total {
+      hash = wrap_mul(bxor(hash, u64(img[i])), prime);
+      i += 1;
+    }
+
+    var pos = put(out, 0, "RESULT=");
+    pos = putnum(out, pos, inside);
+    out[pos] = 58;
+    pos = putnum(out, pos + 1, hash);
+    out[pos] = 10;
+    write(1, out, 0, pos + 1);
+    return 0;
+  }
+}

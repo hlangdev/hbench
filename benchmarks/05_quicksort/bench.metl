@@ -1,0 +1,137 @@
+task {
+  words a:u64[2000000];
+  words stack_lo[128];
+  words stack_hi[128];
+  buf out[128];
+
+  proc insertion_sort(lo, hi) {
+    var i = lo + 1;
+    while i <= hi {
+      let key = a[i];
+      var j = i;
+      while j > lo && a[j - 1] > key {
+        a[j] = a[j - 1];
+        j -= 1;
+      }
+      a[j] = key;
+      i += 1;
+    }
+    return 0;
+  }
+
+  proc quicksort(n) {
+    if n <= 1 { return 0; }
+    var sp = 0;
+    stack_lo[sp] = 0;
+    stack_hi[sp] = n - 1;
+    sp += 1;
+
+    while sp > 0 {
+      sp -= 1;
+      var lo = stack_lo[sp];
+      var hi = stack_hi[sp];
+
+      while hi > lo {
+        if hi - lo <= 16 {
+          insertion_sort(lo, hi);
+          hi = lo;
+        } else {
+          let mid = lo + shr(hi - lo, 1);
+          if a[mid] < a[lo] {
+            let t = a[lo];
+            a[lo] = a[mid];
+            a[mid] = t;
+          }
+          if a[hi] < a[lo] {
+            let t = a[lo];
+            a[lo] = a[hi];
+            a[hi] = t;
+          }
+          if a[hi] < a[mid] {
+            let t = a[mid];
+            a[mid] = a[hi];
+            a[hi] = t;
+          }
+          let pivot = a[mid];
+
+          var i = lo;
+          var j = hi;
+          var done = 0;
+          while done == 0 {
+            while a[i] < pivot { i += 1; }
+            while a[j] > pivot { j -= 1; }
+            if i >= j {
+              done = 1;
+            } else {
+              let t = a[i];
+              a[i] = a[j];
+              a[j] = t;
+              i += 1;
+              j -= 1;
+            }
+          }
+
+          if j - lo < hi - (j + 1) {
+            if j + 1 < hi {
+              stack_lo[sp] = j + 1;
+              stack_hi[sp] = hi;
+              sp += 1;
+            }
+            hi = j;
+          } else {
+            if lo < j {
+              stack_lo[sp] = lo;
+              stack_hi[sp] = j;
+              sp += 1;
+            }
+            lo = j + 1;
+          }
+        }
+      }
+    }
+    return 0;
+  }
+
+  proc main() {
+    let n = 2000000;
+    var s = 1311768467463790320u;
+    let inc = 11400714819323198485u;
+    let m1 = 13787848793156543929u;
+    let m2 = 10723151780598845931u;
+
+    var i = 0;
+    while i < n {
+      s = wrap_add(s, inc);
+      var z = s;
+      z = wrap_mul(bxor(z, ushr(z, 30)), m1);
+      z = wrap_mul(bxor(z, ushr(z, 27)), m2);
+      a[i] = bxor(z, ushr(z, 31));
+      i += 1;
+    }
+
+    quicksort(n);
+
+    var ok = 1;
+    var k = 1;
+    while k < n {
+      if a[k - 1] > a[k] {
+        ok = 0;
+        k = n;
+      } else {
+        k += 1;
+      }
+    }
+
+    var pos = put(out, 0, "RESULT=");
+    pos = putnum(out, pos, ok);
+    out[pos] = 58;
+    pos = putnum(out, pos + 1, a[0]);
+    out[pos] = 58;
+    pos = putnum(out, pos + 1, a[shr(n, 1)]);
+    out[pos] = 58;
+    pos = putnum(out, pos + 1, a[n - 1]);
+    out[pos] = 10;
+    write(1, out, 0, pos + 1);
+    return 0;
+  }
+}

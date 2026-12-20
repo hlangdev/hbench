@@ -1,0 +1,247 @@
+list sha_k {
+  1116352408 1899447441 3049323471 3921009573 961987163 1508970993 2453635748 2870763221
+  3624381080 310598401 607225278 1426881987 1925078388 2162078206 2614888103 3248222580
+  3835390401 4022224774 264347078 604807628 770255983 1249150122 1555081692 1996064986
+  2554220882 2821834349 2952996808 3210313671 3336571891 3584528711 113926993 338241895
+  666307205 773529912 1294757372 1396182291 1695183700 1986661051 2177026350 2456956037
+  2730485921 2820302411 3259730800 3345764771 3516065817 3600352804 4094571909 275423344
+  430227734 506948616 659060556 883997877 958139571 1322822218 1537002063 1747873779
+  1955562222 2024104815 2227730452 2361852424 2428436474 2756734187 3204031479 3329325298
+}
+
+task {
+  buf chunk[1048576];
+  buf sbuf[64];
+  buf digest[32];
+  buf hex[16];
+  buf out[96];
+  words h:u64[8];
+  words w:u64[64];
+  var buf_len;
+  var total_len:u64;
+
+  proc rotr32(x:u64, n):u64 {
+    let m = 4294967295u;
+    let lo = ushr(x, n);
+    let hi = bit(wrap_mul(x, shl(1u, 32 - n)), m);
+    return bor(lo, hi);
+  }
+
+  proc compress_chunk(off) {
+    let m = 4294967295u;
+    var i = 0;
+    while i < 16 {
+      let base = off + shl(i, 2);
+      let b0 = shl(u64(chunk[base]), 24);
+      let b1 = shl(u64(chunk[base + 1]), 16);
+      let b2 = shl(u64(chunk[base + 2]), 8);
+      let b3 = u64(chunk[base + 3]);
+      w[i] = bor(bor(b0, b1), bor(b2, b3));
+      i += 1;
+    }
+    while i < 64 {
+      let w15 = w[i - 15];
+      let s0 = bxor(bxor(rotr32(w15, 7), rotr32(w15, 18)), ushr(w15, 3));
+      let w2 = w[i - 2];
+      let s1 = bxor(bxor(rotr32(w2, 17), rotr32(w2, 19)), ushr(w2, 10));
+      let sum = wrap_add(wrap_add(w[i - 16], s0), wrap_add(w[i - 7], s1));
+      w[i] = bit(sum, m);
+      i += 1;
+    }
+
+    var a = h[0];
+    var b = h[1];
+    var c = h[2];
+    var d = h[3];
+    var e = h[4];
+    var f = h[5];
+    var g = h[6];
+    var hh = h[7];
+
+    var j = 0;
+    while j < 64 {
+      let s1 = bxor(bxor(rotr32(e, 6), rotr32(e, 11)), rotr32(e, 25));
+      let ch = bxor(bit(e, f), bit(bit(bnot(e), m), g));
+      let t1 = bit(wrap_add(wrap_add(wrap_add(hh, s1), wrap_add(ch, u64(sha_k[j]))), w[j]), m);
+      let s0 = bxor(bxor(rotr32(a, 2), rotr32(a, 13)), rotr32(a, 22));
+      let maj = bxor(bxor(bit(a, b), bit(a, c)), bit(b, c));
+      let t2 = bit(wrap_add(s0, maj), m);
+      hh = g;
+      g = f;
+      f = e;
+      e = bit(wrap_add(d, t1), m);
+      d = c;
+      c = b;
+      b = a;
+      a = bit(wrap_add(t1, t2), m);
+      j += 1;
+    }
+
+    h[0] = bit(wrap_add(h[0], a), m);
+    h[1] = bit(wrap_add(h[1], b), m);
+    h[2] = bit(wrap_add(h[2], c), m);
+    h[3] = bit(wrap_add(h[3], d), m);
+    h[4] = bit(wrap_add(h[4], e), m);
+    h[5] = bit(wrap_add(h[5], f), m);
+    h[6] = bit(wrap_add(h[6], g), m);
+    h[7] = bit(wrap_add(h[7], hh), m);
+    return 0;
+  }
+
+  proc compress_sbuf() {
+    let m = 4294967295u;
+    var i = 0;
+    while i < 16 {
+      let base = shl(i, 2);
+      let b0 = shl(u64(sbuf[base]), 24);
+      let b1 = shl(u64(sbuf[base + 1]), 16);
+      let b2 = shl(u64(sbuf[base + 2]), 8);
+      let b3 = u64(sbuf[base + 3]);
+      w[i] = bor(bor(b0, b1), bor(b2, b3));
+      i += 1;
+    }
+    while i < 64 {
+      let w15 = w[i - 15];
+      let s0 = bxor(bxor(rotr32(w15, 7), rotr32(w15, 18)), ushr(w15, 3));
+      let w2 = w[i - 2];
+      let s1 = bxor(bxor(rotr32(w2, 17), rotr32(w2, 19)), ushr(w2, 10));
+      let sum = wrap_add(wrap_add(w[i - 16], s0), wrap_add(w[i - 7], s1));
+      w[i] = bit(sum, m);
+      i += 1;
+    }
+
+    var a = h[0];
+    var b = h[1];
+    var c = h[2];
+    var d = h[3];
+    var e = h[4];
+    var f = h[5];
+    var g = h[6];
+    var hh = h[7];
+
+    var j = 0;
+    while j < 64 {
+      let s1 = bxor(bxor(rotr32(e, 6), rotr32(e, 11)), rotr32(e, 25));
+      let ch = bxor(bit(e, f), bit(bit(bnot(e), m), g));
+      let t1 = bit(wrap_add(wrap_add(wrap_add(hh, s1), wrap_add(ch, u64(sha_k[j]))), w[j]), m);
+      let s0 = bxor(bxor(rotr32(a, 2), rotr32(a, 13)), rotr32(a, 22));
+      let maj = bxor(bxor(bit(a, b), bit(a, c)), bit(b, c));
+      let t2 = bit(wrap_add(s0, maj), m);
+      hh = g;
+      g = f;
+      f = e;
+      e = bit(wrap_add(d, t1), m);
+      d = c;
+      c = b;
+      b = a;
+      a = bit(wrap_add(t1, t2), m);
+      j += 1;
+    }
+
+    h[0] = bit(wrap_add(h[0], a), m);
+    h[1] = bit(wrap_add(h[1], b), m);
+    h[2] = bit(wrap_add(h[2], c), m);
+    h[3] = bit(wrap_add(h[3], d), m);
+    h[4] = bit(wrap_add(h[4], e), m);
+    h[5] = bit(wrap_add(h[5], f), m);
+    h[6] = bit(wrap_add(h[6], g), m);
+    h[7] = bit(wrap_add(h[7], hh), m);
+    return 0;
+  }
+
+  proc main() {
+    let chunk_len = 1048576;
+    var i = 0;
+    while i < chunk_len {
+      let lhs = u64(i * 31 + 17);
+      let rhs = u64(shr(i, 7));
+      chunk[i] = i64(bit(bxor(lhs, rhs), 255u));
+      i += 1;
+    }
+
+    h[0] = 1779033703u;
+    h[1] = 3144134277u;
+    h[2] = 1013904242u;
+    h[3] = 2773480762u;
+    h[4] = 1359893119u;
+    h[5] = 2600822924u;
+    h[6] = 528734635u;
+    h[7] = 1541459225u;
+    buf_len = 0;
+    total_len = 0u;
+
+    var r = 0;
+    while r < 128 {
+      total_len = wrap_add(total_len, u64(chunk_len));
+      var off = 0;
+      if buf_len > 0 {
+        let need = 64 - buf_len;
+        var take = chunk_len;
+        if need < take { take = need; }
+        copybytes(sbuf, buf_len, chunk, 0, take);
+        buf_len += take;
+        off += take;
+        if buf_len == 64 {
+          compress_sbuf();
+          buf_len = 0;
+        }
+      }
+      while off + 64 <= chunk_len {
+        compress_chunk(off);
+        off += 64;
+      }
+      if off < chunk_len {
+        let rem = chunk_len - off;
+        copybytes(sbuf, buf_len, chunk, off, rem);
+        buf_len += rem;
+      }
+      r += 1;
+    }
+
+    let bits = wrap_mul(total_len, 8u);
+    sbuf[buf_len] = 128;
+    buf_len += 1;
+    if buf_len > 56 {
+      while buf_len < 64 {
+        sbuf[buf_len] = 0;
+        buf_len += 1;
+      }
+      compress_sbuf();
+      buf_len = 0;
+    }
+    while buf_len < 56 {
+      sbuf[buf_len] = 0;
+      buf_len += 1;
+    }
+    var bi = 0;
+    while bi < 8 {
+      sbuf[56 + bi] = i64(bit(ushr(bits, 56 - bi * 8), 255u));
+      bi += 1;
+    }
+    compress_sbuf();
+
+    var hi = 0;
+    while hi < 8 {
+      let val = h[hi];
+      digest[hi * 4] = i64(bit(ushr(val, 24), 255u));
+      digest[hi * 4 + 1] = i64(bit(ushr(val, 16), 255u));
+      digest[hi * 4 + 2] = i64(bit(ushr(val, 8), 255u));
+      digest[hi * 4 + 3] = i64(bit(val, 255u));
+      hi += 1;
+    }
+
+    if put(hex, 0, "0123456789abcdef") != 16 { return 2; }
+    var pos = put(out, 0, "RESULT=");
+    var di = 0;
+    while di < 32 {
+      let byte_val = digest[di];
+      out[pos] = hex[shr(byte_val, 4)];
+      out[pos + 1] = hex[bit(byte_val, 15)];
+      pos += 2;
+      di += 1;
+    }
+    out[pos] = 10;
+    write(1, out, 0, pos + 1);
+    return 0;
+  }
+}

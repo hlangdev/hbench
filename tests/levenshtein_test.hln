@@ -126,6 +126,14 @@ def test_strip_comments_all_languages() -> Void
   test.assert(str.contains(aln_out, "'sym"), "aln preserves lisp quote")
   test.assert(!str.contains(aln_out, "drop"), "aln strips semicolon comment")
 
+  metl_out = lev.strip_comments("var x = 1; # drop1\nvar y = 2; // drop2\n", "metl")
+  test.assert(!str.contains(metl_out, "drop1") and !str.contains(metl_out, "drop2"), "metl strips # and // comments")
+  test.assert(str.contains(metl_out, "var y = 2;"), "metl keeps code")
+
+  swt_out = lev.strip_comments("let s = \"// keep\" /* drop1 */ // drop2\n", "swt")
+  test.assert(str.contains(swt_out, "\"// keep\""), "swt preserves // inside string")
+  test.assert(!str.contains(swt_out, "drop1") and !str.contains(swt_out, "drop2"), "swt strips /* */ and // comments")
+
   zig_out = lev.strip_comments("const s = \"// keep\"; // drop\n", "zig")
   test.assert(str.contains(zig_out, "\"// keep\""), "zig preserves comment-like string")
   test.assert(!str.contains(zig_out, "drop"), "zig strips line comment")
@@ -153,17 +161,17 @@ def test_normalize_and_formatting() -> Void
 end
 
 def test_mds_and_mst_properties() -> Void
-  mat = StaticArray[F64, 81].zero()
+  mat = StaticArray[F64, 121].zero()
   i: Usize = 0
-  while i < 9
+  while i < 11
     j: Usize = 0
-    while j < 9
+    while j < 11
       if i != j
         diff = (i.to_i32 - j.to_i32)
         if diff < 0
           diff = -diff
         end
-        mat[i * 9 + j] = diff.to_f64 * 0.1
+        mat[i * 11 + j] = diff.to_f64 * 0.1
       end
       j += 1
     end
@@ -172,7 +180,7 @@ def test_mds_and_mst_properties() -> Void
   mds = lev.compute_mds_2d(mat)
   test.assert(mds.var_exp > 0.9, "1D metric variance explained > 0.9")
   mst = lev.compute_mst(mat)
-  test.assert_eq_i64(mst.count.to_i64, 8, "mst edge count for 9 nodes")
+  test.assert_eq_i64(mst.count.to_i64, 10, "mst edge count for 11 nodes")
 end
 
 def test_dataset_and_scope_views() -> Void
@@ -180,7 +188,7 @@ def test_dataset_and_scope_views() -> Void
   ds = lev.compute_dataset(root)
   test.assert_eq_str(ds.error_msg, "", "dataset loads without error")
   test.assert_eq_u64(ds.benchmarks.len.to_u64, 20, "all 20 benchmarks loaded")
-  test.assert_eq_i64(ds.total_files.to_i64, 180, "20x9 = 180 source files")
+  test.assert_eq_i64(ds.total_files.to_i64, 220, "20x11 = 220 source files")
   test.assert(ds.total_loc > 1000, "total_loc > 1000")
 
   # All, ST, MT, and single-benchmark scope checks
@@ -188,7 +196,7 @@ def test_dataset_and_scope_views() -> Void
   si: Usize = 0
   while si < scopes.len
     sv = ds.build_scope_view(scopes[si].to_i32, lev.metric_token)
-    test.assert_eq_i64(sv.mst.count.to_i64, 8, "scope mst has 8 edges")
+    test.assert_eq_i64(sv.mst.count.to_i64, 10, "scope mst has 10 edges")
     test.assert(sv.min_dist <= sv.mean_dist and sv.mean_dist <= sv.max_dist, "scope min <= mean <= max")
     test.assert(sv.mds.var_exp > 0.0, "scope MDS variance explained > 0")
     i: Usize = 0

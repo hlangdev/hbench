@@ -1,0 +1,197 @@
+use std.rt (rotr, to_u8, to_u32, to_u64, to_usize, wrapping_add, zeroed_bytes)
+
+struct Sha256 {
+  h: [U32; 8]
+  k: [U32; 64]
+  buf: [U8; 64]
+  buf_len: USize
+  total_len: U64
+}
+
+fn sha256_init() -> Sha256 {
+  Sha256(
+    h: [
+      0x6a09e667u32, 0xbb67ae85u32, 0x3c6ef372u32, 0xa54ff53au32,
+      0x510e527fu32, 0x9b05688cu32, 0x1f83d9abu32, 0x5be0cd19u32
+    ],
+    k: [
+      0x428a2f98u32, 0x71374491u32, 0xb5c0fbcfu32, 0xe9b5dba5u32, 0x3956c25bu32, 0x59f111f1u32, 0x923f82a4u32, 0xab1c5ed5u32,
+      0xd807aa98u32, 0x12835b01u32, 0x243185beu32, 0x550c7dc3u32, 0x72be5d74u32, 0x80deb1feu32, 0x9bdc06a7u32, 0xc19bf174u32,
+      0xe49b69c1u32, 0xefbe4786u32, 0x0fc19dc6u32, 0x240ca1ccu32, 0x2de92c6fu32, 0x4a7484aau32, 0x5cb0a9dcu32, 0x76f988dau32,
+      0x983e5152u32, 0xa831c66du32, 0xb00327c8u32, 0xbf597fc7u32, 0xc6e00bf3u32, 0xd5a79147u32, 0x06ca6351u32, 0x14292967u32,
+      0x27b70a85u32, 0x2e1b2138u32, 0x4d2c6dfcu32, 0x53380d13u32, 0x650a7354u32, 0x766a0abbu32, 0x81c2c92eu32, 0x92722c85u32,
+      0xa2bfe8a1u32, 0xa81a664bu32, 0xc24b8b70u32, 0xc76c51a3u32, 0xd192e819u32, 0xd6990624u32, 0xf40e3585u32, 0x106aa070u32,
+      0x19a4c116u32, 0x1e376c08u32, 0x2748774cu32, 0x34b0bcb5u32, 0x391c0cb3u32, 0x4ed8aa4au32, 0x5b9cca4fu32, 0x682e6ff3u32,
+      0x748f82eeu32, 0x78a5636fu32, 0x84c87814u32, 0x8cc70208u32, 0x90befffau32, 0xa4506cebu32, 0xbef9a3f7u32, 0xc67178f2u32
+    ],
+    buf: [0u8; 64],
+    buf_len: 0usize,
+    total_len: 0u64
+  )
+}
+
+fn sha256_compress_w(inout s: Sha256, inout w: [U32; 64]) {
+  var i = 16usize
+  while i < 64usize {
+    let w15 = w[i - 15usize]
+    let w2 = w[i - 2usize]
+    let s0 = rotr(w15, 7u32) ^ rotr(w15, 18u32) ^ (w15 >> 3u32)
+    let s1 = rotr(w2, 17u32) ^ rotr(w2, 19u32) ^ (w2 >> 10u32)
+    w[i] = wrapping_add(wrapping_add(w[i - 16usize], s0), wrapping_add(w[i - 7usize], s1))
+    i += 1usize
+  }
+
+  var a = s.h[0usize]
+  var b = s.h[1usize]
+  var c = s.h[2usize]
+  var d = s.h[3usize]
+  var e = s.h[4usize]
+  var f = s.h[5usize]
+  var g = s.h[6usize]
+  var h = s.h[7usize]
+
+  i = 0usize
+  while i < 64usize {
+    let s1 = rotr(e, 6u32) ^ rotr(e, 11u32) ^ rotr(e, 25u32)
+    let ch = (e & f) ^ ((e ^ 0xffffffffu32) & g)
+    let t1 = wrapping_add(wrapping_add(wrapping_add(h, s1), wrapping_add(ch, s.k[i])), w[i])
+    let s0 = rotr(a, 2u32) ^ rotr(a, 13u32) ^ rotr(a, 22u32)
+    let maj = (a & b) ^ (a & c) ^ (b & c)
+    let t2 = wrapping_add(s0, maj)
+    h = g
+    g = f
+    f = e
+    e = wrapping_add(d, t1)
+    d = c
+    c = b
+    b = a
+    a = wrapping_add(t1, t2)
+    i += 1usize
+  }
+
+  s.h[0usize] = wrapping_add(s.h[0usize], a)
+  s.h[1usize] = wrapping_add(s.h[1usize], b)
+  s.h[2usize] = wrapping_add(s.h[2usize], c)
+  s.h[3usize] = wrapping_add(s.h[3usize], d)
+  s.h[4usize] = wrapping_add(s.h[4usize], e)
+  s.h[5usize] = wrapping_add(s.h[5usize], f)
+  s.h[6usize] = wrapping_add(s.h[6usize], g)
+  s.h[7usize] = wrapping_add(s.h[7usize], h)
+}
+
+fn sha256_compress_bytes(inout s: Sha256, ref blk: Bytes, off: USize) {
+  var w: [U32; 64] = [0u32; 64]
+  var i = 0usize
+  while i < 16usize {
+    let j = off + i * 4usize
+    w[i] = (to_u32(blk[j]) << 24u32) | (to_u32(blk[j + 1usize]) << 16u32) | (to_u32(blk[j + 2usize]) << 8u32) | to_u32(blk[j + 3usize])
+    i += 1usize
+  }
+  sha256_compress_w(inout s, inout w)
+}
+
+fn sha256_compress_buf(inout s: Sha256) {
+  var w: [U32; 64] = [0u32; 64]
+  var i = 0usize
+  while i < 16usize {
+    let j = i * 4usize
+    w[i] = (to_u32(s.buf[j]) << 24u32) | (to_u32(s.buf[j + 1usize]) << 16u32) | (to_u32(s.buf[j + 2usize]) << 8u32) | to_u32(s.buf[j + 3usize])
+    i += 1usize
+  }
+  sha256_compress_w(inout s, inout w)
+}
+
+fn sha256_update(inout s: Sha256, ref data: Bytes) {
+  let len = data.len()
+  s.total_len = wrapping_add(s.total_len, to_u64(len))
+  var off = 0usize
+  if s.buf_len > 0usize {
+    let need = 64usize - s.buf_len
+    let take = if len < need { len } else { need }
+    var k = 0usize
+    while k < take {
+      s.buf[s.buf_len + k] = data[k]
+      k += 1usize
+    }
+    s.buf_len += take
+    off += take
+    if s.buf_len == 64usize {
+      sha256_compress_buf(inout s)
+      s.buf_len = 0usize
+    }
+  }
+  while off + 64usize <= len {
+    sha256_compress_bytes(inout s, data, off)
+    off += 64usize
+  }
+  while off < len {
+    s.buf[s.buf_len] = data[off]
+    s.buf_len += 1usize
+    off += 1usize
+  }
+}
+
+fn sha256_finish(inout s: Sha256) -> [U8; 32] {
+  let bits = s.total_len * 8u64
+  s.buf[s.buf_len] = 0x80u8
+  s.buf_len += 1usize
+  if s.buf_len > 56usize {
+    while s.buf_len < 64usize {
+      s.buf[s.buf_len] = 0u8
+      s.buf_len += 1usize
+    }
+    sha256_compress_buf(inout s)
+    s.buf_len = 0usize
+  }
+  while s.buf_len < 56usize {
+    s.buf[s.buf_len] = 0u8
+    s.buf_len += 1usize
+  }
+  var i = 0usize
+  while i < 8usize {
+    let shift = to_u64(56usize - i * 8usize)
+    s.buf[56usize + i] = to_u8((bits >> shift) & 0xffu64)
+    i += 1usize
+  }
+  sha256_compress_buf(inout s)
+  var out: [U8; 32] = [0u8; 32]
+  i = 0usize
+  while i < 8usize {
+    let v = s.h[i]
+    out[i * 4usize] = to_u8((v >> 24u32) & 0xffu32)
+    out[i * 4usize + 1usize] = to_u8((v >> 16u32) & 0xffu32)
+    out[i * 4usize + 2usize] = to_u8((v >> 8u32) & 0xffu32)
+    out[i * 4usize + 3usize] = to_u8(v & 0xffu32)
+    i += 1usize
+  }
+  out
+}
+
+fn hex_of(ref digest: [U8; 32]) -> String {
+  let digits = b"0123456789abcdef"
+  var out = Bytes.with_capacity(64usize)
+  for i in 0usize..32usize {
+    let b = digest[i]
+    out.push(digits[to_usize(b >> 4u8)])
+    out.push(digits[to_usize(b & 0x0fu8)])
+  }
+  String.from_bytes(out)
+}
+
+fn main() io {
+  let chunk_len = 1048576usize
+  var chunk = zeroed_bytes(chunk_len)
+  for i in 0usize..chunk_len {
+    chunk[i] = to_u8(((i * 31usize + 17usize) ^ (i >> 7usize)) & 0xffusize)
+  }
+
+  var st = sha256_init()
+  var r = 0
+  while r < 128 {
+    sha256_update(inout st, chunk)
+    r += 1
+  }
+  let digest = sha256_finish(inout st)
+  let hex = hex_of(digest)
+  print("RESULT={hex}")
+}

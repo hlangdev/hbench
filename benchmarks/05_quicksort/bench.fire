@@ -1,0 +1,235 @@
+-- Iterative Hoare quicksort with insertion cutoff (2,000,000 u64 values)
+
+partial def writeAll(fd: u64, s: Bytes, off: u64) : u64 uses [Io]
+  requires off <= byteLen(s)
+:=
+  if off = byteLen(s) then 0 else
+  let n := try Io.write(fd, s)
+           catch Io.Denied then 0 catch Io.Invalid then 0 catch Io.Failure then 0;
+  if n = 0 || n > byteLen(s) - off then 1 else writeAll(fd, s, off + n)
+
+def add64Mod(a: u64, b: u64) : u64 :=
+  if a <= 18_446_744_073_709_551_615 - b then a + b
+  else a - (18_446_744_073_709_551_615 - b) - 1
+
+def mul64Mod(a: u64, b: u64) : u64 :=
+  let a0 := a % 4_294_967_296;
+  let a1 := a / 4_294_967_296;
+  let b0 := b % 4_294_967_296;
+  let b1 := b / 4_294_967_296;
+  let p00 := a0 * b0;
+  let p01 := (a0 * b1) % 4_294_967_296;
+  let p10 := (a1 * b0) % 4_294_967_296;
+  let cross := (p01 + p10) % 4_294_967_296;
+  let lo := p00 % 4_294_967_296;
+  let hi := (p00 / 4_294_967_296 + cross) % 4_294_967_296;
+  hi * 4_294_967_296 + lo
+
+def xorNib(a: u64, b: u64) : u64
+  requires a < 16
+  requires b < 16
+  ensures result < 16
+:=
+  let a0 := a % 2; let b0 := b % 2;
+  let a1 := (a / 2) % 2; let b1 := (b / 2) % 2;
+  let a2 := (a / 4) % 2; let b2 := (b / 4) % 2;
+  let a3 := a / 8; let b3 := b / 8;
+  (if a0 != b0 then 1 else 0) +
+  (if a1 != b1 then 2 else 0) +
+  (if a2 != b2 then 4 else 0) +
+  (if a3 != b3 then 8 else 0)
+
+partial def xor64(a: u64, b: u64, shift: u64, acc: u64) : u64 :=
+  if (a = 0 && b = 0) || shift = 0 then acc else
+  let d := xorNib(a % 16, b % 16);
+  let term := if shift <= 1_152_921_504_606_846_976 then d * shift else 0;
+  let nacc := if acc <= 18_446_744_073_709_551_615 - term then acc + term else acc;
+  let nshift := if shift < 1_152_921_504_606_846_976 then shift * 16 else 0;
+  xor64(a / 16, b / 16, nshift, nacc)
+
+partial def splitmix64(s: u64) : u64 :=
+  let z1 := mul64Mod(xor64(s, s / 1_073_741_824, 1, 0), 13_787_848_793_156_543_929);
+  let z2 := mul64Mod(xor64(z1, z1 / 134_217_728, 1, 0), 10_723_151_780_598_845_931);
+  xor64(z2, z2 / 2_147_483_648, 1, 0)
+
+-- Layout in single ByteBuf (len = 2_000_256 * 8 = 16_002_048):
+--   [0 .. 1_999_999]: data array (n = 2_000_000)
+--   [2_000_000 .. 2_000_127]: stack_lo
+--   [2_000_128 .. 2_000_255]: stack_hi
+
+partial def fillArr(b: ByteBuf, i: u64, n: u64, s: u64) : ByteBuf
+  requires byteBufLen(b) = 16_002_048
+:=
+  if i >= n then b else
+  let ns := add64Mod(s, 11_400_714_819_323_198_485);
+  let v := splitmix64(ns);
+  let nb := if i < 2_000_000 && i * 8 + 8 <= byteBufLen(b) then byteBufSet64(b, i, v) else b;
+  if byteBufLen(nb) = 16_002_048 then fillArr(nb, i + 1, n, ns) else nb
+
+partial def getW(b: ByteBuf, idx: u64) : u64
+  requires byteBufLen(b) = 16_002_048
+:=
+  if idx < 2_000_256 then byteBufGet64(b, idx) else 0
+
+partial def setW(b: ByteBuf, idx: u64, v: u64) : ByteBuf
+  requires byteBufLen(b) = 16_002_048
+:=
+  if idx < 2_000_256 then byteBufSet64(b, idx, v) else b
+
+partial def swapW(b: ByteBuf, i: u64, j: u64) : ByteBuf
+  requires byteBufLen(b) = 16_002_048
+:=
+  if i >= 2_000_256 || j >= 2_000_256 then b else
+  let ti := byteBufGet64(b, i);
+  let tj := byteBufGet64(b, j);
+  let b1 := byteBufSet64(b, i, tj);
+  if byteBufLen(b1) = 16_002_048 then byteBufSet64(b1, j, ti) else b1
+
+partial def insShift(b: ByteBuf, lo: u64, j: u64, key: u64) : ByteBuf
+  requires byteBufLen(b) = 16_002_048
+:=
+  if j <= lo || j >= 2_000_000 then setW(b, j, key) else
+  let prev := byteBufGet64(b, j - 1);
+  if prev <= key then setW(b, j, key) else
+  let nb := byteBufSet64(b, j, prev);
+  if byteBufLen(nb) = 16_002_048 then insShift(nb, lo, j - 1, key) else nb
+
+partial def insSort(b: ByteBuf, lo: u64, hi: u64, i: u64) : ByteBuf
+  requires byteBufLen(b) = 16_002_048
+:=
+  if i > hi || i >= 2_000_000 then b else
+  let key := byteBufGet64(b, i);
+  let nb := insShift(b, lo, i, key);
+  if byteBufLen(nb) = 16_002_048 && i < 2_000_000 then insSort(nb, lo, hi, i + 1) else nb
+
+partial def scanUp(b: Bytes, i: u64, pivot: u64) : u64
+  requires byteLen(b) = 16_002_048
+:=
+  if i >= 2_000_000 then i else
+  let off := i * 8;
+  let v := byteGet(b, off) +
+           byteGet(b, off + 1) * 256 +
+           byteGet(b, off + 2) * 65536 +
+           byteGet(b, off + 3) * 16777216 +
+           byteGet(b, off + 4) * 4294967296 +
+           byteGet(b, off + 5) * 1099511627776 +
+           byteGet(b, off + 6) * 281474976710656 +
+           byteGet(b, off + 7) * 72057594037927936;
+  if v < pivot then scanUp(b, i + 1, pivot) else i
+
+partial def scanDown(b: Bytes, j: u64, pivot: u64) : u64
+  requires byteLen(b) = 16_002_048
+:=
+  if j >= 2_000_000 then j else
+  let off := j * 8;
+  let v := byteGet(b, off) +
+           byteGet(b, off + 1) * 256 +
+           byteGet(b, off + 2) * 65536 +
+           byteGet(b, off + 3) * 16777216 +
+           byteGet(b, off + 4) * 4294967296 +
+           byteGet(b, off + 5) * 1099511627776 +
+           byteGet(b, off + 6) * 281474976710656 +
+           byteGet(b, off + 7) * 72057594037927936;
+  if v > pivot && j > 0 then scanDown(b, j - 1, pivot) else j
+
+-- mode: 0 = pop stack, 1 = start range [lo..hi], 2 = partition step
+partial def qsLoop(b: ByteBuf, mode: u64, lo: u64, hi: u64, i0: u64, j0: u64, pivot: u64, sp: u64) : ByteBuf
+  requires byteBufLen(b) = 16_002_048
+:=
+  if mode = 0 then
+    if sp = 0 || sp > 128 then b else
+    let nsp := sp - 1;
+    let nlo := byteBufGet64(b, 2_000_000 + nsp);
+    let nhi := byteBufGet64(b, 2_000_128 + nsp);
+    qsLoop(b, 1, nlo, nhi, 0, 0, 0, nsp)
+  else if mode = 1 then
+    if hi <= lo || hi >= 2_000_000 || sp > 128 then qsLoop(b, 0, 0, 0, 0, 0, 0, sp) else
+    if hi - lo <= 16 then
+      let b1 := insSort(b, lo, hi, lo + 1);
+      if byteBufLen(b1) = 16_002_048 then qsLoop(b1, 0, 0, 0, 0, 0, 0, sp) else b1
+    else
+      let mid := lo + (hi - lo) / 2;
+      let b1 := if byteBufGet64(b, mid) < byteBufGet64(b, lo) then swapW(b, lo, mid) else b;
+      let b2 := if byteBufLen(b1) = 16_002_048 && byteBufGet64(b1, hi) < byteBufGet64(b1, lo) then swapW(b1, lo, hi) else b1;
+      let b3 := if byteBufLen(b2) = 16_002_048 && byteBufGet64(b2, hi) < byteBufGet64(b2, mid) then swapW(b2, mid, hi) else b2;
+      let piv := if byteBufLen(b3) = 16_002_048 then byteBufGet64(b3, mid) else 0;
+      if byteBufLen(b3) = 16_002_048 then qsLoop(b3, 2, lo, hi, lo, hi, piv, sp) else b3
+  else
+    let i := scanUp(byteBufBytes(b), i0, pivot);
+    let j := scanDown(byteBufBytes(b), j0, pivot);
+    if i >= j then
+      if j >= lo && j <= hi && hi < 2_000_000 && sp < 128 then
+        let leftLen := j - lo;
+        let rightLen := if j + 1 <= hi then hi - (j + 1) else 0;
+        if leftLen < rightLen then
+          let b1 := if j + 1 < hi then setW(b, 2_000_000 + sp, j + 1) else b;
+          let b2 := if j + 1 < hi && byteBufLen(b1) = 16_002_048 then setW(b1, 2_000_128 + sp, hi) else b1;
+          let nsp := if j + 1 < hi then sp + 1 else sp;
+          if byteBufLen(b2) = 16_002_048 then qsLoop(b2, 1, lo, j, 0, 0, 0, nsp) else b2
+        else
+          let b1 := if lo < j then setW(b, 2_000_000 + sp, lo) else b;
+          let b2 := if lo < j && byteBufLen(b1) = 16_002_048 then setW(b1, 2_000_128 + sp, j) else b1;
+          let nsp := if lo < j then sp + 1 else sp;
+          if byteBufLen(b2) = 16_002_048 then qsLoop(b2, 1, j + 1, hi, 0, 0, 0, nsp) else b2
+      else b
+    else
+      let nb := swapW(b, i, j);
+      if byteBufLen(nb) = 16_002_048 && i < 2_000_000 && j > 0 then qsLoop(nb, 2, lo, hi, i + 1, j - 1, pivot, sp) else nb
+
+partial def checkSorted(b: Bytes, i: u64, n: u64) : u64
+  requires byteLen(b) = 16_002_048
+:=
+  if i >= n || i >= 2_000_000 || i = 0 then 1 else
+  let o1 := (i - 1) * 8;
+  let o2 := i * 8;
+  let v1 := byteGet(b, o1) + byteGet(b, o1 + 1) * 256 + byteGet(b, o1 + 2) * 65536 + byteGet(b, o1 + 3) * 16777216 +
+            byteGet(b, o1 + 4) * 4294967296 + byteGet(b, o1 + 5) * 1099511627776 + byteGet(b, o1 + 6) * 281474976710656 + byteGet(b, o1 + 7) * 72057594037927936;
+  let v2 := byteGet(b, o2) + byteGet(b, o2 + 1) * 256 + byteGet(b, o2 + 2) * 65536 + byteGet(b, o2 + 3) * 16777216 +
+            byteGet(b, o2 + 4) * 4294967296 + byteGet(b, o2 + 5) * 1099511627776 + byteGet(b, o2 + 6) * 281474976710656 + byteGet(b, o2 + 7) * 72057594037927936;
+  if v1 > v2 then 0 else checkSorted(b, i + 1, n)
+
+partial def fmtU64(buf: MutBytes, v: u64, pos: u64) : u64
+  requires byteLen(buf) = 32
+  requires pos <= 32
+:=
+  if v = 0 || pos = 0 then pos else
+  let np := pos - 1;
+  let w := byteSet(buf, np, 48 + v % 10);
+  if w > 255 then np else fmtU64(buf, v / 10, np)
+
+partial def pushDigits(out: ByteBuf, dig: Bytes, i: u64) : ByteBuf
+  requires byteLen(dig) = 32
+:=
+  if i >= 32 then out else
+  let no := if byteBufLen(out) < 1024 then byteBufPush(out, byteGet(dig, i)) else out;
+  pushDigits(no, dig, i + 1)
+
+partial def setDigZero(buf: MutBytes) : u64
+  requires byteLen(buf) = 32
+:= byteSet(buf, 31, 48)
+
+partial def pushU64(out: ByteBuf, v: u64) : ByteBuf :=
+  let dig := byteBuf(32);
+  let p := if byteBufLen(dig) = 32 then (if v = 0 then (let w := setDigZero(byteBufMutBytes(dig)); if w > 255 then 32 else 31) else fmtU64(byteBufMutBytes(dig), v, 32)) else 32;
+  if byteBufLen(dig) = 32 then pushDigits(out, byteBufBytes(dig), p) else out
+
+partial def main() : u64 uses [Io] :=
+  let n := 2_000_000;
+  let b0 := byteBuf(16_002_048);
+  let b1 := if byteBufLen(b0) = 16_002_048 then fillArr(b0, 0, n, 1_311_768_467_463_790_320) else b0;
+  let b2 := if byteBufLen(b1) = 16_002_048 then qsLoop(b1, 1, 0, n - 1, 0, 0, 0, 0) else b1;
+  let ok := if byteBufLen(b2) = 16_002_048 then checkSorted(byteBufBytes(b2), 1, n) else 0;
+  let v0 := if byteBufLen(b2) = 16_002_048 then byteBufGet64(b2, 0) else 0;
+  let vm := if byteBufLen(b2) = 16_002_048 then byteBufGet64(b2, n / 2) else 0;
+  let vl := if byteBufLen(b2) = 16_002_048 then byteBufGet64(b2, n - 1) else 0;
+  let out0 := byteBufAppend(byteBuf(0), lit("RESULT="));
+  let out1 := pushU64(out0, ok);
+  let out2 := if byteBufLen(out1) < 1024 then byteBufPush(out1, 58) else out1;
+  let out3 := pushU64(out2, v0);
+  let out4 := if byteBufLen(out3) < 1024 then byteBufPush(out3, 58) else out3;
+  let out5 := pushU64(out4, vm);
+  let out6 := if byteBufLen(out5) < 1024 then byteBufPush(out5, 58) else out5;
+  let out7 := pushU64(out6, vl);
+  let out8 := if byteBufLen(out7) < 1024 then byteBufPush(out7, 10) else out7;
+  let w := writeAll(Io.stdout, byteBufBytes(out8), 0);
+  if w != 0 then 1 else 0

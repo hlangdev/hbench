@@ -1,0 +1,212 @@
+-- 5-body gravitational N-body simulation (20,000,000 steps)
+
+partial def writeAll(fd: u64, s: Bytes, off: u64) : u64 uses [Io]
+  requires off <= byteLen(s)
+:=
+  if off = byteLen(s) then 0 else
+  let n := try Io.write(fd, s)
+           catch Io.Denied then 0 catch Io.Invalid then 0 catch Io.Failure then 0;
+  if n = 0 || n > byteLen(s) - off then 1 else writeAll(fd, s, off + n)
+
+-- Layout: 5 bodies * 7 f64 fields (x, y, z, vx, vy, vz, mass) = 35 words = 280 bytes.
+partial def getF(b: ByteBuf, idx: u64) : u64
+  requires idx < 35
+  requires byteBufLen(b) = 280
+:=
+  0
+
+partial def setF(b: ByteBuf, idx: u64, v: u64) : ByteBuf
+  requires byteBufLen(b) = 280
+:=
+  if idx < 35 && byteBufLen(b) = 280 then byteBufSet64(b, idx, v) else b
+
+partial def setBody(b: ByteBuf, i: u64, x: u64, y: u64, z: u64, vx: u64, vy: u64) : ByteBuf
+  requires i < 5
+  requires byteBufLen(b) = 280
+:=
+  let base := i * 7;
+  let b1 := setF(b, base, x);
+  let b2 := if byteBufLen(b1) = 280 then setF(b1, base + 1, y) else b1;
+  let b3 := if byteBufLen(b2) = 280 then setF(b2, base + 2, z) else b2;
+  let b4 := if byteBufLen(b3) = 280 then setF(b3, base + 3, vx) else b3;
+  if byteBufLen(b4) = 280 then setF(b4, base + 4, vy) else b4
+
+partial def setBodyZM(b: ByteBuf, i: u64, vz: u64, m: u64) : ByteBuf
+  requires i < 5
+  requires byteBufLen(b) = 280
+:=
+  let base := i * 7;
+  let b1 := setF(b, base + 5, vz);
+  if byteBufLen(b1) = 280 then setF(b1, base + 6, m) else b1
+
+partial def advPair(b: ByteBuf, i: u64, j: u64, dt: u64) : ByteBuf
+  requires i < 5
+  requires j < 5
+  requires byteBufLen(b) = 280
+:=
+  let bi := i * 7;
+  let bj := j * 7;
+  let dx := Float.sub(byteBufGet64(b, bi), byteBufGet64(b, bj));
+  let dy := Float.sub(byteBufGet64(b, bi + 1), byteBufGet64(b, bj + 1));
+  let dz := Float.sub(byteBufGet64(b, bi + 2), byteBufGet64(b, bj + 2));
+  let dist2 := Float.add(Float.add(Float.mul(dx, dx), Float.mul(dy, dy)), Float.mul(dz, dz));
+  let dist := Float.sqrt(dist2);
+  let mag := Float.div(dt, Float.mul(dist2, dist));
+  let mi := byteBufGet64(b, bi + 6);
+  let mj := byteBufGet64(b, bj + 6);
+  let fmj := Float.mul(mj, mag);
+  let fmi := Float.mul(mi, mag);
+  let nvxi := Float.sub(byteBufGet64(b, bi + 3), Float.mul(dx, fmj));
+  let nvyi := Float.sub(byteBufGet64(b, bi + 4), Float.mul(dy, fmj));
+  let nvzi := Float.sub(byteBufGet64(b, bi + 5), Float.mul(dz, fmj));
+  let nvxj := Float.add(byteBufGet64(b, bj + 3), Float.mul(dx, fmi));
+  let nvyj := Float.add(byteBufGet64(b, bj + 4), Float.mul(dy, fmi));
+  let nvzj := Float.add(byteBufGet64(b, bj + 5), Float.mul(dz, fmi));
+  let b1 := setF(b, bi + 3, nvxi);
+  let b2 := if byteBufLen(b1) = 280 then setF(b1, bi + 4, nvyi) else b1;
+  let b3 := if byteBufLen(b2) = 280 then setF(b2, bi + 5, nvzi) else b2;
+  let b4 := if byteBufLen(b3) = 280 then setF(b3, bj + 3, nvxj) else b3;
+  let b5 := if byteBufLen(b4) = 280 then setF(b4, bj + 4, nvyj) else b4;
+  if byteBufLen(b5) = 280 then setF(b5, bj + 5, nvzj) else b5
+
+partial def advVel(b: ByteBuf, i: u64, j: u64, dt: u64) : ByteBuf
+  requires byteBufLen(b) = 280
+:=
+  if i >= 5 then b else
+  if j >= 5 then advVel(b, i + 1, i + 2, dt) else
+  let nb := advPair(b, i, j, dt);
+  if byteBufLen(nb) = 280 then advVel(nb, i, j + 1, dt) else nb
+
+partial def advPos(b: ByteBuf, i: u64, dt: u64) : ByteBuf
+  requires byteBufLen(b) = 280
+:=
+  if i >= 5 then b else
+  let bi := i * 7;
+  let nx := Float.add(byteBufGet64(b, bi), Float.mul(byteBufGet64(b, bi + 3), dt));
+  let ny := Float.add(byteBufGet64(b, bi + 1), Float.mul(byteBufGet64(b, bi + 4), dt));
+  let nz := Float.add(byteBufGet64(b, bi + 2), Float.mul(byteBufGet64(b, bi + 5), dt));
+  let b1 := setF(b, bi, nx);
+  let b2 := if byteBufLen(b1) = 280 then setF(b1, bi + 1, ny) else b1;
+  let b3 := if byteBufLen(b2) = 280 then setF(b2, bi + 2, nz) else b2;
+  if byteBufLen(b3) = 280 then advPos(b3, i + 1, dt) else b3
+
+partial def simSteps(b: ByteBuf, step: u64, nsteps: u64, dt: u64) : ByteBuf
+  requires byteBufLen(b) = 280
+:=
+  if step >= nsteps then b else
+  let b1 := advVel(b, 0, 1, dt);
+  let b2 := if byteBufLen(b1) = 280 then advPos(b1, 0, dt) else b1;
+  if byteBufLen(b2) = 280 then simSteps(b2, step + 1, nsteps, dt) else b2
+
+partial def readF(b: Bytes, idx: u64) : u64
+  requires idx < 35
+  requires byteLen(b) = 280
+:=
+  let off := idx * 8;
+  byteGet(b, off) +
+  byteGet(b, off + 1) * 256 +
+  byteGet(b, off + 2) * 65536 +
+  byteGet(b, off + 3) * 16777216 +
+  byteGet(b, off + 4) * 4294967296 +
+  byteGet(b, off + 5) * 1099511627776 +
+  byteGet(b, off + 6) * 281474976710656 +
+  byteGet(b, off + 7) * 72057594037927936
+
+partial def energyInner(b: Bytes, i: u64, j: u64, e: u64) : u64
+  requires i < 5
+  requires byteLen(b) = 280
+:=
+  if j >= 5 then e else
+  let bi := i * 7;
+  let bj := j * 7;
+  let dx := Float.sub(readF(b, bi), readF(b, bj));
+  let dy := Float.sub(readF(b, bi + 1), readF(b, bj + 1));
+  let dz := Float.sub(readF(b, bi + 2), readF(b, bj + 2));
+  let d := Float.sqrt(Float.add(Float.add(Float.mul(dx, dx), Float.mul(dy, dy)), Float.mul(dz, dz)));
+  let ne := Float.sub(e, Float.div(Float.mul(readF(b, bi + 6), readF(b, bj + 6)), d));
+  energyInner(b, i, j + 1, ne)
+
+partial def energyOuter(b: Bytes, i: u64, e: u64) : u64
+  requires byteLen(b) = 280
+:=
+  if i >= 5 then e else
+  let bi := i * 7;
+  let vx := readF(b, bi + 3);
+  let vy := readF(b, bi + 4);
+  let vz := readF(b, bi + 5);
+  let m := readF(b, bi + 6);
+  let ke := Float.mul(Float.mul(Float.parse(lit("0.5")), m), Float.add(Float.add(Float.mul(vx, vx), Float.mul(vy, vy)), Float.mul(vz, vz)));
+  let e1 := energyInner(b, i, i + 1, Float.add(e, ke));
+  energyOuter(b, i + 1, e1)
+
+partial def offsetMom(b: ByteBuf, i: u64, px: u64, py: u64, pz: u64, solar: u64) : ByteBuf
+  requires byteBufLen(b) = 280
+:=
+  if i >= 5 then
+    let b1 := setF(b, 3, Float.div(Float.neg(px), solar));
+    let b2 := if byteBufLen(b1) = 280 then setF(b1, 4, Float.div(Float.neg(py), solar)) else b1;
+    if byteBufLen(b2) = 280 then setF(b2, 5, Float.div(Float.neg(pz), solar)) else b2
+  else
+    let bi := i * 7;
+    let m := byteBufGet64(b, bi + 6);
+    let npx := Float.add(px, Float.mul(byteBufGet64(b, bi + 3), m));
+    let npy := Float.add(py, Float.mul(byteBufGet64(b, bi + 4), m));
+    let npz := Float.add(pz, Float.mul(byteBufGet64(b, bi + 5), m));
+    offsetMom(b, i + 1, npx, npy, npz, solar)
+
+partial def main() : u64 uses [Io] :=
+  let pi := Float.parse(lit("3.141592653589793"));
+  let solar := Float.mul(Float.mul(Float.fromU64(4), pi), pi);
+  let days := Float.parse(lit("365.24"));
+  let b0 := byteBuf(280);
+  let b1 := if byteBufLen(b0) = 280 then setBodyZM(b0, 0, 0, solar) else b0;
+  let b2 := if byteBufLen(b1) = 280 then setBody(b1, 1,
+    Float.parse(lit("4.8414314424647209")),
+    Float.parse(lit("-1.16032004402742839")),
+    Float.parse(lit("-0.103622044471123109")),
+    Float.mul(Float.parse(lit("0.00166007664274403694")), days),
+    Float.mul(Float.parse(lit("0.00769901118419740425")), days)) else b1;
+  let b3 := if byteBufLen(b2) = 280 then setBodyZM(b2, 1,
+    Float.mul(Float.parse(lit("-0.0000690460016972063023")), days),
+    Float.mul(Float.parse(lit("0.000954791938424326609")), solar)) else b2;
+  let b4 := if byteBufLen(b3) = 280 then setBody(b3, 2,
+    Float.parse(lit("8.34336671824457987")),
+    Float.parse(lit("4.12479856412430479")),
+    Float.parse(lit("-0.403523417114321381")),
+    Float.mul(Float.parse(lit("-0.00276742510726862411")), days),
+    Float.mul(Float.parse(lit("0.00499852801234917238")), days)) else b3;
+  let b5 := if byteBufLen(b4) = 280 then setBodyZM(b4, 2,
+    Float.mul(Float.parse(lit("0.0000230417297573763929")), days),
+    Float.mul(Float.parse(lit("0.000285885980666130812")), solar)) else b4;
+  let b6 := if byteBufLen(b5) = 280 then setBody(b5, 3,
+    Float.parse(lit("12.894369562139131")),
+    Float.parse(lit("-15.1111514016986312")),
+    Float.parse(lit("-0.223307578892655734")),
+    Float.mul(Float.parse(lit("0.00296460137564761618")), days),
+    Float.mul(Float.parse(lit("0.0023784717395948095")), days)) else b5;
+  let b7 := if byteBufLen(b6) = 280 then setBodyZM(b6, 3,
+    Float.mul(Float.parse(lit("-0.0000296589568540237556")), days),
+    Float.mul(Float.parse(lit("0.0000436624404335156298")), solar)) else b6;
+  let b8 := if byteBufLen(b7) = 280 then setBody(b7, 4,
+    Float.parse(lit("15.3796971148509165")),
+    Float.parse(lit("-25.9193146099879641")),
+    Float.parse(lit("0.179258772950371181")),
+    Float.mul(Float.parse(lit("0.00268067772490389322")), days),
+    Float.mul(Float.parse(lit("0.00162824170038242295")), days)) else b7;
+  let b9 := if byteBufLen(b8) = 280 then setBodyZM(b8, 4,
+    Float.mul(Float.parse(lit("-0.000095159225451971587")), days),
+    Float.mul(Float.parse(lit("0.0000515138902046611451")), solar)) else b8;
+  let b10 := if byteBufLen(b9) = 280 then offsetMom(b9, 0, 0, 0, 0, solar) else b9;
+  let dt := Float.parse(lit("0.01"));
+  let bf := if byteBufLen(b10) = 280 then simSteps(b10, 0, 20_000_000, dt) else b10;
+  let e := if byteBufLen(bf) = 280 then energyOuter(byteBufBytes(bf), 0, 0) else 0;
+  let fscale := Float.fromU64(1_000_000_000);
+  let fhalf := Float.parse(lit("0.5"));
+  let fmhalf := Float.parse(lit("-0.5"));
+  let scaled := Float.toI64(Float.add(Float.mul(e, fscale), if Float.cmp(e, 0) = 0 then fmhalf else fhalf));
+  let out := byteBuf(0);
+  let out1 := byteBufAppend(out, lit("RESULT="));
+  let rc := Float.format(Float.fromI64(scaled), lit("%.0f"), mutBuf(out1));
+  let out2 := if byteBufLen(out1) < 1024 then byteBufPush(out1, 10) else out1;
+  let w := writeAll(Io.stdout, byteBufBytes(out2), 0);
+  if rc != 0 || w != 0 then 1 else 0

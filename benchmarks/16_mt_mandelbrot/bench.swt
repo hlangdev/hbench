@@ -1,0 +1,103 @@
+use std.io (println)
+use std.rt (wrapping_mul, to_u8, to_u64, to_usize, to_f64)
+use std.thread (Thread, SyncChannel)
+
+const WIDTH: USize = 4096usize
+const HEIGHT: USize = 4096usize
+const MAX_ITER: Int = 256
+const THREADS: USize = 16usize
+
+struct MbResult {
+  inside: U64
+  iters: U64
+  hash: U64
+}
+
+fn spawn_mb_worker(tid: USize, ch: SyncChannel[MbResult]) -> Thread {
+  Thread.start(fn() -> Int {
+    let row_bytes = WIDTH >> 3usize
+    let rows_per = HEIGHT / THREADS
+    var img = Bytes.filled(rows_per * row_bytes, 0u8)
+    let inv_w = 2.0 / to_f64(WIDTH)
+    let inv_h = 2.0 / to_f64(HEIGHT)
+    var inside: U64 = 0u64
+    var total_iters: U64 = 0u64
+    var xor_hash: U64 = 0u64
+
+    var local_row: USize = 0usize
+    var y = tid
+    while y < HEIGHT {
+      let ci = to_f64(y) * inv_h - 1.0
+      let row_off = local_row * row_bytes
+      var byte_acc: U8 = 0u8
+      var rh: U64 = 14695981039346656037u64 ^ wrapping_mul(to_u64(y + 1usize), 0x9e3779b97f4a7c15u64)
+
+      var x: USize = 0usize
+      while x < WIDTH {
+        let cr = to_f64(x) * inv_w - 1.5
+        var zr: F64 = 0.0
+        var zi: F64 = 0.0
+        var iter: Int = 0
+        while iter < MAX_ITER {
+          let zr2 = zr * zr
+          let zi2 = zi * zi
+          if zr2 + zi2 > 4.0 {
+            break
+          }
+          zi = 2.0 * zr * zi + ci
+          zr = zr2 - zi2 + cr
+          iter += 1
+        }
+        total_iters += to_u64(iter)
+        byte_acc = byte_acc << 1u8
+        if iter == MAX_ITER {
+          byte_acc = byte_acc | 1u8
+          inside += 1u64
+        }
+        if (x & 7usize) == 7usize {
+          img[row_off + (x >> 3usize)] = byte_acc
+          rh = wrapping_mul(rh ^ to_u64(byte_acc), 1099511628211u64)
+          byte_acc = 0u8
+        }
+        x += 1usize
+      }
+      xor_hash = xor_hash ^ rh
+      local_row += 1usize
+      y += THREADS
+    }
+
+    let _ = ch.try_send(MbResult(inside: inside, iters: total_iters, hash: xor_hash))
+    0
+  })
+}
+
+fn main() io -> Unit {
+  let ch: SyncChannel[MbResult] = SyncChannel.new(THREADS)
+  var threads: List[Thread] = List.empty()
+  var t: USize = 0usize
+  while t < THREADS {
+    threads.push(spawn_mb_worker(t, ch))
+    t += 1usize
+  }
+
+  var inside: U64 = 0u64
+  var iters: U64 = 0u64
+  var hash: U64 = 0u64
+  t = 0usize
+  while t < THREADS {
+    let _ = threads[t].join()
+    match ch.try_recv() {
+      .some(r) {
+        inside += r.inside
+        iters += r.iters
+        hash = hash ^ r.hash
+      }
+      .none {
+        std.rt.panic("missing mandelbrot worker result")
+      }
+    }
+    t += 1usize
+  }
+
+  println("RESULT={inside}:{iters}:{hash}")
+}

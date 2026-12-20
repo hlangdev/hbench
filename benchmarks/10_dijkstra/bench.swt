@@ -1,0 +1,125 @@
+use std.rt (to_u32, to_u64, to_usize, wrapping_add, wrapping_mul)
+
+const NUM_NODES: USize = 200000usize
+const DEG: USize = 6usize
+const NUM_EDGES: USize = 1200000usize
+const INF_DIST: U64 = 0x3fffffffffffffffu64
+
+fn splitmix64(inout state: U64) -> U64 {
+  state = wrapping_add(state, 0x9e3779b97f4a7c15u64)
+  var z = state
+  z = wrapping_mul(z ^ (z >> 30u64), 0xbf58476d1ce4e5b9u64)
+  z = wrapping_mul(z ^ (z >> 27u64), 0x94d049bb133111ebu64)
+  z ^ (z >> 31u64)
+}
+
+struct HeapItem {
+  dist: U64
+  node: U32
+}
+
+fn heap_push(inout h: List[HeapItem], inout hlen: USize, dist: U64, node: U32) {
+  let item = HeapItem(dist: dist, node: node)
+  if hlen == h.len() {
+    h.push(item)
+  } else {
+    h[hlen] = item
+  }
+  var i = hlen
+  hlen += 1usize
+  while i > 0usize {
+    let p = (i - 1usize) >> 1usize
+    if h[p].dist <= dist {
+      break
+    }
+    h[i] = h[p]
+    i = p
+  }
+  h[i] = item
+}
+
+fn heap_pop(inout h: List[HeapItem], inout hlen: USize) -> HeapItem {
+  let top = h[0usize]
+  hlen -= 1usize
+  let n = hlen
+  if n > 0usize {
+    let last = h[n]
+    var i = 0usize
+    loop {
+      let l = (i << 1usize) + 1usize
+      if l >= n {
+        break
+      }
+      let r = l + 1usize
+      let c = if r < n && h[r].dist < h[l].dist { r } else { l }
+      if last.dist <= h[c].dist {
+        break
+      }
+      h[i] = h[c]
+      i = c
+    }
+    h[i] = last
+  }
+  top
+}
+
+fn main() io {
+  var to: List[U32] = List.filled(NUM_EDGES, 0u32)
+  var wt: List[U32] = List.filled(NUM_EDGES, 0u32)
+  var dist: List[U64] = List.filled(NUM_NODES, INF_DIST)
+
+  var rng = 0x123456789abcdef0u64
+  for u in 0usize..NUM_NODES {
+    let base = u * DEG
+    let next_u = if u + 1usize < NUM_NODES { u + 1usize } else { 0usize }
+    to[base] = to_u32(next_u)
+    wt[base] = to_u32((splitmix64(inout rng) % 997u64) + 1u64)
+    for k in 1usize..DEG {
+      let r1 = splitmix64(inout rng)
+      let r2 = splitmix64(inout rng)
+      to[base + k] = to_u32(r1 % to_u64(NUM_NODES))
+      wt[base + k] = to_u32((r2 % 997u64) + 1u64)
+    }
+  }
+
+  var heap: List[HeapItem] = List.with_capacity(1024usize)
+  var checksum = 0u64
+  var max_dist = 0u64
+
+  for src in 0usize..3usize {
+    for i in 0usize..NUM_NODES {
+      dist[i] = INF_DIST
+    }
+    var hlen = 0usize
+    dist[src] = 0u64
+    heap_push(inout heap, inout hlen, 0u64, to_u32(src))
+
+    while hlen > 0usize {
+      let cur = heap_pop(inout heap, inout hlen)
+      let cu = to_usize(cur.node)
+      if cur.dist > dist[cu] {
+        continue
+      }
+      let base = cu * DEG
+      for k in 0usize..DEG {
+        let v = to[base + k]
+        let vu = to_usize(v)
+        let nd = cur.dist + to_u64(wt[base + k])
+        if nd < dist[vu] {
+          dist[vu] = nd
+          heap_push(inout heap, inout hlen, nd, v)
+        }
+      }
+    }
+
+    for i in 0usize..NUM_NODES {
+      let d = dist[i]
+      checksum += d
+      if d > max_dist {
+        max_dist = d
+      }
+    }
+  }
+
+  print("RESULT={checksum} {max_dist}")
+}

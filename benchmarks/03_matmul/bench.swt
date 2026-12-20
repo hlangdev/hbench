@@ -1,0 +1,49 @@
+use std.rt (f64_to_int, to_f64)
+
+fn run_matmul(n: USize) -> (Int, Int) {
+  let nn = n * n
+  var a: List[F64] = List.filled(nn, 0.0)
+  var b: List[F64] = List.filled(nn, 0.0)
+  var c: List[F64] = List.filled(nn, 0.0)
+
+  for i in 0usize..n {
+    let row = i * n
+    for j in 0usize..n {
+      let av = to_f64((i * 131usize + j * 17usize) % 1024usize)
+      let bv = to_f64((i * 37usize + j * 97usize) % 1024usize)
+      a[row + j] = (av - 512.0) / 512.0
+      b[row + j] = (bv - 512.0) / 512.0
+    }
+  }
+
+  for i in 0usize..n {
+    let crow = i * n
+    for k in 0usize..n {
+      let aik = a[crow + k]
+      let brow = k * n
+      for j in 0usize..n {
+        c[crow + j] = c[crow + j] + aik * b[brow + j]
+      }
+    }
+  }
+
+  var trace = 0.0
+  for i in 0usize..n {
+    trace += c[i * n + i]
+  }
+  var sample = 0.0
+  var idx = 0usize
+  while idx < nn {
+    sample += c[idx]
+    idx += 7usize
+  }
+
+  let tr_adj = if trace < 0.0 { -0.5 } else { 0.5 }
+  let sp_adj = if sample < 0.0 { -0.5 } else { 0.5 }
+  (f64_to_int(trace * 1000000.0 + tr_adj), f64_to_int(sample * 1000000.0 + sp_adj))
+}
+
+fn main() io {
+  let (tr, sp) = run_matmul(512usize)
+  print("RESULT={tr}:{sp}")
+}

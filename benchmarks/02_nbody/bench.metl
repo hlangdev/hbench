@@ -1,0 +1,169 @@
+task {
+  words px:f64[5];
+  words py:f64[5];
+  words pz:f64[5];
+  words vx:f64[5];
+  words vy:f64[5];
+  words vz:f64[5];
+  words mass:f64[5];
+  buf out[64];
+
+  proc advance(dt:f64) {
+    var i = 0;
+    while i < 5 {
+      var bix = px[i];
+      var biy = py[i];
+      var biz = pz[i];
+      var bivx = vx[i];
+      var bivy = vy[i];
+      var bivz = vz[i];
+      let bim = mass[i];
+      var j = i + 1;
+      while j < 5 {
+        let dx = bix - px[j];
+        let dy = biy - py[j];
+        let dz = biz - pz[j];
+        let dist2 = dx * dx + dy * dy + dz * dz;
+        let dist = sqrt(dist2);
+        let mag = dt / (dist2 * dist);
+        let mj = mass[j] * mag;
+        let mi = bim * mag;
+        bivx = bivx - dx * mj;
+        bivy = bivy - dy * mj;
+        bivz = bivz - dz * mj;
+        vx[j] = vx[j] + dx * mi;
+        vy[j] = vy[j] + dy * mi;
+        vz[j] = vz[j] + dz * mi;
+        j += 1;
+      }
+      vx[i] = bivx;
+      vy[i] = bivy;
+      vz[i] = bivz;
+      i += 1;
+    }
+    var m = 0;
+    while m < 5 {
+      px[m] = px[m] + vx[m] * dt;
+      py[m] = py[m] + vy[m] * dt;
+      pz[m] = pz[m] + vz[m] * dt;
+      m += 1;
+    }
+    return 0;
+  }
+
+  proc energy():f64 {
+    var e = f64(0);
+    let half = 0.5f64;
+    var i = 0;
+    while i < 5 {
+      let bix = px[i];
+      let biy = py[i];
+      let biz = pz[i];
+      let bivx = vx[i];
+      let bivy = vy[i];
+      let bivz = vz[i];
+      let bim = mass[i];
+      e = e + half * bim * (bivx * bivx + bivy * bivy + bivz * bivz);
+      var j = i + 1;
+      while j < 5 {
+        let dx = bix - px[j];
+        let dy = biy - py[j];
+        let dz = biz - pz[j];
+        e = e - (bim * mass[j]) / sqrt(dx * dx + dy * dy + dz * dz);
+        j += 1;
+      }
+      i += 1;
+    }
+    return e;
+  }
+
+  proc trunc_to_i64(x:f64) {
+    let bits = to_bits(x);
+    let sign = ushr(bits, 63);
+    let exp = i64(bit(ushr(bits, 52), 2047u)) - 1023;
+    if exp < 0 { return 0; }
+    let mant = bor(bit(bits, 4503599627370495u), 4503599627370496u);
+    var mag = 0;
+    if exp >= 52 {
+      mag = i64(shl(mant, exp - 52));
+    } else {
+      mag = i64(ushr(mant, 52 - exp));
+    }
+    if sign != 0u { return -mag; }
+    return mag;
+  }
+
+  proc main() {
+    # Exact IEEE-754 binary64 bit encodings of constants from bench.c.
+    let pi = from_bits64(4614256656552045848u);      # 3.141592653589793
+    let solar = f64(4) * pi * pi;
+    let days = from_bits64(4645132986222473380u);    # 365.24
+    let dt = from_bits64(4576918229304087675u);      # 0.01
+
+    mass[0] = solar;
+
+    px[1] = from_bits64(4617136985637443884u);       # 4.8414314424647209
+    py[1] = from_bits64(13831276472945335164u);      # -1.16032004402742839
+    pz[1] = from_bits64(13815503212731821040u);      # -0.103622044471123109
+    vx[1] = from_bits64(4565298575141802505u) * days;
+    vy[1] = from_bits64(4575526377712152758u) * days;
+    vz[1] = from_bits64(13768095156934720896u) * days;
+    mass[1] = from_bits64(4561945624537448757u) * solar;
+
+    px[2] = from_bits64(4620886515960171111u);       # 8.34336671824457987
+    py[2] = from_bits64(4616330128746480048u);       # 4.12479856412430479
+    pz[2] = from_bits64(13824312888416487036u);      # -0.403523417114321381
+    vx[2] = from_bits64(13791899707218206070u) * days;
+    vy[2] = from_bits64(4572412932590500024u) * days;
+    vz[2] = from_bits64(4537421943404317376u) * days;
+    mass[2] = from_bits64(4553909289163810552u) * solar;
+
+    px[3] = from_bits64(4623448502799161807u);       # 12.894369562139131
+    py[3] = from_bits64(13848068476887262846u);      # -15.1111514016986312
+    pz[3] = from_bits64(13820585560578031008u);      # -0.223307578892655734
+    vx[3] = from_bits64(4568982327883454804u) * days;
+    vy[3] = from_bits64(4567630804959669473u) * days;
+    vz[3] = from_bits64(13762747040974764704u) * days;
+    mass[3] = from_bits64(4541568263676574678u) * solar;
+
+    px[4] = from_bits64(4624847617829197610u);       # 15.3796971148509165
+    py[4] = from_bits64(13851360893013107232u);      # -25.9193146099879641
+    pz[4] = from_bits64(4595626498235032896u);       # 0.179258772950371181
+    vx[4] = from_bits64(4568327644518236960u) * days;
+    vy[4] = from_bits64(4565151762383216008u) * days;
+    vz[4] = from_bits64(13770021972756895568u) * days;
+    mass[4] = from_bits64(4542726933152861932u) * solar;
+
+    var momx = f64(0);
+    var momy = f64(0);
+    var momz = f64(0);
+    var i = 0;
+    while i < 5 {
+      momx = momx + vx[i] * mass[i];
+      momy = momy + vy[i] * mass[i];
+      momz = momz + vz[i] * mass[i];
+      i += 1;
+    }
+    vx[0] = -momx / solar;
+    vy[0] = -momy / solar;
+    vz[0] = -momz / solar;
+
+    var step = 0;
+    while step < 20000000 {
+      advance(dt);
+      step += 1;
+    }
+
+    let e = energy();
+    var offset = 0.5f64;
+    if e < f64(0) { offset = -0.5f64; }
+    let val = e * f64(1000000000) + offset;
+    # Truncate toward zero matching C (long long) cast (i64(f64) requires exact int).
+    let truncated = trunc_to_i64(val);
+    var pos = put(out, 0, "RESULT=");
+    pos = putnum(out, pos, truncated);
+    out[pos] = 10;
+    write(1, out, 0, pos + 1);
+    return 0;
+  }
+}

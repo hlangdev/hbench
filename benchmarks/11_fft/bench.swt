@@ -1,0 +1,97 @@
+use std.io (println)
+use std.math (cos, sin)
+use std.rt (to_f64, f64_to_int)
+
+const FFT_N: USize = 262144usize
+const FFT_PASSES: USize = 12usize
+const PI: F64 = 3.14159265358979323846
+
+fn fft_inplace(inout re: List[F64], inout im: List[F64], n: USize) -> Unit {
+  var j: USize = 0usize
+  var i: USize = 1usize
+  while i < n {
+    var bit: USize = n >> 1usize
+    while (j & bit) != 0usize {
+      j = j ^ bit
+      bit = bit >> 1usize
+    }
+    j = j ^ bit
+    if i < j {
+      let tr = re[i]
+      re[i] = re[j]
+      re[j] = tr
+      let ti = im[i]
+      im[i] = im[j]
+      im[j] = ti
+    }
+    i += 1usize
+  }
+
+  var len: USize = 2usize
+  while len <= n {
+    let half = len >> 1usize
+    let ang = -2.0 * PI / to_f64(len)
+    let wlen_r = cos(ang)
+    let wlen_i = sin(ang)
+    i = 0usize
+    while i < n {
+      var wr: F64 = 1.0
+      var wi: F64 = 0.0
+      var k: USize = 0usize
+      while k < half {
+        let u = i + k
+        let v = u + half
+        let rv = re[v]
+        let iv = im[v]
+        let vr = rv * wr - iv * wi
+        let vi = rv * wi + iv * wr
+        let ur = re[u]
+        let ui = im[u]
+        re[u] = ur + vr
+        im[u] = ui + vi
+        re[v] = ur - vr
+        im[v] = ui - vi
+        let nwr = wr * wlen_r - wi * wlen_i
+        let nwi = wr * wlen_i + wi * wlen_r
+        wr = nwr
+        wi = nwi
+        k += 1usize
+      }
+      i += len
+    }
+    len = len << 1usize
+  }
+}
+
+fn main() io -> Unit {
+  var re: List[F64] = List.filled(FFT_N, 0.0)
+  var im: List[F64] = List.filled(FFT_N, 0.0)
+
+  var sum_r: F64 = 0.0
+  var sum_i: F64 = 0.0
+  var p: USize = 0usize
+  while p < FFT_PASSES {
+    var i: USize = 0usize
+    while i < FFT_N {
+      let v1 = (i * 73usize + p * 31usize + 19usize) & 1023usize
+      let v2 = (i * 19usize + p * 97usize + 7usize) & 1023usize
+      re[i] = (to_f64(v1) - 512.0) / 512.0
+      im[i] = (to_f64(v2) - 512.0) / 1024.0
+      i += 1usize
+    }
+    fft_inplace(inout re, inout im, FFT_N)
+    i = 0usize
+    while i < FFT_N {
+      sum_r += re[i]
+      sum_i += im[i]
+      i += 17usize
+    }
+    p += 1usize
+  }
+
+  let off_r = if sum_r < 0.0 { -0.5 } else { 0.5 }
+  let off_i = if sum_i < 0.0 { -0.5 } else { 0.5 }
+  let qr = f64_to_int(sum_r * 100.0 + off_r)
+  let qi = f64_to_int(sum_i * 100.0 + off_i)
+  println("RESULT={qr}:{qi}")
+}

@@ -1,0 +1,395 @@
+task {
+  words spx:f64[6];
+  words spy:f64[6];
+  words spz:f64[6];
+  words spr:f64[6];
+  words scr:f64[6];
+  words scg:f64[6];
+  words scb:f64[6];
+  words sprefl:f64[6];
+
+  words row_r:f64[1024];
+  words row_g:f64[1024];
+  words row_b:f64[1024];
+
+  var out_t:f64;
+  var out_nx:f64;
+  var out_ny:f64;
+  var out_nz:f64;
+  var out_cr:f64;
+  var out_cg:f64;
+  var out_cb:f64;
+  var out_refl:f64;
+
+  var tr_r:f64;
+  var tr_g:f64;
+  var tr_b:f64;
+
+  buf wout[32768];
+  buf res[32768];
+  buf out[128];
+
+  proc init_spheres() {
+    spx[0] = 0.0f64;  spy[0] = 0.0f64;   spz[0] = -4.5f64; spr[0] = 1.0f64;
+    scr[0] = 0.9f64;  scg[0] = 0.25f64;  scb[0] = 0.2f64;  sprefl[0] = 0.35f64;
+
+    spx[1] = -2.1f64; spy[1] = -0.2f64;  spz[1] = -5.2f64; spr[1] = 0.8f64;
+    scr[1] = 0.2f64;  scg[1] = 0.85f64;  scb[1] = 0.3f64;  sprefl[1] = 0.25f64;
+
+    spx[2] = 2.0f64;  spy[2] = 0.1f64;   spz[2] = -5.0f64; spr[2] = 0.9f64;
+    scr[2] = 0.2f64;  scg[2] = 0.45f64;  scb[2] = 0.95f64; sprefl[2] = 0.45f64;
+
+    spx[3] = -0.8f64; spy[3] = 1.2f64;   spz[3] = -6.2f64; spr[3] = 0.7f64;
+    scr[3] = 0.95f64; scg[3] = 0.85f64;  scb[3] = 0.2f64;  sprefl[3] = 0.3f64;
+
+    spx[4] = 1.1f64;  spy[4] = -0.4f64;  spz[4] = -3.2f64; spr[4] = 0.45f64;
+    scr[4] = 0.85f64; scg[4] = 0.3f64;   scb[4] = 0.9f64;  sprefl[4] = 0.5f64;
+
+    spx[5] = -1.2f64; spy[5] = -0.55f64; spz[5] = -3.4f64; spr[5] = 0.35f64;
+    scr[5] = 0.25f64; scg[5] = 0.9f64;   scb[5] = 0.9f64;  sprefl[5] = 0.4f64;
+    return 0;
+  }
+
+  proc floor_i64(x:f64):i64 {
+    let bits = to_bits(x);
+    let sign = ushr(bits, 63);
+    let exp = i64(bit(ushr(bits, 52), 2047u)) - 1023;
+    let mag = bit(bits, 9223372036854775807u);
+    if exp < 0 {
+      if sign != 0u && mag != 0u { return -1; }
+      return 0;
+    }
+    let mant = bor(bit(bits, 4503599627370495u), 4503599627370496u);
+    if exp >= 52 {
+      if exp >= 62 { return 0; }
+      let v = i64(shl(mant, exp - 52));
+      if sign != 0u { return 0 - v; }
+      return v;
+    }
+    let shift = 52 - exp;
+    let ipart = i64(ushr(mant, shift));
+    let mask = shl(1u, shift) - 1u;
+    let has_frac = bit(mant, mask) != 0u;
+    if sign != 0u {
+      if has_frac { return 0 - ipart - 1; }
+      return 0 - ipart;
+    }
+    return ipart;
+  }
+
+  proc trunc_i64(x:f64):i64 {
+    let bits = to_bits(x);
+    let sign = ushr(bits, 63);
+    let exp = i64(bit(ushr(bits, 52), 2047u)) - 1023;
+    if exp < 0 { return 0; }
+    let mant = bor(bit(bits, 4503599627370495u), 4503599627370496u);
+    if exp >= 52 {
+      if exp >= 62 { fail("trunc overflow"); }
+      let v = i64(shl(mant, exp - 52));
+      if sign != 0u { return 0 - v; }
+      return v;
+    }
+    let ipart = i64(ushr(mant, 52 - exp));
+    if sign != 0u { return 0 - ipart; }
+    return ipart;
+  }
+
+  proc intersect_scene(rox:f64, roy:f64, roz:f64, rdx:f64, rdy:f64, rdz:f64):i64 {
+    var best_t = from_bits64(5055640609639927018u);
+    var hit = 0;
+    let eps = 0.0001f64;
+
+    var i = 0;
+    while i < 6 {
+      let cx = spx[i];
+      let cy = spy[i];
+      let cz = spz[i];
+      let rad = spr[i];
+      let ocx = rox - cx;
+      let ocy = roy - cy;
+      let ocz = roz - cz;
+      let b = ocx * rdx + ocy * rdy + ocz * rdz;
+      let c = (ocx * ocx + ocy * ocy + ocz * ocz) - rad * rad;
+      let disc = b * b - c;
+      if disc > 0.0f64 {
+        let s = sqrt(disc);
+        var t = -b - s;
+        if t < eps { t = -b + s; }
+        if t > eps && t < best_t {
+          best_t = t;
+          let inv_r = 1.0f64 / rad;
+          out_nx = (rox + rdx * t - cx) * inv_r;
+          out_ny = (roy + rdy * t - cy) * inv_r;
+          out_nz = (roz + rdz * t - cz) * inv_r;
+          out_cr = scr[i];
+          out_cg = scg[i];
+          out_cb = scb[i];
+          out_refl = sprefl[i];
+          hit = 1;
+        }
+      }
+      i += 1;
+    }
+
+    if rdy < -0.000001f64 || rdy > 0.000001f64 {
+      let t = (-1.0f64 - roy) / rdy;
+      if t > eps && t < best_t {
+        best_t = t;
+        let px = rox + rdx * t;
+        let pz = roz + rdz * t;
+        let cx = floor_i64(px * 1.5f64);
+        let cz = floor_i64(pz * 1.5f64);
+        let chk = bit(cx + cz, 1);
+        out_nx = 0.0f64;
+        out_ny = 1.0f64;
+        out_nz = 0.0f64;
+        if chk != 0 {
+          out_cr = 0.85f64;
+          out_cg = 0.85f64;
+          out_cb = 0.85f64;
+        } else {
+          out_cr = 0.2f64;
+          out_cg = 0.22f64;
+          out_cb = 0.26f64;
+        }
+        out_refl = 0.2f64;
+        hit = 1;
+      }
+    }
+
+    out_t = best_t;
+    return hit;
+  }
+
+  proc in_shadow(px:f64, py:f64, pz:f64, ldx:f64, ldy:f64, ldz:f64, max_d:f64):i64 {
+    let eps = 0.0001f64;
+    var i = 0;
+    while i < 6 {
+      let ocx = px - spx[i];
+      let ocy = py - spy[i];
+      let ocz = pz - spz[i];
+      let rad = spr[i];
+      let b = ocx * ldx + ocy * ldy + ocz * ldz;
+      let c = (ocx * ocx + ocy * ocy + ocz * ocz) - rad * rad;
+      let disc = b * b - c;
+      if disc > 0.0f64 {
+        let s = sqrt(disc);
+        let t = -b - s;
+        if t > eps && t < max_d { return 1; }
+      }
+      i += 1;
+    }
+    return 0;
+  }
+
+  proc trace_ray(rox0:f64, roy0:f64, roz0:f64, rdx0:f64, rdy0:f64, rdz0:f64) {
+    let lx = 4.0f64;
+    let ly = 6.0f64;
+    let lz = -1.0f64;
+    let eps = 0.0001f64;
+    var rox = rox0;
+    var roy = roy0;
+    var roz = roz0;
+    var rdx = rdx0;
+    var rdy = rdy0;
+    var rdz = rdz0;
+    var ar = 0.0f64;
+    var ag = 0.0f64;
+    var ab = 0.0f64;
+    var weight = 1.0f64;
+    var bounce = 0;
+    var alive = 1;
+
+    while bounce < 4 && alive != 0 {
+      if intersect_scene(rox, roy, roz, rdx, rdy, rdz) == 0 {
+        let sky = 0.5f64 * (rdy + 1.0f64);
+        ar += (0.15f64 + 0.35f64 * sky) * weight;
+        ag += (0.25f64 + 0.45f64 * sky) * weight;
+        ab += (0.45f64 + 0.5f64 * sky) * weight;
+        alive = 0;
+      } else {
+        let t = out_t;
+        let nx = out_nx;
+        let ny = out_ny;
+        let nz = out_nz;
+        let cr = out_cr;
+        let cg = out_cg;
+        let cb = out_cb;
+        let refl = out_refl;
+
+        let px = rox + rdx * t;
+        let py = roy + rdy * t;
+        let pz = roz + rdz * t;
+        let tlx = lx - px;
+        let tly = ly - py;
+        let tlz = lz - pz;
+        let ldist = sqrt(tlx * tlx + tly * tly + tlz * tlz);
+        let lmul = 1.0f64 / ldist;
+        let ldx = tlx * lmul;
+        let ldy = tly * lmul;
+        let ldz = tlz * lmul;
+
+        var diff = 0.0f64;
+        var spec = 0.0f64;
+        if in_shadow(px + nx * eps, py + ny * eps, pz + nz * eps, ldx, ldy, ldz, ldist) == 0 {
+          let ndl = nx * ldx + ny * ldy + nz * ldz;
+          if ndl > 0.0f64 {
+            diff = ndl;
+            let htx = ldx - rdx;
+            let hty = ldy - rdy;
+            let htz = ldz - rdz;
+            let hmul = 1.0f64 / sqrt(htx * htx + hty * hty + htz * htz);
+            let ndh = nx * (htx * hmul) + ny * (hty * hmul) + nz * (htz * hmul);
+            if ndh > 0.0f64 {
+              let p2 = ndh * ndh;
+              let p4 = p2 * p2;
+              let p8 = p4 * p4;
+              let p16 = p8 * p8;
+              spec = p16 * p16 * 0.6f64;
+            }
+          }
+        }
+
+        let shade = 0.14f64 + 0.86f64 * diff;
+        let w = weight * (1.0f64 - refl);
+        ar += (cr * shade + spec) * w;
+        ag += (cg * shade + spec) * w;
+        ab += (cb * shade + spec) * w;
+        weight *= refl;
+        if weight < 0.01f64 {
+          alive = 0;
+        } else {
+          let rdn2 = 2.0f64 * (rdx * nx + rdy * ny + rdz * nz);
+          let rx = rdx - nx * rdn2;
+          let ry = rdy - ny * rdn2;
+          let rz = rdz - nz * rdn2;
+          let rmul = 1.0f64 / sqrt(rx * rx + ry * ry + rz * rz);
+          rdx = rx * rmul;
+          rdy = ry * rmul;
+          rdz = rz * rmul;
+          rox = px + nx * eps;
+          roy = py + ny * eps;
+          roz = pz + nz * eps;
+        }
+      }
+      bounce += 1;
+    }
+
+    tr_r = ar;
+    tr_g = ag;
+    tr_b = ab;
+    return 0;
+  }
+
+  proc render_stride(tid, workers_n):i64 {
+    let w = 1024;
+    let h = 1024;
+    let aa = 4;
+    let wf = f64(w);
+    let hf = f64(h);
+    let aaf = f64(aa);
+    let aa_mul = 1.0f64 / f64(aa * aa);
+    let cam_x = 0.0f64;
+    let cam_y = 0.35f64;
+    let cam_z = 1.2f64;
+    let dz = -1.6f64;
+
+    var wpos = 0;
+    var y = tid;
+    while y < h {
+      let yf = f64(y);
+      var rr = 0.0f64;
+      var rg = 0.0f64;
+      var rb = 0.0f64;
+      var x = 0;
+      while x < w {
+        let xf = f64(x);
+        var pr = 0.0f64;
+        var pg = 0.0f64;
+        var pb = 0.0f64;
+        var sy = 0;
+        while sy < aa {
+          let v = 1.0f64 - 2.0f64 * (yf + (f64(sy) + 0.5f64) / aaf) / hf;
+          var sx = 0;
+          while sx < aa {
+            let u = 2.0f64 * (xf + (f64(sx) + 0.5f64) / aaf) / wf - 1.0f64;
+            let dmul = 1.0f64 / sqrt(u * u + v * v + dz * dz);
+            trace_ray(cam_x, cam_y, cam_z, u * dmul, v * dmul, dz * dmul);
+            var r = tr_r;
+            if r > 1.0f64 { r = 1.0f64; } else { if r < 0.0f64 { r = 0.0f64; } }
+            var g = tr_g;
+            if g > 1.0f64 { g = 1.0f64; } else { if g < 0.0f64 { g = 0.0f64; } }
+            var b = tr_b;
+            if b > 1.0f64 { b = 1.0f64; } else { if b < 0.0f64 { b = 0.0f64; } }
+            pr += r;
+            pg += g;
+            pb += b;
+            sx += 1;
+          }
+          sy += 1;
+        }
+        rr += pr * aa_mul;
+        rg += pg * aa_mul;
+        rb += pb * aa_mul;
+        x += 1;
+      }
+      store64(wout, wpos, u64(y));
+      store64(wout, wpos + 8, to_bits(rr));
+      store64(wout, wpos + 16, to_bits(rg));
+      store64(wout, wpos + 24, to_bits(rb));
+      wpos += 32;
+      y += workers_n;
+    }
+    return wpos;
+  }
+
+  proc job(tid, workers_n):i64 {
+    let wpos = render_stride(tid, workers_n);
+    write(1, wout, 0, wpos);
+    return 0;
+  }
+
+  proc main() {
+    init_spheres();
+    let used = ordered(16, job, res);
+    var rec_len = used;
+    if used < 0 {
+      rec_len = render_stride(0, 1);
+      copybytes(res, 0, wout, 0, rec_len);
+    }
+    if rec_len != 32768 { fail("unexpected raytrace output"); }
+
+    var off = 0;
+    while off < rec_len {
+      let y = i64(load64(res, off));
+      row_r[y] = from_bits64(load64(res, off + 8));
+      row_g[y] = from_bits64(load64(res, off + 16));
+      row_b[y] = from_bits64(load64(res, off + 24));
+      off += 32;
+    }
+
+    var sum_r = 0.0f64;
+    var sum_g = 0.0f64;
+    var sum_b = 0.0f64;
+    var y = 0;
+    while y < 1024 {
+      sum_r += row_r[y];
+      sum_g += row_g[y];
+      sum_b += row_b[y];
+      y += 1;
+    }
+
+    let qr = trunc_i64(sum_r * 100.0f64 + 0.5f64);
+    let qg = trunc_i64(sum_g * 100.0f64 + 0.5f64);
+    let qb = trunc_i64(sum_b * 100.0f64 + 0.5f64);
+    var pos = put(out, 0, "RESULT=");
+    pos = putnum(out, pos, qr);
+    out[pos] = 58;
+    pos = putnum(out, pos + 1, qg);
+    out[pos] = 58;
+    pos = putnum(out, pos + 1, qb);
+    out[pos] = 10;
+    write(1, out, 0, pos + 1);
+    return 0;
+  }
+}

@@ -1,0 +1,111 @@
+use std.io (println)
+use std.rt (to_f64, f64_to_int)
+use std.thread (Thread, SyncChannel)
+
+const MAT_N: USize = 1024usize
+const THREADS: USize = 16usize
+
+struct MatChunk {
+  r0: USize
+  rows: List[F64]
+}
+
+fn spawn_mm_worker(tid: USize, a: List[F64], b: List[F64], ch: SyncChannel[MatChunk]) -> Thread {
+  Thread.start(fn() -> Int {
+    let n = MAT_N
+    let rows_per = n / THREADS
+    let r0 = tid * rows_per
+    let r1 = r0 + rows_per
+    var out: List[F64] = List.filled(rows_per * n, 0.0)
+
+    var i = r0
+    while i < r1 {
+      let ci_base = (i - r0) * n
+      let ai_base = i * n
+      var k: USize = 0usize
+      while k < n {
+        let aik = a[ai_base + k]
+        let bk_base = k * n
+        var j: USize = 0usize
+        while j < n {
+          out[ci_base + j] = out[ci_base + j] + aik * b[bk_base + j]
+          j += 1usize
+        }
+        k += 1usize
+      }
+      i += 1usize
+    }
+
+    let _ = ch.try_send(MatChunk(r0: r0, rows: out))
+    0
+  })
+}
+
+fn main() io -> Unit {
+  let n = MAT_N
+  let nn = n * n
+  var a: List[F64] = List.filled(nn, 0.0)
+  var b: List[F64] = List.filled(nn, 0.0)
+  var c: List[F64] = List.filled(nn, 0.0)
+
+  var i: USize = 0usize
+  while i < n {
+    var j: USize = 0usize
+    while j < n {
+      let av = (i * 131usize + j * 17usize) & 1023usize
+      let bv = (i * 37usize + j * 97usize) & 1023usize
+      a[i * n + j] = (to_f64(av) - 512.0) / 512.0
+      b[i * n + j] = (to_f64(bv) - 512.0) / 512.0
+      j += 1usize
+    }
+    i += 1usize
+  }
+
+  let ch: SyncChannel[MatChunk] = SyncChannel.new(THREADS)
+  var threads: List[Thread] = List.empty()
+  var t: USize = 0usize
+  while t < THREADS {
+    threads.push(spawn_mm_worker(t, a, b, ch))
+    t += 1usize
+  }
+
+  let rows_per = n / THREADS
+  let chunk_len = rows_per * n
+  t = 0usize
+  while t < THREADS {
+    let _ = threads[t].join()
+    match ch.try_recv() {
+      .some(chunk) {
+        let base = chunk.r0 * n
+        var idx: USize = 0usize
+        while idx < chunk_len {
+          c[base + idx] = chunk.rows[idx]
+          idx += 1usize
+        }
+      }
+      .none {
+        std.rt.panic("missing matmul worker result")
+      }
+    }
+    t += 1usize
+  }
+
+  var trace: F64 = 0.0
+  i = 0usize
+  while i < n {
+    trace += c[i * n + i]
+    i += 1usize
+  }
+  var sample: F64 = 0.0
+  var idx: USize = 0usize
+  while idx < nn {
+    sample += c[idx]
+    idx += 7usize
+  }
+
+  let tr_off = if trace < 0.0 { -0.5 } else { 0.5 }
+  let sp_off = if sample < 0.0 { -0.5 } else { 0.5 }
+  let tr = f64_to_int(trace * 1000000.0 + tr_off)
+  let sp = f64_to_int(sample * 1000000.0 + sp_off)
+  println("RESULT={tr}:{sp}")
+}

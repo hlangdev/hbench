@@ -1,0 +1,233 @@
+task {
+  words prog_op[29];
+  words prog_c1[29];
+  words prog_c2[29];
+  words prog_x[29];
+  words prog_y[29];
+
+  buf line[64];
+  buf hex[16];
+  words visited[29];
+  words cur[29];
+  words nxt[29];
+  words stack[64];
+  var gen;
+  var cur_len;
+  var nxt_len;
+  var rng:u64;
+  buf out[128];
+
+  proc set_inst(idx, op, c1, c2, x, y) {
+    prog_op[idx] = op;
+    prog_c1[idx] = c1;
+    prog_c2[idx] = c2;
+    prog_x[idx] = x;
+    prog_y[idx] = y;
+    return 0;
+  }
+
+  proc init_prog() {
+    set_inst(0, 3, 0, 0, 3, 1);
+    set_inst(1, 2, 0, 0, 0, 0);
+    set_inst(2, 4, 0, 0, 0, 0);
+    set_inst(3, 3, 0, 0, 4, 8);
+    set_inst(4, 0, 101, 0, 0, 0);
+    set_inst(5, 0, 114, 0, 0, 0);
+    set_inst(6, 0, 114, 0, 0, 0);
+    set_inst(7, 4, 0, 0, 12, 0);
+    set_inst(8, 0, 119, 0, 0, 0);
+    set_inst(9, 0, 97, 0, 0, 0);
+    set_inst(10, 0, 114, 0, 0, 0);
+    set_inst(11, 0, 110, 0, 0, 0);
+    set_inst(12, 1, 48, 57, 0, 0);
+    set_inst(13, 3, 0, 0, 12, 14);
+    set_inst(14, 0, 58, 0, 0, 0);
+    set_inst(15, 1, 97, 122, 0, 0);
+    set_inst(16, 3, 0, 0, 15, 17);
+    set_inst(17, 3, 0, 0, 18, 21);
+    set_inst(18, 0, 100, 0, 0, 0);
+    set_inst(19, 0, 120, 0, 0, 0);
+    set_inst(20, 4, 0, 0, 23, 0);
+    set_inst(21, 0, 118, 0, 0, 0);
+    set_inst(22, 0, 107, 0, 0, 0);
+    set_inst(23, 3, 0, 0, 24, 26);
+    set_inst(24, 1, 48, 57, 0, 0);
+    set_inst(25, 4, 0, 0, 27, 0);
+    set_inst(26, 1, 97, 102, 0, 0);
+    set_inst(27, 3, 0, 0, 23, 28);
+    set_inst(28, 5, 0, 0, 0, 0);
+    return 0;
+  }
+
+  proc add_cur(pc) {
+    var sp = 1;
+    stack[0] = pc;
+    while sp > 0 {
+      sp -= 1;
+      let s = stack[sp];
+      if visited[s] != gen {
+        visited[s] = gen;
+        let op = prog_op[s];
+        if op == 3 {
+          stack[sp] = prog_y[s];
+          stack[sp + 1] = prog_x[s];
+          sp += 2;
+        } else {
+          if op == 4 {
+            stack[sp] = prog_x[s];
+            sp += 1;
+          } else {
+            cur[cur_len] = s;
+            cur_len += 1;
+          }
+        }
+      }
+    }
+    return 0;
+  }
+
+  proc add_nxt(pc) {
+    var sp = 1;
+    stack[0] = pc;
+    while sp > 0 {
+      sp -= 1;
+      let s = stack[sp];
+      if visited[s] != gen {
+        visited[s] = gen;
+        let op = prog_op[s];
+        if op == 3 {
+          stack[sp] = prog_y[s];
+          stack[sp + 1] = prog_x[s];
+          sp += 2;
+        } else {
+          if op == 4 {
+            stack[sp] = prog_x[s];
+            sp += 1;
+          } else {
+            nxt[nxt_len] = s;
+            nxt_len += 1;
+          }
+        }
+      }
+    }
+    return 0;
+  }
+
+  proc nfa_match(n):i64 {
+    cur_len = 0;
+    gen += 1;
+    add_cur(0);
+
+    var i = 0;
+    while i < n {
+      let ch = line[i];
+      nxt_len = 0;
+      gen += 1;
+      var k = 0;
+      while k < cur_len {
+        let s = cur[k];
+        let op = prog_op[s];
+        if op == 5 {
+          return 1;
+        }
+        if op == 0 {
+          if ch == prog_c1[s] { add_nxt(s + 1); }
+        } else {
+          if op == 1 {
+            if ch >= prog_c1[s] && ch <= prog_c2[s] { add_nxt(s + 1); }
+          } else {
+            if op == 2 { add_nxt(s + 1); }
+          }
+        }
+        k += 1;
+      }
+      cur_len = nxt_len;
+      k = 0;
+      while k < cur_len {
+        cur[k] = nxt[k];
+        k += 1;
+      }
+      if cur_len == 0 { return 0; }
+      i += 1;
+    }
+
+    var k = 0;
+    while k < cur_len {
+      if prog_op[cur[k]] == 5 { return 1; }
+      k += 1;
+    }
+    return 0;
+  }
+
+  proc splitmix64():u64 {
+    rng = wrap_add(rng, 11400714819323198485u);
+    var z = rng;
+    z = wrap_mul(bxor(z, ushr(z, 30)), 13787848793156543929u);
+    z = wrap_mul(bxor(z, ushr(z, 27)), 10723151780598845931u);
+    return bxor(z, ushr(z, 31));
+  }
+
+  proc main() {
+    init_prog();
+    if put(hex, 0, "0123456789abcdef") != 16 { fail("hex"); }
+    gen = 0;
+    rng = 14627333965257922168u;
+    var matches = 0u;
+    var checksum = 14695981039346656037u;
+
+    var idx = 0;
+    while idx < 400000 {
+      let r0 = splitmix64();
+      let r1 = splitmix64();
+      var i = 0;
+      while i < 64 {
+        let t = wrap_add(r0, u64(i * 7 + idx));
+        line[i] = 97 + i64(t % 26u);
+        i += 1;
+      }
+
+      var pos = i64(bit(r0, 31u));
+      let kind = i64(bit(ushr(r0, 8), 7u));
+      if kind < 5 {
+        if bit(kind, 1) == 0 {
+          line[pos] = 101; line[pos + 1] = 114; line[pos + 2] = 114;
+          pos += 3;
+        } else {
+          line[pos] = 119; line[pos + 1] = 97; line[pos + 2] = 114; line[pos + 3] = 110;
+          pos += 4;
+        }
+        line[pos] = 48 + i64(r1 % 10u);
+        line[pos + 1] = 48 + i64(ushr(r1, 4) % 10u);
+        if kind == 4 { line[pos + 2] = 95; } else { line[pos + 2] = 58; }
+        line[pos + 3] = 115; line[pos + 4] = 104; line[pos + 5] = 100;
+        pos += 6;
+        let sel = i64(bit(r1, 3u));
+        if sel == 0 {
+          line[pos] = 100; line[pos + 1] = 120;
+        } else {
+          if sel == 1 {
+            line[pos] = 118; line[pos + 1] = 107;
+          } else {
+            line[pos] = 103; line[pos + 1] = 108;
+          }
+        }
+        line[pos + 2] = hex[i64(bit(ushr(r1, 8), 15u))];
+        line[pos + 3] = hex[i64(bit(ushr(r1, 12), 15u))];
+      }
+
+      if nfa_match(64) != 0 {
+        matches += 1u;
+        checksum = wrap_mul(bxor(checksum, u64(idx)), 1099511628211u);
+      }
+      idx += 1;
+    }
+
+    var outp = put(out, 0, "RESULT=");
+    outp = putnum(out, outp, matches);
+    out[outp] = 58;
+    outp = putnum(out, outp + 1, checksum);
+    out[outp] = 10;
+    write(1, out, 0, outp + 1);
+    return 0;
+  }
+}

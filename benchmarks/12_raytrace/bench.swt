@@ -1,0 +1,229 @@
+use std.io (println)
+use std.math (floor, sqrt)
+use std.rt (to_f64, f64_to_int)
+
+struct Vec3 {
+  x: F64
+  y: F64
+  z: F64
+}
+
+struct Sphere {
+  center: Vec3
+  radius: F64
+  color: Vec3
+  refl: F64
+}
+
+struct HitInfo {
+  hit: Bool
+  t: F64
+  n: Vec3
+  col: Vec3
+  refl: F64
+}
+
+@inline(always)
+fn vadd(a: Vec3, b: Vec3) -> Vec3 {
+  Vec3(x: a.x + b.x, y: a.y + b.y, z: a.z + b.z)
+}
+
+@inline(always)
+fn vsub(a: Vec3, b: Vec3) -> Vec3 {
+  Vec3(x: a.x - b.x, y: a.y - b.y, z: a.z - b.z)
+}
+
+@inline(always)
+fn vmul(a: Vec3, s: F64) -> Vec3 {
+  Vec3(x: a.x * s, y: a.y * s, z: a.z * s)
+}
+
+@inline(always)
+fn vdot(a: Vec3, b: Vec3) -> F64 {
+  a.x * b.x + a.y * b.y + a.z * b.z
+}
+
+@inline(always)
+fn vnorm(a: Vec3) -> Vec3 {
+  let inv = 1.0 / sqrt(vdot(a, a))
+  vmul(a, inv)
+}
+
+fn intersect_scene(ref spheres: [Sphere; 6], ro: Vec3, rd: Vec3) -> HitInfo {
+  var best_t: F64 = 1.0e30
+  var hit: Bool = false
+  var out_n = Vec3(x: 0.0, y: 0.0, z: 0.0)
+  var out_col = Vec3(x: 0.0, y: 0.0, z: 0.0)
+  var out_refl: F64 = 0.0
+
+  var i: USize = 0usize
+  while i < 6usize {
+    let sp = spheres[i]
+    let oc = vsub(ro, sp.center)
+    let b = vdot(oc, rd)
+    let c = vdot(oc, oc) - sp.radius * sp.radius
+    let disc = b * b - c
+    if disc > 0.0 {
+      let s = sqrt(disc)
+      var t = -b - s
+      if t < 0.0001 {
+        t = -b + s
+      }
+      if t > 0.0001 && t < best_t {
+        best_t = t
+        let p = vadd(ro, vmul(rd, t))
+        out_n = vmul(vsub(p, sp.center), 1.0 / sp.radius)
+        out_col = sp.color
+        out_refl = sp.refl
+        hit = true
+      }
+    }
+    i += 1usize
+  }
+
+  if rd.y < -0.000001 || rd.y > 0.000001 {
+    let t = (-1.0 - ro.y) / rd.y
+    if t > 0.0001 && t < best_t {
+      best_t = t
+      let p = vadd(ro, vmul(rd, t))
+      let cx = f64_to_int(floor(p.x * 1.5))
+      let cz = f64_to_int(floor(p.z * 1.5))
+      let chk = (cx + cz) & 1
+      out_n = Vec3(x: 0.0, y: 1.0, z: 0.0)
+      let c_even = Vec3(x: 0.20, y: 0.22, z: 0.26)
+      let c_odd = Vec3(x: 0.85, y: 0.85, z: 0.85)
+      let picked = if chk != 0 { c_odd } else { c_even }
+      out_col = picked
+      out_refl = 0.20
+      hit = true
+    }
+  }
+
+  HitInfo(hit: hit, t: best_t, n: out_n, col: out_col, refl: out_refl)
+}
+
+fn in_shadow(ref spheres: [Sphere; 6], p: Vec3, ldir: Vec3, max_d: F64) -> Bool {
+  var i: USize = 0usize
+  while i < 6usize {
+    let sp = spheres[i]
+    let oc = vsub(p, sp.center)
+    let b = vdot(oc, ldir)
+    let c = vdot(oc, oc) - sp.radius * sp.radius
+    let disc = b * b - c
+    if disc > 0.0 {
+      let s = sqrt(disc)
+      let t = -b - s
+      if t > 0.0001 && t < max_d {
+        return true
+      }
+    }
+    i += 1usize
+  }
+  false
+}
+
+fn trace_ray(ref spheres: [Sphere; 6], ro_in: Vec3, rd_in: Vec3) -> Vec3 {
+  let light_pos = Vec3(x: 4.0, y: 6.0, z: -1.0)
+  var accum = Vec3(x: 0.0, y: 0.0, z: 0.0)
+  var weight: F64 = 1.0
+  var ro = ro_in
+  var rd = rd_in
+
+  var bounce: Int = 0
+  while bounce < 4 {
+    let info = intersect_scene(spheres, ro, rd)
+    if !info.hit {
+      let sky = 0.5 * (rd.y + 1.0)
+      let bg = Vec3(x: 0.15 + 0.35 * sky, y: 0.25 + 0.45 * sky, z: 0.45 + 0.50 * sky)
+      accum = vadd(accum, vmul(bg, weight))
+      break
+    }
+
+    let p = vadd(ro, vmul(rd, info.t))
+    let to_l = vsub(light_pos, p)
+    let ldist = sqrt(vdot(to_l, to_l))
+    let ldir = vmul(to_l, 1.0 / ldist)
+
+    var diff: F64 = 0.0
+    var spec: F64 = 0.0
+    if !in_shadow(spheres, vadd(p, vmul(info.n, 0.0001)), ldir, ldist) {
+      let ndl = vdot(info.n, ldir)
+      if ndl > 0.0 {
+        diff = ndl
+        let hvec = vnorm(vsub(ldir, rd))
+        let ndh = vdot(info.n, hvec)
+        if ndh > 0.0 {
+          let p2 = ndh * ndh
+          let p4 = p2 * p2
+          let p8 = p4 * p4
+          let p16 = p8 * p8
+          spec = p16 * p16 * 0.6
+        }
+      }
+    }
+
+    let shade = 0.14 + 0.86 * diff
+    let local_c = Vec3(
+      x: info.col.x * shade + spec,
+      y: info.col.y * shade + spec,
+      z: info.col.z * shade + spec
+    )
+    accum = vadd(accum, vmul(local_c, weight * (1.0 - info.refl)))
+    weight = weight * info.refl
+    if weight < 0.01 {
+      break
+    }
+
+    let rdn = vdot(rd, info.n)
+    rd = vnorm(vsub(rd, vmul(info.n, 2.0 * rdn)))
+    ro = vadd(p, vmul(info.n, 0.0001))
+    bounce += 1
+  }
+  accum
+}
+
+@inline(always)
+fn clamp01(v: F64) -> F64 {
+  if v > 1.0 { return 1.0 }
+  if v < 0.0 { return 0.0 }
+  v
+}
+
+fn main() io -> Unit {
+  let spheres: [Sphere; 6] = [
+    Sphere(center: Vec3(x: 0.0, y: 0.0, z: -4.5), radius: 1.0, color: Vec3(x: 0.90, y: 0.25, z: 0.20), refl: 0.35),
+    Sphere(center: Vec3(x: -2.1, y: -0.2, z: -5.2), radius: 0.8, color: Vec3(x: 0.20, y: 0.85, z: 0.30), refl: 0.25),
+    Sphere(center: Vec3(x: 2.0, y: 0.1, z: -5.0), radius: 0.9, color: Vec3(x: 0.20, y: 0.45, z: 0.95), refl: 0.45),
+    Sphere(center: Vec3(x: -0.8, y: 1.2, z: -6.2), radius: 0.7, color: Vec3(x: 0.95, y: 0.85, z: 0.20), refl: 0.30),
+    Sphere(center: Vec3(x: 1.1, y: -0.4, z: -3.2), radius: 0.45, color: Vec3(x: 0.85, y: 0.30, z: 0.90), refl: 0.50),
+    Sphere(center: Vec3(x: -1.2, y: -0.55, z: -3.4), radius: 0.35, color: Vec3(x: 0.25, y: 0.90, z: 0.90), refl: 0.40)
+  ]
+
+  let w: Int = 512
+  let h: Int = 512
+  var sum_r: F64 = 0.0
+  var sum_g: F64 = 0.0
+  var sum_b: F64 = 0.0
+  let cam = Vec3(x: 0.0, y: 0.35, z: 1.2)
+
+  var y: Int = 0
+  while y < h {
+    let v = 1.0 - 2.0 * (to_f64(y) + 0.5) / to_f64(h)
+    var x: Int = 0
+    while x < w {
+      let u = 2.0 * (to_f64(x) + 0.5) / to_f64(w) - 1.0
+      let rd = vnorm(Vec3(x: u, y: v, z: -1.6))
+      let c = trace_ray(spheres, cam, rd)
+      sum_r += clamp01(c.x)
+      sum_g += clamp01(c.y)
+      sum_b += clamp01(c.z)
+      x += 1
+    }
+    y += 1
+  }
+
+  let qr = f64_to_int(sum_r * 100.0 + 0.5)
+  let qg = f64_to_int(sum_g * 100.0 + 0.5)
+  let qb = f64_to_int(sum_b * 100.0 + 0.5)
+  println("RESULT={qr}:{qg}:{qb}")
+}

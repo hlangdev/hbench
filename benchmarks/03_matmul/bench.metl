@@ -1,0 +1,85 @@
+task {
+  words a:f64[262144];
+  words b:f64[262144];
+  words c:f64[262144];
+  buf out[64];
+
+  proc trunc_to_i64(x:f64) {
+    let bits = to_bits(x);
+    let sign = ushr(bits, 63);
+    let exp = i64(bit(ushr(bits, 52), 2047u)) - 1023;
+    if exp < 0 { return 0; }
+    let mant = bor(bit(bits, 4503599627370495u), 4503599627370496u);
+    var mag = 0;
+    if exp >= 52 {
+      mag = i64(shl(mant, exp - 52));
+    } else {
+      mag = i64(ushr(mant, 52 - exp));
+    }
+    if sign != 0u { return -mag; }
+    return mag;
+  }
+
+  proc main() {
+    let n = 512;
+    let nn = 262144;
+    let f512 = f64(512);
+    var i = 0;
+    while i < n {
+      let row = i * n;
+      var j = 0;
+      while j < n {
+        a[row + j] = (f64((i * 131 + j * 17) % 1024) - f512) / f512;
+        b[row + j] = (f64((i * 37 + j * 97) % 1024) - f512) / f512;
+        j += 1;
+      }
+      i += 1;
+    }
+
+    var ii = 0;
+    while ii < n {
+      let ci = ii * n;
+      var kk = 0;
+      while kk < n {
+        let aik = a[ci + kk];
+        let bk = kk * n;
+        var jj = 0;
+        while jj < n {
+          c[ci + jj] = c[ci + jj] + aik * b[bk + jj];
+          jj += 1;
+        }
+        kk += 1;
+      }
+      ii += 1;
+    }
+
+    var trace = f64(0);
+    var d = 0;
+    while d < n {
+      trace = trace + c[d * n + d];
+      d += 1;
+    }
+
+    var sample = f64(0);
+    var idx = 0;
+    while idx < nn {
+      sample = sample + c[idx];
+      idx += 7;
+    }
+
+    var tr_off = 0.5f64;
+    if trace < f64(0) { tr_off = -0.5f64; }
+    var sp_off = 0.5f64;
+    if sample < f64(0) { sp_off = -0.5f64; }
+    let tr = trunc_to_i64(trace * f64(1000000) + tr_off);
+    let sp = trunc_to_i64(sample * f64(1000000) + sp_off);
+
+    var pos = put(out, 0, "RESULT=");
+    pos = putnum(out, pos, tr);
+    out[pos] = 58;
+    pos = putnum(out, pos + 1, sp);
+    out[pos] = 10;
+    write(1, out, 0, pos + 1);
+    return 0;
+  }
+}

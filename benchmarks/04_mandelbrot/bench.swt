@@ -1,0 +1,54 @@
+use std.rt (to_f64, to_u64, wrapping_mul, zeroed_bytes)
+
+fn run_mandelbrot(w: USize, h: USize, max_iter: Int) -> (U64, U64) {
+  let row_bytes = w >> 3usize
+  let total = row_bytes * h
+  var img = zeroed_bytes(total)
+
+  var inside = 0u64
+  let inv_w = 2.0 / to_f64(w)
+  let inv_h = 2.0 / to_f64(h)
+
+  for y in 0usize..h {
+    let ci = to_f64(y) * inv_h - 1.0
+    let row = y * row_bytes
+    var byte_acc = 0u8
+    for x in 0usize..w {
+      let cr = to_f64(x) * inv_w - 1.5
+      var zr = 0.0
+      var zi = 0.0
+      var iter = 0
+      while iter < max_iter {
+        let zr2 = zr * zr
+        let zi2 = zi * zi
+        if zr2 + zi2 > 4.0 {
+          break
+        }
+        zi = 2.0 * zr * zi + ci
+        zr = zr2 - zi2 + cr
+        iter += 1
+      }
+      byte_acc = byte_acc << 1u8
+      if iter == max_iter {
+        byte_acc = byte_acc | 1u8
+        inside += 1u64
+      }
+      if (x & 7usize) == 7usize {
+        img[row + (x >> 3usize)] = byte_acc
+        byte_acc = 0u8
+      }
+    }
+  }
+
+  var hash = 14695981039346656037u64
+  for i in 0usize..total {
+    hash = wrapping_mul(hash ^ to_u64(img[i]), 1099511628211u64)
+  }
+
+  (inside, hash)
+}
+
+fn main() io {
+  let (inside, hash) = run_mandelbrot(2048usize, 2048usize, 256)
+  print("RESULT={inside}:{hash}")
+}

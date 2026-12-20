@@ -1,0 +1,124 @@
+-- 2048x2048 Mandelbrot fractal (max_iter = 256) + FNV-1a checksum
+
+partial def writeAll(fd: u64, s: Bytes, off: u64) : u64 uses [Io]
+  requires off <= byteLen(s)
+:=
+  if off = byteLen(s) then 0 else
+  let n := try Io.write(fd, s)
+           catch Io.Denied then 0 catch Io.Invalid then 0 catch Io.Failure then 0;
+  if n = 0 || n > byteLen(s) - off then 1 else writeAll(fd, s, off + n)
+
+def xorNib(a: u64, b: u64) : u64
+  requires a < 16
+  requires b < 16
+  ensures result < 16
+:=
+  let a0 := a % 2; let b0 := b % 2;
+  let a1 := (a / 2) % 2; let b1 := (b / 2) % 2;
+  let a2 := (a / 4) % 2; let b2 := (b / 4) % 2;
+  let a3 := a / 8; let b3 := b / 8;
+  (if a0 != b0 then 1 else 0) +
+  (if a1 != b1 then 2 else 0) +
+  (if a2 != b2 then 4 else 0) +
+  (if a3 != b3 then 8 else 0)
+
+-- FNV-1a byte XOR only touches the low 8 bits of hash.
+def xorLowByte(h: u64, bv: u64) : u64
+  requires bv < 256
+:=
+  let hi := h / 256;
+  let lo := h % 256;
+  let xlo := xorNib(lo % 16, bv % 16) + xorNib(lo / 16, bv / 16) * 16;
+  hi * 256 + xlo
+
+-- Wrapping 64-bit multiplication modulo 2^64 via 32-bit halves.
+def mul64Mod(a: u64, b: u64) : u64 :=
+  let a0 := a % 4_294_967_296;
+  let a1 := a / 4_294_967_296;
+  let b0 := b % 4_294_967_296;
+  let b1 := b / 4_294_967_296;
+  let p00 := a0 * b0;
+  let p01 := (a0 * b1) % 4_294_967_296;
+  let p10 := (a1 * b0) % 4_294_967_296;
+  let cross := (p01 + p10) % 4_294_967_296;
+  let lo := p00 % 4_294_967_296;
+  let hi := (p00 / 4_294_967_296 + cross) % 4_294_967_296;
+  hi * 4_294_967_296 + lo
+
+partial def escapeIter(zr: u64, zi: u64, cr: u64, ci: u64, iter: u64, f2: u64, f4: u64) : u64 :=
+  if iter >= 256 then 256 else
+  let zr2 := Float.mul(zr, zr);
+  let zi2 := Float.mul(zi, zi);
+  if Float.cmp(Float.add(zr2, zi2), f4) = 2 then iter else
+  let nzi := Float.add(Float.mul(Float.mul(f2, zr), zi), ci);
+  let nzr := Float.add(Float.sub(zr2, zi2), cr);
+  escapeIter(nzr, nzi, cr, ci, iter + 1, f2, f4)
+
+partial def mandelX(img: MutBytes, y: u64, x: u64, ci: u64, invW: u64, acc: u64, inside: u64) : u64
+  requires y < 2048
+  requires byteLen(img) = 524_288
+:=
+  if x >= 2048 then inside else
+  let f2 := Float.fromU64(2);
+  let f4 := Float.fromU64(4);
+  let cr := Float.sub(Float.mul(Float.fromU64(x), invW), Float.parse(lit("1.5")));
+  let it := escapeIter(0, 0, cr, ci, 0, f2, f4);
+  let hit := if it = 256 then 1 else 0;
+  let nacc := if acc <= 127 then acc * 2 + hit else hit;
+  let ninside := if inside < 18_446_744_073_709_551_615 then inside + hit else inside;
+  let wr := if x % 8 = 7 then byteSet(img, y * 256 + x / 8, nacc) else 0;
+  let nextAcc := if x % 8 = 7 then 0 else nacc;
+  if wr > 255 then ninside else mandelX(img, y, x + 1, ci, invW, nextAcc, ninside)
+
+partial def mandelY(img: MutBytes, y: u64, invW: u64, invH: u64, inside: u64) : u64
+  requires byteLen(img) = 524_288
+:=
+  if y >= 2048 then inside else
+  let ci := Float.sub(Float.mul(Float.fromU64(y), invH), Float.fromU64(1));
+  let ninside := mandelX(img, y, 0, ci, invW, 0, inside);
+  mandelY(img, y + 1, invW, invH, ninside)
+
+partial def fnvLoop(img: Bytes, i: u64, n: u64, h: u64) : u64
+  requires n = 524_288
+  requires byteLen(img) = 524_288
+:=
+  if i >= n then h else
+  let bv := byteGet(img, i);
+  let nh := mul64Mod(xorLowByte(h, bv), 1_099_511_628_211);
+  fnvLoop(img, i + 1, n, nh)
+
+-- Print unsigned 64-bit integer without losing precision in f64 (max 20 digits).
+partial def fmtU64(buf: MutBytes, v: u64, pos: u64) : u64
+  requires byteLen(buf) = 32
+  requires pos <= 32
+:=
+  if v = 0 || pos = 0 then pos else
+  let np := pos - 1;
+  let w := byteSet(buf, np, 48 + v % 10);
+  if w > 255 then np else fmtU64(buf, v / 10, np)
+
+partial def pushDigits(out: ByteBuf, dig: Bytes, i: u64) : ByteBuf
+  requires byteLen(dig) = 32
+:=
+  if i >= 32 then out else
+  let no := if byteBufLen(out) < 1024 then byteBufPush(out, byteGet(dig, i)) else out;
+  pushDigits(no, dig, i + 1)
+
+partial def main() : u64 uses [Io] :=
+  let img := byteBuf(524_288);
+  let invW := Float.div(Float.fromU64(2), Float.fromU64(2048));
+  let invH := Float.div(Float.fromU64(2), Float.fromU64(2048));
+  let inside := if byteBufLen(img) = 524_288 then mandelY(byteBufMutBytes(img), 0, invW, invH, 0) else 0;
+  let hash := if byteBufLen(img) = 524_288 then fnvLoop(byteBufBytes(img), 0, 524_288, 14_695_981_039_346_656_037) else 0;
+  let dig1 := byteBuf(32);
+  let p1 := if byteBufLen(dig1) = 32 then (if inside = 0 then 31 else fmtU64(byteBufMutBytes(dig1), inside, 32)) else 32;
+  let dig2 := byteBuf(32);
+  let p2 := if byteBufLen(dig2) = 32 then (if hash = 0 then 31 else fmtU64(byteBufMutBytes(dig2), hash, 32)) else 32;
+  let out := byteBuf(0);
+  let out1 := byteBufAppend(out, lit("RESULT="));
+  let out2 := if byteBufLen(dig1) = 32 then pushDigits(out1, byteBufBytes(dig1), p1) else out1;
+  let out3 := if byteBufLen(out2) < 1024 then byteBufPush(out2, 58) else out2;
+  let out4 := if byteBufLen(dig2) = 32 then pushDigits(out3, byteBufBytes(dig2), p2) else out3;
+  let out5 := if byteBufLen(out4) < 1024 then byteBufPush(out4, 10) else out4;
+  let w := writeAll(Io.stdout, byteBufBytes(out5), 0);
+  if w != 0 then 1 else 0

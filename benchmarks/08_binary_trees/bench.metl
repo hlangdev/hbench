@@ -1,0 +1,148 @@
+# Static arena with free list and explicit stack (Metal has no heap malloc or recursion).
+task {
+  words left[262144];
+  words right[262144];
+  words freelist[262144];
+  words stk_node[64];
+  words stk_depth[64];
+  words stk_state[64];
+  var next_new;
+  var free_sp;
+  buf out[96];
+
+  proc alloc_node() {
+    if free_sp > 0 {
+      free_sp -= 1;
+      return freelist[free_sp];
+    }
+    let idx = next_new;
+    next_new += 1;
+    return idx;
+  }
+
+  proc free_node(idx) {
+    freelist[free_sp] = idx;
+    free_sp += 1;
+    return 0;
+  }
+
+  proc make_tree(depth) {
+    let root = alloc_node();
+    stk_node[0] = root;
+    stk_depth[0] = depth;
+    var sp = 1;
+    while sp > 0 {
+      sp -= 1;
+      let n = stk_node[sp];
+      let d = stk_depth[sp];
+      if d > 0 {
+        let l = alloc_node();
+        let r = alloc_node();
+        left[n] = l;
+        right[n] = r;
+        stk_node[sp] = r;
+        stk_depth[sp] = d - 1;
+        sp += 1;
+        stk_node[sp] = l;
+        stk_depth[sp] = d - 1;
+        sp += 1;
+      } else {
+        left[n] = 0;
+        right[n] = 0;
+      }
+    }
+    return root;
+  }
+
+  proc check_tree(root) {
+    var total = 0;
+    stk_node[0] = root;
+    var sp = 1;
+    while sp > 0 {
+      sp -= 1;
+      let n = stk_node[sp];
+      total += 1;
+      let l = left[n];
+      if l != 0 {
+        stk_node[sp] = right[n];
+        sp += 1;
+        stk_node[sp] = l;
+        sp += 1;
+      }
+    }
+    return total;
+  }
+
+  proc free_tree(root) {
+    stk_node[0] = root;
+    stk_state[0] = 0;
+    var sp = 1;
+    while sp > 0 {
+      sp -= 1;
+      let n = stk_node[sp];
+      let st = stk_state[sp];
+      if st == 0 {
+        let l = left[n];
+        if l != 0 {
+          stk_node[sp] = n;
+          stk_state[sp] = 1;
+          sp += 1;
+          stk_node[sp] = right[n];
+          stk_state[sp] = 0;
+          sp += 1;
+          stk_node[sp] = l;
+          stk_state[sp] = 0;
+          sp += 1;
+        } else {
+          free_node(n);
+        }
+      } else {
+        free_node(n);
+      }
+    }
+    return 0;
+  }
+
+  proc main() {
+    next_new = 1;
+    free_sp = 0;
+    let min_depth = 4;
+    let max_depth = 16;
+    let stretch_depth = max_depth + 1;
+
+    let stretch = make_tree(stretch_depth);
+    let stretch_check = check_tree(stretch);
+    free_tree(stretch);
+
+    let long_lived = make_tree(max_depth);
+
+    var total_check = 0;
+    var depth = min_depth;
+    while depth <= max_depth {
+      let iterations = shl(1, max_depth - depth + min_depth);
+      var check = 0;
+      var i = 0;
+      while i < iterations {
+        let t = make_tree(depth);
+        check += check_tree(t);
+        free_tree(t);
+        i += 1;
+      }
+      total_check += check;
+      depth += 2;
+    }
+
+    let long_check = check_tree(long_lived);
+    free_tree(long_lived);
+
+    var pos = put(out, 0, "RESULT=");
+    pos = putnum(out, pos, stretch_check);
+    out[pos] = 58;
+    pos = putnum(out, pos + 1, total_check);
+    out[pos] = 58;
+    pos = putnum(out, pos + 1, long_check);
+    out[pos] = 10;
+    write(1, out, 0, pos + 1);
+    return 0;
+  }
+}

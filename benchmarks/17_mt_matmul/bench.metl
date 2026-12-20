@@ -1,0 +1,140 @@
+task {
+  words mat_a:f64[1048576];
+  words mat_b:f64[1048576];
+  words mat_c:f64[1048576];
+  buf wout[16384];
+  buf res[16384];
+  buf out[128];
+
+  proc trunc_i64(x:f64):i64 {
+    let bits = to_bits(x);
+    let sign = ushr(bits, 63);
+    let exp = i64(bit(ushr(bits, 52), 2047u)) - 1023;
+    if exp < 0 { return 0; }
+    let mant = bor(bit(bits, 4503599627370495u), 4503599627370496u);
+    if exp >= 52 {
+      if exp >= 62 { fail("trunc overflow"); }
+      let v = i64(shl(mant, exp - 52));
+      if sign != 0u { return 0 - v; }
+      return v;
+    }
+    let ipart = i64(ushr(mant, 52 - exp));
+    if sign != 0u { return 0 - ipart; }
+    return ipart;
+  }
+
+  proc compute_rows(r0, r1) {
+    let n = 1024;
+    var i = r0;
+    while i < r1 {
+      let row_off = i * n;
+      var j = 0;
+      while j < n {
+        mat_c[row_off + j] = 0.0f64;
+        j += 1;
+      }
+      var k = 0;
+      while k < n {
+        let aik = mat_a[row_off + k];
+        let bk_off = k * n;
+        j = 0;
+        while j < n {
+          mat_c[row_off + j] = mat_c[row_off + j] + aik * mat_b[bk_off + j];
+          j += 1;
+        }
+        k += 1;
+      }
+      i += 1;
+    }
+    return 0;
+  }
+
+  proc job(tid, workers_n):i64 {
+    let n = 1024;
+    let r0 = (n * tid) / workers_n;
+    let r1 = (n * (tid + 1)) / workers_n;
+    compute_rows(r0, r1);
+
+    var wpos = 0;
+    var i = r0;
+    while i < r1 {
+      let row_off = i * n;
+      let tr = mat_c[row_off + i];
+      var sidx = row_off;
+      let rem = sidx % 7;
+      if rem != 0 { sidx += 7 - rem; }
+      let row_end = row_off + n;
+      var sp = 0.0f64;
+      while sidx < row_end {
+        sp += mat_c[sidx];
+        sidx += 7;
+      }
+      store64(wout, wpos, to_bits(tr));
+      store64(wout, wpos + 8, to_bits(sp));
+      wpos += 16;
+      i += 1;
+    }
+    write(1, wout, 0, wpos);
+    return 0;
+  }
+
+  proc main() {
+    let n = 1024;
+    let nn = 1048576;
+    var i = 0;
+    while i < n {
+      let row_off = i * n;
+      var j = 0;
+      while j < n {
+        let va = (i * 131 + j * 17) % 1024;
+        let vb = (i * 37 + j * 97) % 1024;
+        mat_a[row_off + j] = (f64(va) - 512.0f64) / 512.0f64;
+        mat_b[row_off + j] = (f64(vb) - 512.0f64) / 512.0f64;
+        j += 1;
+      }
+      i += 1;
+    }
+
+    let used = ordered(16, job, res);
+    var trace = 0.0f64;
+    var sample = 0.0f64;
+
+    if used < 0 {
+      compute_rows(0, n);
+      i = 0;
+      while i < n {
+        trace += mat_c[i * n + i];
+        i += 1;
+      }
+      var idx = 0;
+      while idx < nn {
+        sample += mat_c[idx];
+        idx += 7;
+      }
+    } else {
+      if used != 16384 { fail("unexpected matmul output"); }
+      i = 0;
+      while i < n {
+        let off = shl(i, 4);
+        trace += from_bits64(load64(res, off));
+        sample += from_bits64(load64(res, off + 8));
+        i += 1;
+      }
+    }
+
+    var at = 0.5f64;
+    if trace < 0.0f64 { at = -0.5f64; }
+    var asp = 0.5f64;
+    if sample < 0.0f64 { asp = -0.5f64; }
+    let tr = trunc_i64(trace * 1000000.0f64 + at);
+    let sp = trunc_i64(sample * 1000000.0f64 + asp);
+
+    var pos = put(out, 0, "RESULT=");
+    pos = putnum(out, pos, tr);
+    out[pos] = 58;
+    pos = putnum(out, pos + 1, sp);
+    out[pos] = 10;
+    write(1, out, 0, pos + 1);
+    return 0;
+  }
+}

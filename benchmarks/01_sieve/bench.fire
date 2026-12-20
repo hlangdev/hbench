@@ -1,0 +1,127 @@
+-- Odd-only bit-packed Sieve of Eratosthenes (limit = 100,000,000)
+
+partial def writeAll(fd: u64, s: Bytes, off: u64) : u64 uses [Io]
+  requires off <= byteLen(s)
+:=
+  if off = byteLen(s) then 0 else
+  let n := try Io.write(fd, s)
+           catch Io.Denied then 0 catch Io.Invalid then 0 catch Io.Failure then 0;
+  if n = 0 || n > byteLen(s) - off then 1 else writeAll(fd, s, off + n)
+
+def bitMask(r: u64) : u64
+  requires r < 8
+  ensures result >= 1
+  ensures result <= 128
+:=
+  if r = 0 then 1 else if r = 1 then 2 else if r = 2 then 4 else if r = 3 then 8 else
+  if r = 4 then 16 else if r = 5 then 32 else if r = 6 then 64 else 128
+
+-- Pure arithmetic XOR on nonnegative integers < 2^28 (recursive by nibble/bit)
+def xorNib(a: u64, b: u64) : u64
+  requires a < 16
+  requires b < 16
+  ensures result < 16
+:=
+  let a0 := a % 2; let b0 := b % 2;
+  let a1 := (a / 2) % 2; let b1 := (b / 2) % 2;
+  let a2 := (a / 4) % 2; let b2 := (b / 4) % 2;
+  let a3 := a / 8; let b3 := b / 8;
+  (if a0 != b0 then 1 else 0) +
+  (if a1 != b1 then 2 else 0) +
+  (if a2 != b2 then 4 else 0) +
+  (if a3 != b3 then 8 else 0)
+
+partial def xorU64(a: u64, b: u64, mul: u64, acc: u64) : u64 :=
+  if a = 0 && b = 0 then acc else
+  let d := xorNib(a % 16, b % 16);
+  let term := if mul <= 1_152_921_504_606_846_975 then d * mul else 0;
+  let nacc := if acc <= 18_446_744_073_709_551_615 - term then acc + term else acc;
+  let nmul := if mul <= 1_152_921_504_606_846_975 then mul * 16 else 0;
+  xorU64(a / 16, b / 16, nmul, nacc)
+
+partial def sieveMark(bits: MutBytes, j: u64, maxK: u64, p: u64) : u64
+  requires maxK < 1_000_000_000
+  requires byteLen(bits) > maxK / 8
+  requires p > 0
+:=
+  if j > maxK then 0 else
+  let bi := j / 8;
+  let cur := byteGet(bits, bi);
+  let m := bitMask(j % 8);
+  let wr := if (cur / m) % 2 = 0 && cur <= 255 - m then byteSet(bits, bi, cur + m) else 0;
+  if p > maxK || j > maxK - p then wr else sieveMark(bits, j + p, maxK, p)
+
+partial def sieveOuter(bits: MutBytes, k: u64, maxK: u64, limit: u64) : u64
+  requires maxK < 1_000_000_000
+  requires byteLen(bits) > maxK / 8
+:=
+  let p := if k <= 4_294_967_295 then k * 2 + 1 else 0;
+  if p = 0 || p > 4_294_967_295 || p * p > limit || k > maxK then 0 else
+  let bi := k / 8;
+  let m := bitMask(k % 8);
+  let mk := if (byteGet(bits, bi) / m) % 2 = 0 then
+    let start := (p * p - 1) / 2;
+    if start <= maxK then sieveMark(bits, start, maxK, p) else 0
+  else 0;
+  if k = maxK then mk else sieveOuter(bits, k + 1, maxK, limit)
+
+partial def scanByteBoth(b: u64, bit: u64, pBase: u64, maxP: u64, out: MutBytes) : u64
+  requires byteLen(out) >= 16
+:=
+  if bit >= 8 then 0 else
+  let off := bit * 2;
+  let p := if pBase <= 18_446_744_073_709_551_615 - off then pBase + off else 0;
+  if p = 0 || p > maxP then 0 else
+  let upd := if b % 2 = 0 then
+    let c := byteGet(out, 0) + byteGet(out, 1) * 256 + byteGet(out, 2) * 65536 + byteGet(out, 3) * 16777216;
+    let nc := if c < 4_294_967_295 then c + 1 else c;
+    let w0 := byteSet(out, 0, nc % 256);
+    let w1 := byteSet(out, 1, (nc / 256) % 256);
+    let w2 := byteSet(out, 2, (nc / 65536) % 256);
+    let w3 := byteSet(out, 3, (nc / 16777216) % 256);
+    let x := byteGet(out, 8) + byteGet(out, 9) * 256 + byteGet(out, 10) * 65536 + byteGet(out, 11) * 16777216;
+    let nx := xorU64(x, p, 1, 0);
+    let y0 := byteSet(out, 8, nx % 256);
+    let y1 := byteSet(out, 9, (nx / 256) % 256);
+    let y2 := byteSet(out, 10, (nx / 65536) % 256);
+    let y3 := byteSet(out, 11, (nx / 16777216) % 256);
+    w0 + w1 + w2 + w3 + y0 + y1 + y2 + y3
+  else 0;
+  scanByteBoth(b / 2, bit + 1, pBase, maxP, out)
+
+partial def scanBytes(bits: Bytes, bi: u64, nbytes: u64, maxP: u64, out: MutBytes) : u64
+  requires bi <= nbytes
+  requires nbytes <= byteLen(bits)
+  requires byteLen(out) >= 16
+:=
+  if bi = nbytes then 0 else
+  let b := byteGet(bits, bi);
+  let kBase := if bi <= 1_000_000_000 then bi * 8 else 0;
+  let pBase := if kBase <= 1_000_000_000 then kBase * 2 + 1 else 0;
+  let effB := if bi = 0 then b / 2 else b;
+  let effBit := if bi = 0 then 1 else 0;
+  let s := scanByteBoth(effB, effBit, pBase, maxP, out);
+  if s > 0 then scanBytes(bits, bi + 1, nbytes, maxP, out)
+  else scanBytes(bits, bi + 1, nbytes, maxP, out)
+
+partial def main() : u64 uses [Io] :=
+  let limit := 100_000_000;
+  let maxK := (limit - 1) / 2;
+  let nbytes := maxK / 8 + 1;
+  let bits := byteBuf(nbytes);
+  let m := if byteBufLen(bits) > maxK / 8 then sieveOuter(byteBufMutBytes(bits), 1, maxK, limit) else 0;
+  let maxP := maxK * 2 + 1;
+  let acc := byteBuf(16);
+  let a0 := if byteBufLen(acc) >= 16 then byteBufSet64(acc, 0, 1) else acc;
+  let a1 := if byteBufLen(a0) >= 16 then byteBufSet64(a0, 1, 2) else a0;
+  let sc := if byteBufLen(bits) = nbytes && byteBufLen(a1) >= 16 then scanBytes(byteBufBytes(bits), 0, nbytes, maxP, byteBufMutBytes(a1)) else 0;
+  let cnt := if byteBufLen(a1) >= 16 then byteBufGet64(a1, 0) else 0;
+  let xsum := if byteBufLen(a1) >= 16 then byteBufGet64(a1, 1) else 0;
+  let out := byteBuf(0);
+  let out1 := byteBufAppend(out, lit("RESULT="));
+  let r1 := Float.format(Float.fromU64(cnt), lit("%.0f"), mutBuf(out1));
+  let out2 := if byteBufLen(out1) < 1024 then byteBufPush(out1, 58) else out1;
+  let r2 := Float.format(Float.fromU64(xsum), lit("%.0f"), mutBuf(out2));
+  let out3 := if byteBufLen(out2) < 1024 then byteBufPush(out2, 10) else out2;
+  let w := writeAll(Io.stdout, byteBufBytes(out3), 0);
+  if r1 != 0 || r2 != 0 || w != 0 || m > 255 || sc > 255 then 1 else 0

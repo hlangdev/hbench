@@ -1,0 +1,234 @@
+use std.io (println)
+use std.rt (wrapping_add, wrapping_mul, to_u8, to_u64, to_usize)
+
+const OP_CHAR: U8 = 0u8
+const OP_RANGE: U8 = 1u8
+const OP_ANY: U8 = 2u8
+const OP_SPLIT: U8 = 3u8
+const OP_JMP: U8 = 4u8
+const OP_MATCH: U8 = 5u8
+
+struct Inst {
+  op: U8
+  c1: U8
+  c2: U8
+  x: USize
+  y: USize
+}
+
+const NUM_STATES: USize = 29usize
+const NUM_LINES: U64 = 400000u64
+const LINE_LEN: USize = 64usize
+
+fn make_prog() -> [Inst; 29] {
+  [
+    // 0..2: .*
+    Inst(op: OP_SPLIT, c1: 0u8, c2: 0u8, x: 3usize, y: 1usize),
+    Inst(op: OP_ANY, c1: 0u8, c2: 0u8, x: 0usize, y: 0usize),
+    Inst(op: OP_JMP, c1: 0u8, c2: 0u8, x: 0usize, y: 0usize),
+    // 3..11: (err|warn)
+    Inst(op: OP_SPLIT, c1: 0u8, c2: 0u8, x: 4usize, y: 8usize),
+    Inst(op: OP_CHAR, c1: 101u8, c2: 0u8, x: 0usize, y: 0usize),
+    Inst(op: OP_CHAR, c1: 114u8, c2: 0u8, x: 0usize, y: 0usize),
+    Inst(op: OP_CHAR, c1: 114u8, c2: 0u8, x: 0usize, y: 0usize),
+    Inst(op: OP_JMP, c1: 0u8, c2: 0u8, x: 12usize, y: 0usize),
+    Inst(op: OP_CHAR, c1: 119u8, c2: 0u8, x: 0usize, y: 0usize),
+    Inst(op: OP_CHAR, c1: 97u8, c2: 0u8, x: 0usize, y: 0usize),
+    Inst(op: OP_CHAR, c1: 114u8, c2: 0u8, x: 0usize, y: 0usize),
+    Inst(op: OP_CHAR, c1: 110u8, c2: 0u8, x: 0usize, y: 0usize),
+    // 12..13: [0-9]+
+    Inst(op: OP_RANGE, c1: 48u8, c2: 57u8, x: 0usize, y: 0usize),
+    Inst(op: OP_SPLIT, c1: 0u8, c2: 0u8, x: 12usize, y: 14usize),
+    // 14: ':'
+    Inst(op: OP_CHAR, c1: 58u8, c2: 0u8, x: 0usize, y: 0usize),
+    // 15..16: [a-z]+
+    Inst(op: OP_RANGE, c1: 97u8, c2: 122u8, x: 0usize, y: 0usize),
+    Inst(op: OP_SPLIT, c1: 0u8, c2: 0u8, x: 15usize, y: 17usize),
+    // 17..22: (dx|vk)
+    Inst(op: OP_SPLIT, c1: 0u8, c2: 0u8, x: 18usize, y: 21usize),
+    Inst(op: OP_CHAR, c1: 100u8, c2: 0u8, x: 0usize, y: 0usize),
+    Inst(op: OP_CHAR, c1: 120u8, c2: 0u8, x: 0usize, y: 0usize),
+    Inst(op: OP_JMP, c1: 0u8, c2: 0u8, x: 23usize, y: 0usize),
+    Inst(op: OP_CHAR, c1: 118u8, c2: 0u8, x: 0usize, y: 0usize),
+    Inst(op: OP_CHAR, c1: 107u8, c2: 0u8, x: 0usize, y: 0usize),
+    // 23..27: ([0-9]|[a-f])+
+    Inst(op: OP_SPLIT, c1: 0u8, c2: 0u8, x: 24usize, y: 26usize),
+    Inst(op: OP_RANGE, c1: 48u8, c2: 57u8, x: 0usize, y: 0usize),
+    Inst(op: OP_JMP, c1: 0u8, c2: 0u8, x: 27usize, y: 0usize),
+    Inst(op: OP_RANGE, c1: 97u8, c2: 102u8, x: 0usize, y: 0usize),
+    Inst(op: OP_SPLIT, c1: 0u8, c2: 0u8, x: 23usize, y: 28usize),
+    // 28: MATCH
+    Inst(op: OP_MATCH, c1: 0u8, c2: 0u8, x: 0usize, y: 0usize)
+  ]
+}
+
+fn add_state(
+  ref prog: [Inst; 29],
+  inout list: [USize; 29],
+  inout len: USize,
+  inout visited: [U32; 29],
+  gen: U32,
+  pc: USize
+) -> Unit {
+  var stack: [USize; 64] = [0usize; 64]
+  var sp: USize = 0usize
+  stack[sp] = pc
+  sp += 1usize
+  while sp > 0usize {
+    sp -= 1usize
+    let s = stack[sp]
+    if visited[s] == gen {
+      continue
+    }
+    visited[s] = gen
+    let inst = prog[s]
+    if inst.op == OP_SPLIT {
+      stack[sp] = inst.y
+      sp += 1usize
+      stack[sp] = inst.x
+      sp += 1usize
+    } else if inst.op == OP_JMP {
+      stack[sp] = inst.x
+      sp += 1usize
+    } else {
+      list[len] = s
+      len += 1usize
+    }
+  }
+}
+
+fn nfa_match(
+  ref prog: [Inst; 29],
+  ref line: [U8; 64],
+  inout visited: [U32; 29],
+  inout gen_io: U32
+) -> Bool {
+  var cur: [USize; 29] = [0usize; 29]
+  var nxt: [USize; 29] = [0usize; 29]
+  var cur_len: USize = 0usize
+  gen_io = wrapping_add(gen_io, 1u32)
+  add_state(prog, inout cur, inout cur_len, inout visited, gen_io, 0usize)
+
+  var i: USize = 0usize
+  while i < LINE_LEN {
+    let ch = line[i]
+    var nxt_len: USize = 0usize
+    gen_io = wrapping_add(gen_io, 1u32)
+    var k: USize = 0usize
+    while k < cur_len {
+      let s = cur[k]
+      let inst = prog[s]
+      if inst.op == OP_MATCH {
+        return true
+      } else if inst.op == OP_CHAR {
+        if ch == inst.c1 {
+          add_state(prog, inout nxt, inout nxt_len, inout visited, gen_io, s + 1usize)
+        }
+      } else if inst.op == OP_RANGE {
+        if ch >= inst.c1 && ch <= inst.c2 {
+          add_state(prog, inout nxt, inout nxt_len, inout visited, gen_io, s + 1usize)
+        }
+      } else if inst.op == OP_ANY {
+        add_state(prog, inout nxt, inout nxt_len, inout visited, gen_io, s + 1usize)
+      }
+      k += 1usize
+    }
+    cur_len = nxt_len
+    k = 0usize
+    while k < cur_len {
+      cur[k] = nxt[k]
+      k += 1usize
+    }
+    if cur_len == 0usize {
+      return false
+    }
+    i += 1usize
+  }
+
+  var k: USize = 0usize
+  while k < cur_len {
+    if prog[cur[k]].op == OP_MATCH {
+      return true
+    }
+    k += 1usize
+  }
+  false
+}
+
+fn splitmix64(inout st: U64) -> U64 {
+  st = wrapping_add(st, 0x9e3779b97f4a7c15u64)
+  var z = st
+  z = wrapping_mul(z ^ (z >> 30u64), 0xbf58476d1ce4e5b9u64)
+  z = wrapping_mul(z ^ (z >> 27u64), 0x94d049bb133111ebu64)
+  z ^ (z >> 31u64)
+}
+
+fn main() io -> Unit {
+  let prog = make_prog()
+  var line: [U8; 64] = [0u8; 64]
+  var visited: [U32; 29] = [0u32; 29]
+  var gen: U32 = 0u32
+  var rng: U64 = 0xcafebabe12345678u64
+  var matches: U64 = 0u64
+  var checksum: U64 = 14695981039346656037u64
+  let hex = b"0123456789abcdef"
+
+  var idx: U64 = 0u64
+  while idx < NUM_LINES {
+    let r0 = splitmix64(inout rng)
+    let r1 = splitmix64(inout rng)
+    var i: USize = 0usize
+    while i < LINE_LEN {
+      let v = wrapping_add(wrapping_add(r0, to_u64(i) * 7u64), idx) % 26u64
+      line[i] = to_u8(97u64 + v)
+      i += 1usize
+    }
+
+    var pos = to_usize(r0 & 31u64)
+    let kind = (r0 >> 8u64) & 7u64
+    if kind < 5u64 {
+      if (kind & 1u64) == 0u64 {
+        line[pos] = 101u8
+        line[pos + 1usize] = 114u8
+        line[pos + 2usize] = 114u8
+        pos += 3usize
+      } else {
+        line[pos] = 119u8
+        line[pos + 1usize] = 97u8
+        line[pos + 2usize] = 114u8
+        line[pos + 3usize] = 110u8
+        pos += 4usize
+      }
+      line[pos] = to_u8(48u64 + (r1 % 10u64))
+      line[pos + 1usize] = to_u8(48u64 + ((r1 >> 4u64) % 10u64))
+      let sep = if kind == 4u64 { 95u8 } else { 58u8 }
+      line[pos + 2usize] = sep
+      line[pos + 3usize] = 115u8
+      line[pos + 4usize] = 104u8
+      line[pos + 5usize] = 100u8
+      pos += 6usize
+      let drv = r1 & 3u64
+      if drv == 0u64 {
+        line[pos] = 100u8
+        line[pos + 1usize] = 120u8
+      } else if drv == 1u64 {
+        line[pos] = 118u8
+        line[pos + 1usize] = 107u8
+      } else {
+        line[pos] = 103u8
+        line[pos + 1usize] = 108u8
+      }
+      pos += 2usize
+      line[pos] = hex[to_usize((r1 >> 8u64) & 15u64)]
+      line[pos + 1usize] = hex[to_usize((r1 >> 12u64) & 15u64)]
+    }
+
+    if nfa_match(prog, line, inout visited, inout gen) {
+      matches += 1u64
+      checksum = wrapping_mul(checksum ^ idx, 1099511628211u64)
+    }
+    idx += 1u64
+  }
+
+  println("RESULT={matches}:{checksum}")
+}

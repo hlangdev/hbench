@@ -1,0 +1,243 @@
+use std.rt (to_int, to_u8)
+
+struct Parser {
+  pos: USize
+  obj_count: Int
+  str_bytes: Int
+  int_sum: Int
+  dec_sum: Int
+  true_count: Int
+}
+
+fn skip_ws(inout p: Parser, ref buf: Bytes) {
+  let len = buf.len()
+  while p.pos < len {
+    let c = buf[p.pos]
+    if c == 32u8 || c == 10u8 || c == 13u8 || c == 9u8 {
+      p.pos += 1usize
+    } else {
+      break
+    }
+  }
+}
+
+fn parse_string(inout p: Parser, ref buf: Bytes) {
+  let len = buf.len()
+  p.pos += 1usize
+  while p.pos < len {
+    let c = buf[p.pos]
+    p.pos += 1usize
+    if c == 34u8 {
+      return
+    }
+    if c == 92u8 && p.pos < len {
+      p.pos += 1usize
+      p.str_bytes += 1
+    } else {
+      p.str_bytes += 1
+    }
+  }
+}
+
+fn parse_object(inout p: Parser, ref buf: Bytes) {
+  let len = buf.len()
+  p.obj_count += 1
+  p.pos += 1usize
+  skip_ws(inout p, buf)
+  if p.pos < len && buf[p.pos] == 125u8 {
+    p.pos += 1usize
+    return
+  }
+  while p.pos < len {
+    skip_ws(inout p, buf)
+    parse_string(inout p, buf)
+    skip_ws(inout p, buf)
+    if p.pos < len && buf[p.pos] == 58u8 {
+      p.pos += 1usize
+    }
+    parse_value(inout p, buf)
+    skip_ws(inout p, buf)
+    if p.pos < len && buf[p.pos] == 44u8 {
+      p.pos += 1usize
+    } else if p.pos < len && buf[p.pos] == 125u8 {
+      p.pos += 1usize
+      return
+    } else {
+      return
+    }
+  }
+}
+
+fn parse_array(inout p: Parser, ref buf: Bytes) {
+  let len = buf.len()
+  p.pos += 1usize
+  skip_ws(inout p, buf)
+  if p.pos < len && buf[p.pos] == 93u8 {
+    p.pos += 1usize
+    return
+  }
+  while p.pos < len {
+    parse_value(inout p, buf)
+    skip_ws(inout p, buf)
+    if p.pos < len && buf[p.pos] == 44u8 {
+      p.pos += 1usize
+    } else if p.pos < len && buf[p.pos] == 93u8 {
+      p.pos += 1usize
+      return
+    } else {
+      return
+    }
+  }
+}
+
+fn parse_number(inout p: Parser, ref buf: Bytes) {
+  let len = buf.len()
+  var sign = 1
+  if p.pos < len && buf[p.pos] == 45u8 {
+    sign = -1
+    p.pos += 1usize
+  }
+  var iv = 0
+  while p.pos < len {
+    let c = buf[p.pos]
+    if c >= 48u8 && c <= 57u8 {
+      iv = iv * 10 + to_int(c - 48u8)
+      p.pos += 1usize
+    } else {
+      break
+    }
+  }
+  if p.pos < len && buf[p.pos] == 46u8 {
+    p.pos += 1usize
+    var frac = 0
+    var digits = 0
+    while p.pos < len {
+      let c = buf[p.pos]
+      if c >= 48u8 && c <= 57u8 {
+        if digits < 2 {
+          frac = frac * 10 + to_int(c - 48u8)
+          digits += 1
+        }
+        p.pos += 1usize
+      } else {
+        break
+      }
+    }
+    while digits < 2 {
+      frac *= 10
+      digits += 1
+    }
+    p.dec_sum += sign * (iv * 100 + frac)
+  } else {
+    p.int_sum += sign * iv
+  }
+}
+
+fn parse_value(inout p: Parser, ref buf: Bytes) {
+  skip_ws(inout p, buf)
+  if p.pos >= buf.len() {
+    return
+  }
+  let c = buf[p.pos]
+  if c == 123u8 {
+    parse_object(inout p, buf)
+  } else if c == 91u8 {
+    parse_array(inout p, buf)
+  } else if c == 34u8 {
+    parse_string(inout p, buf)
+  } else if c == 116u8 {
+    p.true_count += 1
+    p.pos += 4usize
+  } else if c == 102u8 {
+    p.pos += 5usize
+  } else if c == 110u8 {
+    p.pos += 4usize
+  } else {
+    parse_number(inout p, buf)
+  }
+}
+
+fn append_bytes(inout dst: Bytes, ref src: Bytes) {
+  dst.extend(src)
+}
+
+fn append_i64(inout dst: Bytes, v0: Int) {
+  var v = v0
+  if v < 0 {
+    dst.push(45u8)
+    v = -v
+  }
+  if v == 0 {
+    dst.push(48u8)
+    return
+  }
+  var tmp: [U8; 32] = [0u8; 32]
+  var n = 0usize
+  while v > 0 {
+    tmp[n] = to_u8(48 + (v % 10))
+    v = v / 10
+    n += 1usize
+  }
+  while n > 0usize {
+    n -= 1usize
+    dst.push(tmp[n])
+  }
+}
+
+fn main() io {
+  let count = 100000
+  var buf = Bytes.with_capacity(12800064usize)
+
+  let s_id = b"{\"id\":"
+  let s_true = b",\"active\":true,\"score\":"
+  let s_false = b",\"active\":false,\"score\":"
+  let s_alpha = b",\"tags\":[\"alpha\","
+  let s_gamma = b",\"tags\":[\"gamma\","
+  let s_beta = b"\"beta\"],\"meta\":{\"x\":"
+  let s_delta = b"\"delta\"],\"meta\":{\"x\":"
+  let s_y = b",\"y\":"
+  let s_end = b"}}"
+
+  buf.push(91u8)
+  var i = 0
+  while i < count {
+    if i > 0 {
+      buf.push(44u8)
+    }
+    append_bytes(inout buf, s_id)
+    append_i64(inout buf, i)
+    if i % 3 != 0 {
+      append_bytes(inout buf, s_true)
+    } else {
+      append_bytes(inout buf, s_false)
+    }
+    append_i64(inout buf, (i * 17) % 1000)
+    buf.push(46u8)
+    let frac = (i * 31) % 100
+    if frac < 10 {
+      buf.push(48u8)
+    }
+    append_i64(inout buf, frac)
+    if (i & 1) == 0 {
+      append_bytes(inout buf, s_alpha)
+    } else {
+      append_bytes(inout buf, s_gamma)
+    }
+    if (i & 2) == 0 {
+      append_bytes(inout buf, s_beta)
+    } else {
+      append_bytes(inout buf, s_delta)
+    }
+    append_i64(inout buf, (i * 13) % 500)
+    append_bytes(inout buf, s_y)
+    append_i64(inout buf, -((i * 7) % 500))
+    append_bytes(inout buf, s_end)
+    i += 1
+  }
+  buf.push(93u8)
+
+  var p = Parser(pos: 0usize, obj_count: 0, str_bytes: 0, int_sum: 0, dec_sum: 0, true_count: 0)
+  parse_value(inout p, buf)
+
+  print("RESULT={p.obj_count}:{p.str_bytes}:{p.int_sum}:{p.dec_sum}:{p.true_count}")
+}

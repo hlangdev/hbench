@@ -1,0 +1,149 @@
+task {
+  words edge_to[1200000];
+  words edge_wt[1200000];
+  words dist:u64[200000];
+  words heap_dist:u64[1400000];
+  words heap_node[1400000];
+  var rng:u64;
+  var hlen;
+  var pop_dist:u64;
+  var pop_node;
+  buf out[96];
+
+  proc splitmix64():u64 {
+    rng = wrap_add(rng, 11400714819323198485u);
+    var z = rng;
+    z = wrap_mul(bxor(z, ushr(z, 30)), 13787848793156543929u);
+    z = wrap_mul(bxor(z, ushr(z, 27)), 10723151780598845931u);
+    return bxor(z, ushr(z, 31));
+  }
+
+  proc heap_push(d:u64, node) {
+    var i = hlen;
+    hlen += 1;
+    var done = 0;
+    while i > 0 && done == 0 {
+      let p = shr(i - 1, 1);
+      if heap_dist[p] <= d {
+        done = 1;
+      } else {
+        heap_dist[i] = heap_dist[p];
+        heap_node[i] = heap_node[p];
+        i = p;
+      }
+    }
+    heap_dist[i] = d;
+    heap_node[i] = node;
+    return 0;
+  }
+
+  proc heap_pop() {
+    pop_dist = heap_dist[0];
+    pop_node = heap_node[0];
+    hlen -= 1;
+    let n = hlen;
+    if n > 0 {
+      let last_d = heap_dist[n];
+      let last_n = heap_node[n];
+      var i = 0;
+      var done = 0;
+      while done == 0 {
+        let l = shl(i, 1) + 1;
+        if l >= n {
+          done = 1;
+        } else {
+          let r = l + 1;
+          var c = l;
+          if r < n && heap_dist[r] < heap_dist[l] { c = r; }
+          if last_d <= heap_dist[c] {
+            done = 1;
+          } else {
+            heap_dist[i] = heap_dist[c];
+            heap_node[i] = heap_node[c];
+            i = c;
+          }
+        }
+      }
+      heap_dist[i] = last_d;
+      heap_node[i] = last_n;
+    }
+    return 0;
+  }
+
+  proc main() {
+    let num_nodes = 200000;
+    let deg = 6;
+    let inf = 4611686018427387903u;
+    let unodes = u64(num_nodes);
+
+    rng = 1311768467463790320u;
+    var u = 0;
+    while u < num_nodes {
+      let base = u * deg;
+      if u + 1 < num_nodes {
+        edge_to[base] = u + 1;
+      } else {
+        edge_to[base] = 0;
+      }
+      edge_wt[base] = i64(wrap_add(splitmix64() % 997u, 1u));
+      var k = 1;
+      while k < deg {
+        let r1 = splitmix64();
+        let r2 = splitmix64();
+        edge_to[base + k] = i64(r1 % unodes);
+        edge_wt[base + k] = i64(wrap_add(r2 % 997u, 1u));
+        k += 1;
+      }
+      u += 1;
+    }
+
+    var checksum = 0u;
+    var max_dist = 0u;
+    var src = 0;
+    while src < 3 {
+      var i = 0;
+      while i < num_nodes {
+        dist[i] = inf;
+        i += 1;
+      }
+      hlen = 0;
+      dist[src] = 0u;
+      heap_push(0u, src);
+
+      while hlen > 0 {
+        heap_pop();
+        let cd = pop_dist;
+        let cn = pop_node;
+        if cd <= dist[cn] {
+          let base = cn * deg;
+          var k = 0;
+          while k < deg {
+            let v = edge_to[base + k];
+            let nd = wrap_add(cd, u64(edge_wt[base + k]));
+            if nd < dist[v] {
+              dist[v] = nd;
+              heap_push(nd, v);
+            }
+            k += 1;
+          }
+        }
+      }
+
+      var j = 0;
+      while j < num_nodes {
+        checksum = wrap_add(checksum, dist[j]);
+        if dist[j] > max_dist { max_dist = dist[j]; }
+        j += 1;
+      }
+      src += 1;
+    }
+
+    var pos = put(out, 0, "RESULT=");
+    pos = putnum(out, pos, checksum);
+    out[pos] = 32;
+    pos = putnum(out, pos + 1, max_dist);
+    out[pos] = 10;
+    write(1, out, 0, pos + 1);
+    return 0;
+  }
+}
