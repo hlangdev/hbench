@@ -2,7 +2,7 @@
 
 All notable changes and recorded benchmark samples for `hbench` are documented in this file.
 
-## [Unreleased]
+## [0.4.0] - 2026-12-19
 
 ### Added / Changed
 - **Metal (`metl`) and Sweat (`swt`) benchmark ports (`20/20`):** Added Metal (`benchmarks/01_sieve/bench.metl` .. `benchmarks/20_mt_binary_trees/bench.metl`, built with `metal build <src> --io [--workers] --opt -o <out>`) and Sweat (`benchmarks/01_sieve/bench.swt` .. `benchmarks/20_mt_binary_trees/bench.swt`, built with `sweat build <src> --release -o <out>`) implementations across all 20 benchmarks. Updated default `--langs` in both native `hlbench` (`src/runner.hln`, `src/main.hln`) and `scripts/run.py` to `c,zig,rs,d,v,go,cs,h,aln,metl,swt`.
@@ -16,6 +16,26 @@ All notable changes and recorded benchmark samples for `hbench` are documented i
 - **Steady-state in-process runtime (`--steady`):** Added `--steady` to `scripts/run.py` and native `hlbench` (`src/runner.hln`, `src/main.hln`) for C, H, and Alien, wrapping each benchmark's entry point in `build/` without modifying benchmark sources (preserving Levenshtein distance purity) and measuring each iteration with `CLOCK_MONOTONIC` behind non-inlining call barriers while verifying `RESULT=` determinism on every iteration.
 - **Replaced C3 with Zig (`zig`):** Removed all 20 `bench.c3` implementations and added all 20 idiomatic Zig implementations (`benchmarks/01_sieve/bench.zig` .. `benchmarks/20_mt_binary_trees/bench.zig`, compiled with `zig build-exe -O ReleaseFast`, verified 20/20 exact `RESULT=` parity against C under Zig `0.17.1`), updating `scripts/run.py`, `src/runner.hln`, `src/main.hln`, `src/levenshtein.hln`, and test suites.
 - **Organization migration (`hlangdev`):** Updated repository, Homebrew tap (`hlangdev/hlang`), installer, and `hllibs` dependency URLs (`h.toml`, `h.lock` bumped to `hlangdev/hllibs v0.5.0`) and updated `README.md` to a static, neutral project overview.
+
+### Full 11-Language Interleaved Run (`hlbench`, Linux `x86_64`, 20 benchmarks)
+
+Recorded with `hlbench all --langs c,zig,rs,d,v,go,cs,h,aln,metl,swt --interleave --warmup 1 --runs 5 --compile-time --binary-size` (`1` warmup + `5` interleaved timed runs; `20/20` exact `RESULT=` parity) on Linux `7.3.4+deb13-amd64` `x86_64` (`AMD Ryzen 9 7950X 16-Core Processor`). Compilers: `gcc (Debian 14.2.0-19) 14.2.0`, `zig 0.17.1`, `rustc 1.100.1 (20ddd0171 2026-11-25)`, `LDC 1.43.0`, `V 0.5.3 c5e0272`, `go1.27.5 linux/amd64`, `.NET 10.0.405`, `hlc 0.5.0` (`ce653bf`), `alien`, `metal x86_64`, `sweat 1.1.2`.
+
+| Rank | Language | All 20 Geomean | ST (`01`–`15`) | MT (`16`–`20`) | Fastest in Row | Median Compile | Median Size |
+| ---: | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | Zig (`zig`) | `0.987x` | `1.024x` | `0.882x` | 4 | `8094.9 ms` | `3972.9 KiB` |
+| 2 | **H (`hlc`)** | **`0.990x`** | `0.956x` | `1.100x` | 1 | `55.0 ms` | `120.2 KiB` |
+| 3 | C (`gcc`) | `1.000x` | `1.000x` | `1.000x` | 3 | `56.9 ms` | `15.9 KiB` |
+| 4 | Rust (`rustc`) | `1.043x` | `1.029x` | `1.085x` | 1 | `82.6 ms` | `4391.4 KiB` |
+| 5 | D (`ldc2`) | `1.301x` | `1.042x` | `2.530x` | 2 | `98.1 ms` | `627.9 KiB` |
+| 6 | V (`v -prod`) | `1.302x` | `1.230x` | `1.544x` | 2 | `146.1 ms` | `792.8 KiB` |
+| 7 | Go (`go`) | `1.497x` | `1.437x` | `1.694x` | 0 | `73.6 ms` | `2310.6 KiB` |
+| 8 | Alien (`alien`) | `1.548x` | `1.511x` | `1.663x` | 6 | `48.4 ms` | `89.1 KiB` |
+| 9 | C# (`.NET`) | `2.640x` | `2.237x` | `4.338x` | 0 | `357.1 ms` | `5.5 KiB` |
+| 10 | Sweat (`sweat`) | `3.554x` | `2.818x` | `7.133x` | 0 | `7.9 ms` | `17.5 KiB` |
+| 11 | Metal (`metal`) | `3.739x` | `3.531x` | `4.439x` | 1 | `1.1 ms` | `6.4 KiB` |
+
+Note: C# binary size is managed IL `.dll` only (excludes .NET runtime); Metal uses static arenas/free-lists on `08_binary_trees` and `20_mt_binary_trees`.
 
 ### Steady-State Sample Run (C vs H vs Alien, Linux x86_64, 20 benchmarks, 2 passes)
 
