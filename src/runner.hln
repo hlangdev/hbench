@@ -1887,7 +1887,7 @@ def parse_langs_csv(raw: String) -> Array[String]
 end
 
 def prompt_run_settings(reader: io.BufReader, opts: RunOptions) -> Bool
-  l_opt = read_prompt(reader, "Languages [c,zig,rs,d,v,go,cs,h,aln,metl,swt]: ")
+  l_opt = read_prompt(reader, "Languages [c,zig,rs,d,v,go,cs,h,aln,metl,swt,fire]: ")
   if l_opt == nil
     return false
   end

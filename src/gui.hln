@@ -177,7 +177,7 @@ def lang_short_code(idx: I32) -> String
   if idx == 0
     return "C"
   elsif idx == 1
-    return "C3"
+    return "Zig"
   elsif idx == 2
     return "Rs"
   elsif idx == 3
@@ -190,6 +190,12 @@ def lang_short_code(idx: I32) -> String
     return "C#"
   elsif idx == 7
     return "H"
+  elsif idx == 8
+    return "Aln"
+  elsif idx == 9
+    return "Mtl"
+  elsif idx == 10
+    return "Swt"
   end
   "Aln"
 end
