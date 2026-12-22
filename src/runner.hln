@@ -41,6 +41,7 @@ class RunOptions
     @langs.push("go")
     @langs.push("cs")
     @langs.push("h")
+    @langs.push("hv")
     @langs.push("aln")
     @langs.push("metl")
     @langs.push("swt")
@@ -241,7 +242,7 @@ def print_benchmark_list(root_dir: String) -> Void
     i += 1
   end
   puts("\nTotal: #{names.len} benchmarks (ST: 01-15, MT: 16-20)")
-  puts("Languages: c,zig,rs,d,v,go,cs,h,aln,metl,swt,fire")
+  puts("Languages: c,zig,rs,d,v,go,cs,h,hv,aln,metl,swt,fire")
 end
 
 def lang_tool(lang: String, cc: String) -> String
@@ -261,6 +262,8 @@ def lang_tool(lang: String, cc: String) -> String
     return "dotnet"
   elsif lang == "h"
     return "hlc"
+  elsif lang == "hv"
+    return "hvc"
   elsif lang == "aln"
     return "alien"
   elsif lang == "metl"
@@ -276,6 +279,8 @@ end
 def lang_ext(lang: String) -> String
   if lang == "h"
     return "hln"
+  elsif lang == "hv"
+    return "hlv"
   end
   lang
 end
@@ -297,6 +302,8 @@ def lang_label(lang: String, cc: String) -> String
     return "C# (.NET)"
   elsif lang == "h"
     return "H (hlc)"
+  elsif lang == "hv"
+    return "HV (hvc)"
   elsif lang == "aln"
     return "Alien (alien)"
   elsif lang == "metl"
@@ -703,6 +710,11 @@ def compile_bench_lang_timed(lang: String, cc: String, src: String, out_bin: Str
     argv.push(src)
     argv.push("-o")
     argv.push(out_bin)
+  elsif lang == "hv"
+    argv.push("build")
+    argv.push(src)
+    argv.push("-o")
+    argv.push(out_bin)
   elsif lang == "aln"
     argv.push("--file")
     argv.push(src)
@@ -800,7 +812,7 @@ def exec_bench_lang(lang: String, out_bin: String) -> RunSample
 end
 
 def is_steady_lang(lang: String) -> Bool
-  lang == "c" or lang == "h" or lang == "aln"
+  lang == "c" or lang == "h" or lang == "hv" or lang == "aln"
 end
 
 def replace_once(text: String, needle: String, repl: String) -> String?
@@ -893,6 +905,88 @@ def steady_h_driver_src() -> String
   ls.push("    t0 = hbench_steady_time.monotonic_ns()")
   ls.push("    rc = cb()")
   ls.push("    t1 = hbench_steady_time.monotonic_ns()")
+  ls.push("    if rc != 0")
+  ls.push("      return rc")
+  ls.push("    end")
+  ls.push("    puts(\"STEADY_NS=" + interp + "\")")
+  ls.push("    r += 1")
+  ls.push("  end")
+  ls.push("  0")
+  ls.push("end")
+  str.join(ls, "\n") + "\n"
+end
+
+def steady_hv_prelude() -> String
+  ls = Array[String].new()
+  ls.push("@[opaque]")
+  ls.push("extern \"C\" def hbench_steady_argc() -> I32 = \"hl_argc\"")
+  ls.push("@[opaque]")
+  ls.push("extern \"C\" def hbench_steady_argv(idx: I32) -> Ptr[U8] = \"hl_argv\"")
+  ls.push("@[opaque]")
+  ls.push("extern \"C\" def hbench_steady_mono_ns() -> I64 = \"hl_time_monotonic_ns\"")
+  str.join(ls, "\n") + "\n\n"
+end
+
+def steady_hv_driver_src() -> String
+  interp = "#" + "{t1 - t0}"
+  ls = Array[String].new()
+  ls.push("")
+  ls.push("")
+  ls.push("@[nogc]")
+  ls.push("def hbench_steady_parse_i32(p: Ptr[U8], fallback: I32) -> I32")
+  ls.push("  if bitcast[Usize](p) == 0")
+  ls.push("    return fallback")
+  ls.push("  end")
+  ls.push("  v: I32 = 0")
+  ls.push("  i: Usize = 0")
+  ls.push("  have: Bool = false")
+  ls.push("  while p[i] != 0")
+  ls.push("    c = p[i]")
+  ls.push("    if c >= 48 and c <= 57")
+  ls.push("      v = v * 10 + (c - 48).to_i32")
+  ls.push("      have = true")
+  ls.push("    else")
+  ls.push("      return fallback")
+  ls.push("    end")
+  ls.push("    i += 1")
+  ls.push("  end")
+  ls.push("  if !have")
+  ls.push("    return fallback")
+  ls.push("  end")
+  ls.push("  v")
+  ls.push("end")
+  ls.push("")
+  ls.push("def main() -> I32")
+  ls.push("  argc = hbench_steady_argc()")
+  ls.push("  warmup: I32 = 1")
+  ls.push("  runs: I32 = 5")
+  ls.push("  if argc >= 3")
+  ls.push("    w_val = hbench_steady_parse_i32(hbench_steady_argv(1), -1)")
+  ls.push("    r_val = hbench_steady_parse_i32(hbench_steady_argv(2), -1)")
+  ls.push("    if w_val >= 0")
+  ls.push("      warmup = w_val")
+  ls.push("    end")
+  ls.push("    if r_val > 0")
+  ls.push("      runs = r_val")
+  ls.push("    end")
+  ls.push("  end")
+  ls.push("  fn_slot = &hbench_steady_entry")
+  ls.push("  fn_ptr = &fn_slot")
+  ls.push("  w: I32 = 0")
+  ls.push("  while w < warmup")
+  ls.push("    cb = fn_ptr.volatile_load()")
+  ls.push("    rc = cb()")
+  ls.push("    if rc != 0")
+  ls.push("      return rc")
+  ls.push("    end")
+  ls.push("    w += 1")
+  ls.push("  end")
+  ls.push("  r: I32 = 0")
+  ls.push("  while r < runs")
+  ls.push("    cb = fn_ptr.volatile_load()")
+  ls.push("    t0 = hbench_steady_mono_ns()")
+  ls.push("    rc = cb()")
+  ls.push("    t1 = hbench_steady_mono_ns()")
   ls.push("    if rc != 0")
   ls.push("      return rc")
   ls.push("    end")
@@ -1011,6 +1105,30 @@ def compile_steady_lang(lang: String, cc: String, bname: String, src: String, bu
     argv.push("-o")
     argv.push(out_bin)
     return run_compile_cmd("h", "hlc", argv)
+  elsif lang == "hv"
+    raw_opt = fs.read_file(src)
+    if raw_opt == nil
+      process.eputs("  [hv] cannot read #{src}")
+      return false
+    end
+    raw = raw_opt
+    repl_hdr = "def hbench_steady_entry() -> I32"
+    wrapped_opt = replace_once(raw, "\ndef main() -> I32", "\n" + repl_hdr)
+    if wrapped_opt == nil and str.starts_with(raw, "def main() -> I32")
+      wrapped_opt = replace_once(raw, "def main() -> I32", repl_hdr)
+    end
+    if wrapped_opt == nil
+      process.eputs("  [hv] cannot locate 'def main() -> I32' in #{src}")
+      return false
+    end
+    wrapped_src = path.join(build_dir, "#{bname}_hv_steady.hlv")
+    _ = fs.write_file(wrapped_src, steady_hv_prelude() + wrapped_opt + steady_hv_driver_src())
+    argv = Array[String].new()
+    argv.push("build")
+    argv.push(wrapped_src)
+    argv.push("-o")
+    argv.push(out_bin)
+    return run_compile_cmd("hv", "hvc", argv)
   elsif lang == "aln"
     raw_opt = fs.read_file(src)
     if raw_opt == nil
@@ -1349,7 +1467,7 @@ def run_benchmarks(opts: RunOptions) -> I32
       return 2
     end
     if opts.steady and !is_steady_lang(lang)
-      process.eputs("error: --steady is currently supported for: c, h, aln (got '#{lang}')")
+      process.eputs("error: --steady is currently supported for: c, h, hv, aln (got '#{lang}')")
       return 2
     end
     if !opts.no_rebuild and process.look_path(tool) == nil
@@ -1887,7 +2005,7 @@ def parse_langs_csv(raw: String) -> Array[String]
 end
 
 def prompt_run_settings(reader: io.BufReader, opts: RunOptions) -> Bool
-  l_opt = read_prompt(reader, "Languages [c,zig,rs,d,v,go,cs,h,aln,metl,swt,fire]: ")
+  l_opt = read_prompt(reader, "Languages [c,zig,rs,d,v,go,cs,h,hv,aln,metl,swt,fire]: ")
   if l_opt == nil
     return false
   end

@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parent.parent
 BENCH_DIR = ROOT / "benchmarks"
 BUILD_DIR = ROOT / "build"
 
-STEADY_LANGS = ("c", "h", "aln")
+STEADY_LANGS = ("c", "h", "hv", "aln")
 
 STEADY_C_DRIVER = """#define _POSIX_C_SOURCE 200809L
 #include <stdio.h>
@@ -92,6 +92,79 @@ def main() -> I32
     t0 = hbench_steady_time.monotonic_ns()
     rc = cb()
     t1 = hbench_steady_time.monotonic_ns()
+    if rc != 0
+      return rc
+    end
+    puts("STEADY_NS=#{t1 - t0}")
+    r += 1
+  end
+  0
+end
+"""
+
+STEADY_HV_PRELUDE = (
+    '@[opaque]\nextern "C" def hbench_steady_argc() -> I32 = "hl_argc"\n'
+    '@[opaque]\nextern "C" def hbench_steady_argv(idx: I32) -> Ptr[U8] = "hl_argv"\n'
+    '@[opaque]\nextern "C" def hbench_steady_mono_ns() -> I64 = "hl_time_monotonic_ns"\n\n'
+)
+
+STEADY_HV_DRIVER = """
+
+@[nogc]
+def hbench_steady_parse_i32(p: Ptr[U8], fallback: I32) -> I32
+  if bitcast[Usize](p) == 0
+    return fallback
+  end
+  v: I32 = 0
+  i: Usize = 0
+  have: Bool = false
+  while p[i] != 0
+    c = p[i]
+    if c >= 48 and c <= 57
+      v = v * 10 + (c - 48).to_i32
+      have = true
+    else
+      return fallback
+    end
+    i += 1
+  end
+  if !have
+    return fallback
+  end
+  v
+end
+
+def main() -> I32
+  argc = hbench_steady_argc()
+  warmup: I32 = 1
+  runs: I32 = 5
+  if argc >= 3
+    w_val = hbench_steady_parse_i32(hbench_steady_argv(1), -1)
+    r_val = hbench_steady_parse_i32(hbench_steady_argv(2), -1)
+    if w_val >= 0
+      warmup = w_val
+    end
+    if r_val > 0
+      runs = r_val
+    end
+  end
+  fn_slot = &hbench_steady_entry
+  fn_ptr = &fn_slot
+  w: I32 = 0
+  while w < warmup
+    cb = fn_ptr.volatile_load()
+    rc = cb()
+    if rc != 0
+      return rc
+    end
+    w += 1
+  end
+  r: I32 = 0
+  while r < runs
+    cb = fn_ptr.volatile_load()
+    t0 = hbench_steady_mono_ns()
+    rc = cb()
+    t1 = hbench_steady_mono_ns()
     if rc != 0
       return rc
     end
@@ -274,6 +347,14 @@ def get_lang_specs(cc: str) -> dict[str, dict]:
             "compile": lambda src, out: ["hlc", "-O3", str(src), "-o", str(out)],
             "run": lambda src, out: [str(out)],
         },
+        "hv": {
+            "label": "HV (hvc)",
+            "ext": "hlv",
+            "tool": "hvc",
+            "version_cmd": ["hvc", "--version"],
+            "compile": lambda src, out: ["hvc", "build", str(src), "-o", str(out)],
+            "run": lambda src, out: [str(out)],
+        },
         "aln": {
             "label": "Alien (alien)",
             "ext": "aln",
@@ -374,6 +455,24 @@ def compile_steady_lang(
             return False, f"COMPILE FAILED: {' '.join(cmd)}\n{proc.stdout}{proc.stderr}".strip()
         return True, ""
 
+    if lang == "hv":
+        text = src.read_text(encoding="utf-8")
+        replaced, count = re.subn(
+            r"(?m)^def main\(\) -> I32\b",
+            "def hbench_steady_entry() -> I32",
+            text,
+            count=1,
+        )
+        if count != 1:
+            return False, f"cannot locate 'def main() -> I32' in {src}"
+        wrapped_src = BUILD_DIR / f"{bname}_hv_steady.hlv"
+        wrapped_src.write_text(STEADY_HV_PRELUDE + replaced + STEADY_HV_DRIVER, encoding="utf-8")
+        cmd = ["hvc", "build", str(wrapped_src), "-o", str(out_bin)]
+        proc = subprocess.run(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        if proc.returncode != 0:
+            return False, f"COMPILE FAILED: {' '.join(cmd)}\n{proc.stdout}{proc.stderr}".strip()
+        return True, ""
+
     if lang == "aln":
         text = src.read_text(encoding="utf-8")
         needle = "(def xa-cli-main () -> i64 !io"
@@ -456,8 +555,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Run hbench cross-language benchmark suite.")
     parser.add_argument(
         "--langs",
-        default="c,zig,rs,d,v,go,cs,h,aln,metl,swt",
-        help="Comma-separated languages (c,zig,rs,d,v,go,cs,h,aln,metl,swt,fire)",
+        default="c,zig,rs,d,v,go,cs,h,hv,aln,metl,swt",
+        help="Comma-separated languages (c,zig,rs,d,v,go,cs,h,hv,aln,metl,swt,fire)",
     )
     parser.add_argument("--cc", default="gcc", help="C compiler binary (default: gcc)")
     parser.add_argument(
@@ -472,7 +571,7 @@ def main() -> int:
     parser.add_argument(
         "--steady",
         action="store_true",
-        help="Run steady-state in-process warmup and timed iterations (supported for: c, h, aln)",
+        help="Run steady-state in-process warmup and timed iterations (supported for: c, h, hv, aln)",
     )
     parser.add_argument("--check-only", action="store_true", help="Compile and parity-check only")
     parser.add_argument("--json", dest="json_out", help="Write raw JSON results to file")
