@@ -1,0 +1,681 @@
+# Pure-H zero-dependency SVG chart generator for hbench JSON reports.
+# Supports both `hlbench --json` and `scripts/run.py --json` outputs.
+
+import "std/fs" as fs
+import "std/json" as json
+import "std/math" as math
+import "std/path" as path
+import "std/str" as str
+import "levenshtein" as lev
+
+extern "C" def c_log(x: F64) -> F64 = "log"
+extern "C" def c_pow(x: F64, y: F64) -> F64 = "pow"
+extern "C" def c_floor(x: F64) -> F64 = "floor"
+
+def lang_pretty_name(code: String) -> String
+  if code == "c"
+    return "C"
+  elsif code == "zig"
+    return "Zig"
+  elsif code == "rs"
+    return "Rust"
+  elsif code == "d"
+    return "D"
+  elsif code == "v"
+    return "V"
+  elsif code == "go"
+    return "Go"
+  elsif code == "cs"
+    return "C#"
+  elsif code == "h"
+    return "H"
+  elsif code == "hv"
+    return "HV"
+  elsif code == "blood"
+    return "Blood"
+  elsif code == "aln"
+    return "Alien"
+  elsif code == "metl"
+    return "Metal"
+  elsif code == "swt"
+    return "Sweat"
+  elsif code == "fire"
+    return "Fire"
+  end
+  code
+end
+
+def lang_hex_color(name: String) -> String
+  if name == "H"
+    return "#f2404d"
+  elsif name == "HV"
+    return "#3d8ff5"
+  elsif name == "Blood"
+    return "#a3144d"
+  elsif name == "C"
+    return "#94a3b8"
+  elsif name == "Zig"
+    return "#f7a32e"
+  elsif name == "Rust"
+    return "#de703d"
+  elsif name == "D"
+    return "#b0424f"
+  elsif name == "V"
+    return "#59ade0"
+  elsif name == "Go"
+    return "#00add8"
+  elsif name == "C#"
+    return "#8c5cdb"
+  elsif name == "Alien"
+    return "#6bd980"
+  elsif name == "Metal"
+    return "#33d19e"
+  elsif name == "Sweat"
+    return "#b8cc4a"
+  elsif name == "Fire"
+    return "#f97316"
+  end
+  "#73b3e6"
+end
+
+def xml_escape(s: String) -> String
+  out = ""
+  i: Usize = 0
+  while i < s.len
+    ch = s[i]
+    if ch == '&'
+      out = out + "&amp;"
+    elsif ch == '<'
+      out = out + "&lt;"
+    elsif ch == '>'
+      out = out + "&gt;"
+    elsif ch == '"'
+      out = out + "&quot;"
+    elsif ch == '\''
+      out = out + "&#39;"
+    else
+      out = out + s.slice(i, i + 1).to_string
+    end
+    i += 1
+  end
+  out
+end
+
+def hex2_byte(v: I32) -> String
+  digits = "0123456789abcdef"
+  clamped = v
+  if clamped < 0
+    clamped = 0
+  elsif clamped > 255
+    clamped = 255
+  end
+  hi = (clamped >> 4).to_usize
+  lo = (clamped & 15).to_usize
+  digits.slice(hi, hi + 1).to_string + digits.slice(lo, lo + 1).to_string
+end
+
+def ratio_hex_color(ratio: F64) -> String
+  r_val = ratio
+  if r_val < 1.0
+    r_val = 1.0
+  end
+  t = c_log(r_val) / c_log(4.0)
+  if t < 0.0
+    t = 0.0
+  elsif t > 1.0
+    t = 1.0
+  end
+  rf: F64 = 0.0
+  gf: F64 = 0.0
+  bf: F64 = 0.0
+  if t < 0.5
+    u = t * 2.0
+    rf = 0.14 + 0.72 * u
+    gf = 0.62 - 0.05 * u
+    bf = 0.36 - 0.22 * u
+  else
+    u = (t - 0.5) * 2.0
+    rf = 0.86 - 0.10 * u
+    gf = 0.57 - 0.38 * u
+    bf = 0.14 + 0.08 * u
+  end
+  "#" + hex2_byte((rf * 255.0).to_i32) + hex2_byte((gf * 255.0).to_i32) + hex2_byte((bf * 255.0).to_i32)
+end
+
+def fmt_f3(v: F64) -> String
+  neg = v < 0.0
+  av = v
+  if neg
+    av = -av
+  end
+  scaled = (av * 1000.0 + 0.5).to_i64
+  whole = scaled / 1000
+  frac = scaled % 1000
+  fstr = "#{frac}"
+  while fstr.len < 3
+    fstr = "0" + fstr
+  end
+  prefix = ""
+  if neg
+    prefix = "-"
+  end
+  "#{prefix}#{whole}.#{fstr}"
+end
+
+class ChartRow
+  label: String
+  geomean: F64
+  covered: I32
+  total: I32
+
+  def initialize(@label: String, @geomean: F64, @covered: I32, @total: I32)
+  end
+end
+
+class ChartDataset
+  platform: String
+  cpu: String
+  mode: String
+  warmup: I64
+  runs: I64
+  benches: Array[String]
+  langs: Array[String]
+  rows: Array[ChartRow]
+  matrix: Array[F64]
+  error_msg: String
+
+  def initialize()
+    @platform = ""
+    @cpu = ""
+    @mode = "cold"
+    @warmup = 1
+    @runs = 1
+    @benches = Array[String].new()
+    @langs = Array[String].new()
+    @rows = Array[ChartRow].new()
+    @matrix = Array[F64].new()
+    @error_msg = ""
+  end
+end
+
+def find_str_idx(arr: Array[String], target: String) -> I32
+  i: Usize = 0
+  while i < arr.len
+    if arr[i] == target
+      return i.to_i32
+    end
+    i += 1
+  end
+  -1
+end
+
+def str_gt(a: String, b: String) -> Bool
+  min_len = a.len
+  if b.len < min_len
+    min_len = b.len
+  end
+  i: Usize = 0
+  while i < min_len
+    if a[i] != b[i]
+      return a[i] > b[i]
+    end
+    i += 1
+  end
+  a.len > b.len
+end
+
+def sort_strings_asc(arr: Array[String]) -> Void
+  n = arr.len
+  i: Usize = 1
+  while i < n
+    key = arr[i]
+    j = i
+    while j > 0 and str_gt(arr[j - 1], key)
+      arr[j] = arr[j - 1]
+      j -= 1
+    end
+    arr[j] = key
+    i += 1
+  end
+end
+
+def parse_chart_dataset(json_text: String) -> ChartDataset
+  ds = ChartDataset.new()
+  root = json.JsonValue.jnull
+  match json.parse(json_text)
+  when .ok(v)
+    root = v
+  when .err(e)
+    ds.error_msg = "invalid JSON: #{e}"
+    return ds
+  end
+
+  p_opt = json.obj_get_str(root, "platform")
+  if p_opt != nil
+    ds.platform = p_opt
+  end
+  c_opt = json.obj_get_str(root, "cpu")
+  if c_opt != nil
+    ds.cpu = c_opt
+  end
+  m_opt = json.obj_get_str(root, "mode")
+  if m_opt != nil
+    ds.mode = m_opt
+  end
+  w_opt = json.obj_get_i64(root, "warmup")
+  if w_opt != nil
+    ds.warmup = w_opt
+  end
+  r_opt = json.obj_get_i64(root, "runs")
+  if r_opt != nil
+    ds.runs = r_opt
+  end
+
+  benches_val = json.obj_get(root, "benchmarks")
+  if benches_val == nil
+    ds.error_msg = "missing 'benchmarks' object in JSON"
+    return ds
+  end
+  b_fields_opt = json.as_obj(benches_val)
+  if b_fields_opt == nil
+    ds.error_msg = "'benchmarks' must be a JSON object"
+    return ds
+  end
+  b_fields = b_fields_opt
+
+  # Pass 1: discover sorted benchmark names and unique pretty language names
+  raw_bnames = Array[String].new()
+  lang_names = Array[String].new()
+  bi: Usize = 0
+  while bi < b_fields.len
+    bf = b_fields[bi]
+    tm_val = json.obj_get(bf.val, "timings_ms")
+    if tm_val != nil
+      tf_opt = json.as_obj(tm_val)
+      if tf_opt != nil
+        has_any = false
+        ti: Usize = 0
+        while ti < tf_opt.len
+          lf = tf_opt[ti]
+          med_val = json.obj_get(lf.val, "median")
+          if med_val != nil
+            mv = json.as_f64(med_val)
+            if mv != nil and mv > 0.0
+              has_any = true
+              pretty = lang_pretty_name(lf.key)
+              if find_str_idx(lang_names, pretty) < 0
+                lang_names.push(pretty)
+              end
+            end
+          end
+          ti += 1
+        end
+        if has_any
+          raw_bnames.push(bf.key)
+        end
+      end
+    end
+    bi += 1
+  end
+
+  if raw_bnames.len == 0 or lang_names.len == 0
+    ds.error_msg = "no benchmark timings found in JSON"
+    return ds
+  end
+
+  sort_strings_asc(raw_bnames)
+  nb = raw_bnames.len
+  nl = lang_names.len
+
+  # Store raw ms values in nb x nl flat array (0.0 = missing)
+  raw_ms = Array[F64].new()
+  total_cells = nb * nl
+  ci: Usize = 0
+  while ci < total_cells
+    raw_ms.push(0.0)
+    ci += 1
+  end
+
+  bi = 0
+  while bi < b_fields.len
+    bf = b_fields[bi]
+    b_idx = find_str_idx(raw_bnames, bf.key)
+    if b_idx >= 0
+      tm_val = json.obj_get(bf.val, "timings_ms")
+      if tm_val != nil
+        tf_opt = json.as_obj(tm_val)
+        if tf_opt != nil
+          ti: Usize = 0
+          while ti < tf_opt.len
+            lf = tf_opt[ti]
+            med_val = json.obj_get(lf.val, "median")
+            if med_val != nil
+              mv = json.as_f64(med_val)
+              if mv != nil and mv > 0.0
+                l_idx = find_str_idx(lang_names, lang_pretty_name(lf.key))
+                if l_idx >= 0
+                  raw_ms[b_idx.to_usize * nl + l_idx.to_usize] = mv
+                end
+              end
+            end
+            ti += 1
+          end
+        end
+      end
+    end
+    bi += 1
+  end
+
+  # Fastest per benchmark
+  fastest = Array[F64].new()
+  ri: Usize = 0
+  while ri < nb
+    best: F64 = 0.0
+    lj: Usize = 0
+    while lj < nl
+      val = raw_ms[ri * nl + lj]
+      if val > 0.0 and (best <= 0.0 or val < best)
+        best = val
+      end
+      lj += 1
+    end
+    fastest.push(best)
+    ri += 1
+  end
+
+  # Compute geometric mean per language
+  rows = Array[ChartRow].new()
+  orig_idx = Array[Usize].new()
+  lj: Usize = 0
+  while lj < nl
+    lnsum: F64 = 0.0
+    cnt: I32 = 0
+    ri = 0
+    while ri < nb
+      val = raw_ms[ri * nl + lj]
+      fval = fastest[ri]
+      if val > 0.0 and fval > 0.0
+        lnsum += c_log(val / fval)
+        cnt += 1
+      end
+      ri += 1
+    end
+    if cnt > 0
+      gm = math.exp_f64(lnsum / cnt.to_f64)
+      rows.push(ChartRow.new(lang_names[lj], gm, cnt, nb.to_i32))
+      orig_idx.push(lj)
+    end
+    lj += 1
+  end
+
+  # Sort rows ascending by geomean
+  nr = rows.len
+  i: Usize = 1
+  while i < nr
+    key_r = rows[i]
+    key_o = orig_idx[i]
+    j = i
+    while j > 0 and rows[j - 1].geomean > key_r.geomean
+      rows[j] = rows[j - 1]
+      orig_idx[j] = orig_idx[j - 1]
+      j -= 1
+    end
+    rows[j] = key_r
+    orig_idx[j] = key_o
+    i += 1
+  end
+
+  ds.benches = raw_bnames
+  ds.rows = rows
+  oi: Usize = 0
+  while oi < nr
+    ds.langs.push(rows[oi].label)
+    oi += 1
+  end
+
+  # Build ordered ratio matrix (nb x nr; 0.0 = missing)
+  ri = 0
+  while ri < nb
+    fval = fastest[ri]
+    oi = 0
+    while oi < nr
+      val = raw_ms[ri * nl + orig_idx[oi]]
+      if val > 0.0 and fval > 0.0
+        ds.matrix.push(val / fval)
+      else
+        ds.matrix.push(0.0)
+      end
+      oi += 1
+    end
+    ri += 1
+  end
+
+  ds
+end
+
+def render_geomean_svg(ds: ChartDataset, title_prefix: String) -> String
+  title = "#{title_prefix} — Overall Geometric Mean Slowdown vs Fastest"
+  runs_lbl = "timed runs"
+  if ds.runs == 1
+    runs_lbl = "timed run"
+  end
+  subtitle = "Lower is better (1.00x = fastest on every workload)  •  #{ds.warmup} warmup, #{ds.runs} #{runs_lbl}  •  #{ds.benches.len} workloads"
+  footnote = ds.platform
+  if ds.cpu.len > 0
+    if footnote.len > 0
+      footnote = footnote + "  •  "
+    end
+    footnote = footnote + ds.cpu
+  end
+  if footnote.len > 0
+    footnote = footnote + "  •  "
+  end
+  footnote = footnote + "mode=#{ds.mode}"
+
+  w: I32 = 1280
+  bar_h: I32 = 34
+  gap: I32 = 12
+  top: I32 = 110
+  bottom: I32 = 86
+  left: I32 = 230
+  right: I32 = 185
+  nr = ds.rows.len.to_i32
+  h = top + nr * (bar_h + gap) + bottom
+  px: I32 = 28
+  py = top - 16
+  pw = w - 56
+  ph = nr * (bar_h + gap) + 28
+  plot_x = left.to_f64
+  plot_w = (w - left - right).to_f64
+
+  max_v: F64 = 1.0
+  i: Usize = 0
+  while i < ds.rows.len
+    if ds.rows[i].geomean > max_v
+      max_v = ds.rows[i].geomean
+    end
+    i += 1
+  end
+  hi = max_v * 1.12
+  base_exp = c_floor(c_log(hi / 5.0) / c_log(10.0))
+  step = c_pow(10.0, base_exp)
+  if hi / step > 7.0
+    if hi / (step * 2.0) <= 7.0
+      step = step * 2.0
+    elsif hi / (step * 5.0) <= 7.0
+      step = step * 5.0
+    else
+      step = step * 10.0
+    end
+  end
+
+  out = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"#{w}\" height=\"#{h}\" viewBox=\"0 0 #{w} #{h}\" role=\"img\" aria-label=\"#{xml_escape(title)}\">\n"
+  out = out + "<rect width=\"#{w}\" height=\"#{h}\" fill=\"#111319\"/>\n"
+  out = out + "<text x=\"40\" y=\"48\" fill=\"#edf0f5\" font-family=\"system-ui,sans-serif\" font-size=\"26\" font-weight=\"700\">#{xml_escape(title)}</text>\n"
+  out = out + "<text x=\"40\" y=\"74\" fill=\"#9ea8bd\" font-family=\"system-ui,sans-serif\" font-size=\"14\">#{xml_escape(subtitle)}</text>\n"
+  out = out + "<rect x=\"#{px}\" y=\"#{py}\" width=\"#{pw}\" height=\"#{ph}\" rx=\"12\" fill=\"#1a1d26\"/>\n"
+
+  tick: F64 = 0.0
+  while tick <= hi
+    tx = plot_x + (tick / hi) * plot_w
+    tx_s = lev.fmt_f1(tx)
+    lbl_s = lev.fmt_f1(tick)
+    if str.ends_with(lbl_s, ".0")
+      lbl_s = lbl_s.slice(0, lbl_s.len - 2).to_string
+    end
+    out = out + "<line x1=\"#{tx_s}\" y1=\"#{py + 8}\" x2=\"#{tx_s}\" y2=\"#{py + ph - 8}\" stroke=\"#333847\" stroke-width=\"1\"/>\n"
+    out = out + "<text x=\"#{tx_s}\" y=\"#{py + ph + 18}\" fill=\"#9ea8bd\" font-family=\"system-ui,sans-serif\" font-size=\"11\" text-anchor=\"middle\">#{xml_escape(lbl_s)}</text>\n"
+    tick += step
+  end
+
+  i = 0
+  while i < ds.rows.len
+    r = ds.rows[i]
+    y = top + i.to_i32 * (bar_h + gap)
+    ty = y.to_f64 + bar_h.to_f64 * 0.66
+    ty_s = lev.fmt_f1(ty)
+    bw = (r.geomean / hi) * plot_w
+    if bw < 6.0
+      bw = 6.0
+    end
+    bw_s = lev.fmt_f1(bw)
+    vx_s = lev.fmt_f1(plot_x + bw + 10.0)
+    fw = "400"
+    if r.label == "H"
+      fw = "700"
+    end
+    rank = i.to_i32 + 1
+    rank_s = "#{rank}"
+    if rank < 10
+      rank_s = " " + rank_s
+    end
+    vtxt = "#{fmt_f3(r.geomean)}x  (#{r.covered}/#{r.total} workloads)"
+    out = out + "<text x=\"44\" y=\"#{ty_s}\" fill=\"#edf0f5\" font-family=\"system-ui,sans-serif\" font-size=\"14\" font-weight=\"#{fw}\">#{rank_s}. #{xml_escape(r.label)}</text>\n"
+    out = out + "<rect x=\"#{left}\" y=\"#{y + 3}\" width=\"#{bw_s}\" height=\"#{bar_h - 6}\" rx=\"5\" fill=\"#{lang_hex_color(r.label)}\"/>\n"
+    out = out + "<text x=\"#{vx_s}\" y=\"#{ty_s}\" fill=\"#edf0f5\" font-family=\"system-ui,sans-serif\" font-size=\"13\">#{xml_escape(vtxt)}</text>\n"
+    i += 1
+  end
+
+  out = out + "<text x=\"40\" y=\"#{h - 18}\" fill=\"#9ea8bd\" font-family=\"system-ui,sans-serif\" font-size=\"11.5\">#{xml_escape(footnote)}</text>\n"
+  out = out + "</svg>\n"
+  out
+end
+
+def render_heatmap_svg(ds: ChartDataset, title_prefix: String) -> String
+  title = "#{title_prefix} — Per-Workload Slowdown vs Fastest (1.00x)"
+  runs_lbl = "timed runs"
+  if ds.runs == 1
+    runs_lbl = "timed run"
+  end
+  subtitle = "Green = fastest  •  Amber ~ 1.8x  •  Red >= 3.5x  •  #{ds.warmup} warmup, #{ds.runs} #{runs_lbl}"
+  footnote = ds.platform
+  if ds.cpu.len > 0
+    if footnote.len > 0
+      footnote = footnote + "  •  "
+    end
+    footnote = footnote + ds.cpu
+  end
+  if footnote.len > 0
+    footnote = footnote + "  •  "
+  end
+  footnote = footnote + "mode=#{ds.mode}"
+
+  cw: I32 = 92
+  ch: I32 = 28
+  left: I32 = 190
+  top: I32 = 115
+  right: I32 = 40
+  bottom: I32 = 64
+  nl = ds.langs.len.to_i32
+  nb = ds.benches.len.to_i32
+  w = left + nl * cw + right
+  h = top + nb * ch + bottom
+
+  out = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"#{w}\" height=\"#{h}\" viewBox=\"0 0 #{w} #{h}\" role=\"img\" aria-label=\"#{xml_escape(title)}\">\n"
+  out = out + "<rect width=\"#{w}\" height=\"#{h}\" fill=\"#111319\"/>\n"
+  out = out + "<text x=\"36\" y=\"46\" fill=\"#edf0f5\" font-family=\"system-ui,sans-serif\" font-size=\"24\" font-weight=\"700\">#{xml_escape(title)}</text>\n"
+  out = out + "<text x=\"36\" y=\"70\" fill=\"#9ea8bd\" font-family=\"system-ui,sans-serif\" font-size=\"13\">#{xml_escape(subtitle)}</text>\n"
+
+  j: Usize = 0
+  while j < ds.langs.len
+    cx = left + j.to_i32 * cw + cw / 2
+    out = out + "<text x=\"#{cx}\" y=\"#{top - 12}\" fill=\"#edf0f5\" font-family=\"system-ui,sans-serif\" font-size=\"12\" font-weight=\"700\" text-anchor=\"middle\">#{xml_escape(ds.langs[j])}</text>\n"
+    j += 1
+  end
+
+  i: Usize = 0
+  while i < ds.benches.len
+    ry = top + i.to_i32 * ch
+    ty_s = lev.fmt_f1(ry.to_f64 + ch.to_f64 * 0.68)
+    out = out + "<text x=\"36\" y=\"#{ty_s}\" fill=\"#edf0f5\" font-family=\"system-ui,sans-serif\" font-size=\"12\">#{xml_escape(ds.benches[i])}</text>\n"
+    j = 0
+    while j < ds.langs.len
+      rx = left + j.to_i32 * cw
+      cx = rx + cw / 2
+      ratio = ds.matrix[i * ds.langs.len + j]
+      if ratio <= 0.0
+        out = out + "<rect x=\"#{rx + 2}\" y=\"#{ry + 2}\" width=\"#{cw - 4}\" height=\"#{ch - 4}\" rx=\"4\" fill=\"#24262e\"/>\n"
+        out = out + "<text x=\"#{cx}\" y=\"#{ty_s}\" fill=\"#9ea8bd\" font-family=\"system-ui,sans-serif\" font-size=\"11.5\" text-anchor=\"middle\">—</text>\n"
+      else
+        fw = "400"
+        if ratio <= 1.01
+          fw = "700"
+        end
+        out = out + "<rect x=\"#{rx + 2}\" y=\"#{ry + 2}\" width=\"#{cw - 4}\" height=\"#{ch - 4}\" rx=\"4\" fill=\"#{ratio_hex_color(ratio)}\"/>\n"
+        out = out + "<text x=\"#{cx}\" y=\"#{ty_s}\" fill=\"#0f1217\" font-family=\"system-ui,sans-serif\" font-size=\"11.5\" font-weight=\"#{fw}\" text-anchor=\"middle\">#{lev.fmt_f2(ratio)}x</text>\n"
+      end
+      j += 1
+    end
+    i += 1
+  end
+
+  out = out + "<text x=\"36\" y=\"#{h - 18}\" fill=\"#9ea8bd\" font-family=\"system-ui,sans-serif\" font-size=\"11.5\">#{xml_escape(footnote)}</text>\n"
+  out = out + "</svg>\n"
+  out
+end
+
+def write_charts_from_json(json_path: String, out_dir: String, title_prefix: String) -> I32
+  text_opt = fs.read_file(json_path)
+  if text_opt == nil
+    puts("hlbench chart: cannot read '#{json_path}'")
+    return 1
+  end
+  ds = parse_chart_dataset(text_opt)
+  if ds.error_msg.len > 0
+    puts("hlbench chart: #{ds.error_msg}")
+    return 1
+  end
+
+  target_dir = out_dir
+  if target_dir.len == 0
+    target_dir = path.dirname(json_path)
+    if target_dir.len == 0
+      target_dir = "."
+    end
+  end
+  _ = fs.mkdir_all(target_dir)
+
+  gm_path = path.join(target_dir, "hbench_geomean.svg")
+  hm_path = path.join(target_dir, "hbench_heatmap.svg")
+  idx_path = path.join(target_dir, "index.html")
+
+  gm_svg = render_geomean_svg(ds, title_prefix)
+  hm_svg = render_heatmap_svg(ds, title_prefix)
+  html = "<!doctype html><html><head><meta charset='utf-8'><title>#{xml_escape(title_prefix)} Charts</title>"
+  html = html + "<style>body{background:#111319;color:#edf0f5;font-family:system-ui,sans-serif;max-width:1320px;margin:2rem auto;padding:0 1.5rem}"
+  html = html + "img{max-width:100%;height:auto;border-radius:10px;margin:1rem 0;border:1px solid #2a2f3d}</style></head><body>"
+  html = html + "<h1>#{xml_escape(title_prefix)} Charts</h1>"
+  html = html + "<img src='hbench_geomean.svg' alt='Geometric mean chart'>"
+  html = html + "<img src='hbench_heatmap.svg' alt='Per-workload heatmap'>"
+  html = html + "</body></html>\n"
+
+  if !fs.write_file(gm_path, gm_svg) or !fs.write_file(hm_path, hm_svg) or !fs.write_file(idx_path, html)
+    puts("hlbench chart: failed writing chart files into '#{target_dir}'")
+    return 1
+  end
+
+  puts("wrote #{gm_path}")
+  puts("wrote #{hm_path}")
+  puts("wrote #{idx_path}")
+  0
+end

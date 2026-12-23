@@ -10,6 +10,7 @@ import "std/process" as process
 import "std/str" as str
 import "std/time" as time
 import "levenshtein" as lev
+import "chart" as chart
 
 class RunOptions
   root_dir: String
@@ -27,6 +28,7 @@ class RunOptions
   show_binary_size: Bool
   json_out: String
   csv_out: String
+  chart_out: String
   baseline_path: String
 
   def initialize(@root_dir: String)
@@ -57,6 +59,7 @@ class RunOptions
     @show_binary_size = false
     @json_out = ""
     @csv_out = ""
+    @chart_out = ""
     @baseline_path = ""
   end
 end
@@ -1983,6 +1986,22 @@ def run_benchmarks(opts: RunOptions) -> I32
 
     if opts.json_out.len > 0
       if !write_json_report(opts.json_out, opts, compiler_vers, summary, geomeans, base_lang, cpu_model)
+        failures += 1
+      end
+    end
+    if opts.chart_out.len > 0
+      chart_json = opts.json_out
+      wrote_tmp = false
+      if chart_json.len == 0
+        chart_json = path.join(opts.chart_out, "hbench_results.json")
+        _ = fs.mkdir_all(opts.chart_out)
+        if write_json_report(chart_json, opts, compiler_vers, summary, geomeans, base_lang, cpu_model)
+          wrote_tmp = true
+        else
+          failures += 1
+        end
+      end
+      if (opts.json_out.len > 0 or wrote_tmp) and chart.write_charts_from_json(chart_json, opts.chart_out, "hbench") != 0
         failures += 1
       end
     end

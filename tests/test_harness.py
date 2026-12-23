@@ -126,6 +126,54 @@ class TestHbenchHarness(unittest.TestCase):
         self.assertIn("parity   : OK (RESULT=5761455:17422162)", proc.stdout)
         self.assertIn("parity   : OK (RESULT=2000000:148533203)", proc.stdout)
 
+    def test_chart_generation_cli(self) -> None:
+        import json
+        import tempfile
+
+        sample = {
+            "platform": "Linux x86_64",
+            "cpu": "Test CPU",
+            "mode": "cold",
+            "warmup": 1,
+            "runs": 2,
+            "benchmarks": {
+                "01_sieve": {"timings_ms": {"c": {"median": 10.0}, "h": {"median": 9.0}, "blood": {"median": 12.0}}},
+                "02_nbody": {"timings_ms": {"c": {"median": 20.0}, "h": {"median": 20.0}}},
+            },
+        }
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            jpath = td_path / "results.json"
+            jpath.write_text(json.dumps(sample), encoding="utf-8")
+
+            # Test Python zero-dep SVG chart generator
+            py_out = td_path / "py_charts"
+            proc_py = subprocess.run(
+                [sys.executable, str(SCRIPTS_DIR / "chart.py"), str(jpath), "--out-dir", str(py_out), "--title", "Smoke"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc_py.returncode, 0, proc_py.stdout + "\n" + proc_py.stderr)
+            self.assertIn("<svg ", (py_out / "hbench_geomean.svg").read_text(encoding="utf-8"))
+            self.assertIn("01_sieve", (py_out / "hbench_heatmap.svg").read_text(encoding="utf-8"))
+            self.assertTrue((py_out / "index.html").is_file())
+
+            # Test pure-H built-in `hlbench chart` command
+            h_out = td_path / "h_charts"
+            proc_h = subprocess.run(
+                [str(ROOT / "build" / "hlbench"), "chart", str(jpath), "--out-dir", str(h_out), "--title", "Smoke"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc_h.returncode, 0, proc_h.stdout + "\n" + proc_h.stderr)
+            self.assertIn("<svg ", (h_out / "hbench_geomean.svg").read_text(encoding="utf-8"))
+            self.assertIn("02_nbody", (h_out / "hbench_heatmap.svg").read_text(encoding="utf-8"))
+            self.assertTrue((h_out / "index.html").is_file())
+
     def test_run_py_check_only_with_alien(self) -> None:
         if not shutil.which("alien"):
             self.skipTest("requires alien compiler in PATH")

@@ -598,6 +598,7 @@ def main() -> int:
     )
     parser.add_argument("--check-only", action="store_true", help="Compile and parity-check only")
     parser.add_argument("--json", dest="json_out", help="Write raw JSON results to file")
+    parser.add_argument("--chart", dest="chart_dir", help="Generate SVG charts (and PNG if pycairo is installed) into directory")
     args = parser.parse_args()
 
     if args.warmup < 0:
@@ -815,6 +816,17 @@ def main() -> int:
 
     if args.json_out:
         Path(args.json_out).write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+
+    if args.chart_dir:
+        chart_out = Path(args.chart_dir)
+        chart_out.mkdir(parents=True, exist_ok=True)
+        chart_json = Path(args.json_out) if args.json_out else (chart_out / "hbench_results.json")
+        if not args.json_out:
+            chart_json.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import chart as chart_mod  # noqa: PLC0415
+
+        chart_mod.generate_charts(chart_json, chart_out, want_png=True)
 
     return 1 if failures else 0
 

@@ -10,6 +10,7 @@ import "hlwin/window"
 import "levenshtein" as lev
 import "runner" as runner
 import "gui" as gui
+import "chart" as chart
 
 extern "C" def c_isatty(fd: I32) -> I32 = "isatty"
 
@@ -28,6 +29,8 @@ def print_usage() -> Void
   puts("                                     Print cross-language Levenshtein distance table")
   puts("  hlbench gui [--light] [--headless [ppm]] [--backend auto|wayland|x11]")
   puts("                                     Launch native H desktop Levenshtein graph GUI")
+  puts("  hlbench chart <results.json> [--out-dir <dir>] [--title <text>]")
+  puts("                                     Generate SVG geomean and heatmap charts from JSON")
   puts("  hlbench menu                       Force interactive terminal menu")
   puts("")
   puts("Run flags:")
@@ -42,6 +45,7 @@ def print_usage() -> Void
   puts("  --binary-size                 Print emitted binary size in KiB")
   puts("  --json <path>                 Export detailed stats and samples to JSON")
   puts("  --csv <path>                  Export summary statistics to CSV")
+  puts("  --chart <dir>                 Generate SVG geomean/heatmap charts into <dir>")
   puts("  --baseline <old.json>         Show % delta vs a prior --json report")
   puts("  --check-only                  Compile and parity-check without timing")
   puts("  --dir <path>                  Override hbench repository root")
@@ -79,6 +83,9 @@ def parse_run_args(argv: Array[String], start_idx: Usize, opts: runner.RunOption
     elsif arg == "--csv" and i + 1 < argv.len
       i += 1
       opts.csv_out = argv[i]
+    elsif arg == "--chart" and i + 1 < argv.len
+      i += 1
+      opts.chart_out = argv[i]
     elsif arg == "--baseline" and i + 1 < argv.len
       i += 1
       opts.baseline_path = argv[i]
@@ -371,6 +378,40 @@ def run_gui_cmd(root_dir: String, argv: Array[String], start_idx: Usize) -> I32
   gui.run_gui(cfg)
 end
 
+def run_chart_cmd(argv: Array[String], start_idx: Usize) -> I32
+  json_path = ""
+  out_dir = ""
+  title = "hbench"
+  i = start_idx
+  while i < argv.len
+    arg = argv[i]
+    if arg == "-h" or arg == "--help"
+      puts("Usage: hlbench chart <results.json> [--out-dir <dir>] [--title <text>]")
+      return 0
+    elsif arg == "--out-dir" and i + 1 < argv.len
+      i += 1
+      out_dir = argv[i]
+    elsif arg == "--title" and i + 1 < argv.len
+      i += 1
+      title = argv[i]
+    elsif str.starts_with(arg, "-")
+      process.eputs("hlbench chart: unknown option '#{arg}'")
+      return 2
+    elsif json_path.len == 0
+      json_path = arg
+    else
+      process.eputs("hlbench chart: unexpected extra argument '#{arg}'")
+      return 2
+    end
+    i += 1
+  end
+  if json_path.len == 0
+    process.eputs("hlbench chart: missing <results.json> path")
+    return 2
+  end
+  chart.write_charts_from_json(json_path, out_dir, title)
+end
+
 def main() -> I32
   argv = process.args()
   root_dir = lev.resolve_hbench_root("")
@@ -397,6 +438,8 @@ def main() -> I32
     return 0
   elsif cmd == "gui" or cmd == "graph"
     return run_gui_cmd(root_dir, argv, 2)
+  elsif cmd == "chart" or cmd == "charts"
+    return run_chart_cmd(argv, 2)
   elsif cmd == "lev" or cmd == "levenshtein" or cmd == "distance"
     return run_lev_cmd(root_dir, argv, 2)
   elsif cmd == "all"

@@ -1,0 +1,25 @@
+import "std/str" as str
+import "std/test" as test
+import "chart" as chart
+
+def test_parse_and_render_svgs() -> Void
+  sample = "{\"platform\":\"Linux x86_64\",\"cpu\":\"Test CPU\",\"mode\":\"cold\",\"warmup\":1,\"runs\":2,\"benchmarks\":{\"01_sieve\":{\"timings_ms\":{\"c\":{\"median\":10.0},\"h\":{\"median\":10.0},\"blood\":{\"median\":20.0}}},\"02_nbody\":{\"timings_ms\":{\"c\":{\"median\":40.0},\"h\":{\"median\":20.0}}}}}"
+  ds = chart.parse_chart_dataset(sample)
+  test.assert_eq_str(ds.error_msg, "", "dataset parses cleanly")
+  test.assert_eq_u64(ds.benches.len.to_u64, 2, "two benchmarks parsed")
+  test.assert_eq_u64(ds.langs.len.to_u64, 3, "three languages parsed")
+  test.assert_eq_str(ds.rows[0].label, "H", "H ranks first")
+  test.assert(ds.rows[0].geomean > 0.99 and ds.rows[0].geomean < 1.01, "H geomean is 1.00")
+  test.assert_eq_i64(ds.rows[2].covered.to_i64, 1, "Blood covers 1/2 benchmarks")
+
+  gm = chart.render_geomean_svg(ds, "Test <Suite>")
+  test.assert(str.contains(gm, "<svg "), "geomean starts with svg")
+  test.assert(str.contains(gm, "Test &lt;Suite&gt;"), "title XML-escaped")
+  test.assert(str.contains(gm, "1/2 workloads"), "coverage shown")
+
+  hm = chart.render_heatmap_svg(ds, "Test <Suite>")
+  test.assert(str.contains(hm, "01_sieve"), "heatmap includes 01_sieve")
+  test.assert(str.contains(hm, "02_nbody"), "heatmap includes 02_nbody")
+  test.assert(str.contains(hm, "—"), "heatmap marks missing cell")
+  test.assert(str.contains(hm, "2.00x"), "heatmap includes exact 2.00x ratio")
+end
