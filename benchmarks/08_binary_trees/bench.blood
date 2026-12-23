@@ -1,0 +1,61 @@
+namespace bench;
+
+enum Tree {
+    Leaf,
+    Branch { left: Box<Tree>, right: Box<Tree> },
+}
+
+fn make_tree(depth: i32) -> Tree {
+    if (depth > 0i32) {
+        Tree.Branch {
+            left: Box.new(make_tree(depth - 1i32)),
+            right: Box.new(make_tree(depth - 1i32)),
+        }
+    } else {
+        Tree.Leaf
+    }
+}
+
+fn check_tree(t: Tree) -> i64 {
+    match t {
+        Tree.Leaf => 1i64,
+        Tree.Branch { left, right } => 1i64 + check_tree(left.view()) + check_tree(right.view()),
+    }
+}
+
+pub fn run_08() -> u8 needs { std.sys.Stdio } {
+    let min_depth: i32 = 4i32
+    let max_depth: i32 = 16i32
+    let stretch_depth: i32 = max_depth + 1i32
+
+    let stretch = make_tree(stretch_depth)
+    let stretch_check: i64 = check_tree(stretch)
+
+    let long_lived = make_tree(max_depth)
+
+    let total_check: i64 = 0i64
+    let depth: i32 = min_depth
+    while (depth <= max_depth) {
+        let iterations: i32 = 1i32 << (max_depth - depth + min_depth)
+        let check: i64 = 0i64
+        let i: i32 = 0i32
+        while (i < iterations) {
+            let t = make_tree(depth)
+            check += check_tree(t)
+            i += 1i32
+        }
+        total_check += check
+        depth += 2i32
+    }
+
+    let long_check: i64 = check_tree(long_lived)
+    let out = "RESULT=$stretch_check:$total_check:$long_check\n"
+    try { std.sys.Stdio.write_out(std.bytes.of_str(out).view_of())? } catch { std.sys.IoError { .. } => return 1 }
+    0
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        run_08()
+    }
+}

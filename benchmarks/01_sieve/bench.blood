@@ -1,0 +1,46 @@
+namespace bench;
+
+pub fn run_01() -> u8 needs { std.sys.Stdio } {
+    let limit: u64 = 100000000u64
+    let max_k: u64 = (limit - 1u64) >> 1u64
+    let nbytes: u64 = (max_k >> 3u64) + 1u64
+    let bits = std.Vec.zeroed_u8(nbytes)
+
+    let k: u64 = 1u64
+    while (true) {
+        let p: u64 = (k << 1u64) + 1u64
+        if (p * p > limit) {
+            break
+        }
+        if (((bits[k >> 3u64] >> (k & 7u64).to_u8()) & 1u8) == 0u8) {
+            let j: u64 = (p * p - 1u64) >> 1u64
+            while (j <= max_k) {
+                let bi: u64 = j >> 3u64
+                bits[bi] = bits[bi] | (1u8 << (j & 7u64).to_u8())
+                j += p
+            }
+        }
+        k += 1u64
+    }
+
+    let count: u64 = 1u64
+    let xsum: u64 = 2u64
+    let idx: u64 = 1u64
+    while (idx <= max_k) {
+        if (((bits[idx >> 3u64] >> (idx & 7u64).to_u8()) & 1u8) == 0u8) {
+            count += 1u64
+            xsum = xsum ^ ((idx << 1u64) + 1u64)
+        }
+        idx += 1u64
+    }
+
+    let out = "RESULT=$count:$xsum\n"
+    try { std.sys.Stdio.write_out(std.bytes.of_str(out).view_of())? } catch { std.sys.IoError { .. } => return 1 }
+    0
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        run_01()
+    }
+}

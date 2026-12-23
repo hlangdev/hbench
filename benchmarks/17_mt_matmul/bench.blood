@@ -1,0 +1,69 @@
+namespace bench;
+
+fn run_mt() -> u8 needs { std.sys.Stdio, std.tasks.Tasks } {
+    let n: u64 = 1024u64
+    let nn: u64 = n * n
+    let a: Vec<f64> = Vec.with_capacity(nn)
+    let b: Vec<f64> = Vec.with_capacity(nn)
+    let c: Vec<f64> = Vec.with_capacity(nn)
+
+    let i: u64 = 0u64
+    while (i < n) {
+        let j: u64 = 0u64
+        while (j < n) {
+            a.push((((i * 131u64 + j * 17u64) % 1024u64).to_f64() - 512.0) / 512.0)
+            b.push((((i * 37u64 + j * 97u64) % 1024u64).to_f64() - 512.0) / 512.0)
+            c.push(0.0)
+            j += 1u64
+        }
+        i += 1u64
+    }
+
+    let av = a.view_of()
+    let bv = b.view_of()
+    let chunk_len: u64 = (n / 16u64) * n
+    std.tasks.par_for_chunks_mut(mut c.items.slice_mut(0u64, nn), chunk_len, |chunk_idx: u64, mut cslice: [f64]| {
+        let r0: u64 = chunk_idx * (n / 16u64)
+        let rows: u64 = n / 16u64
+        let lr: u64 = 0u64
+        while (lr < rows) {
+            let row: u64 = r0 + lr
+            let aoff: u64 = row * n
+            let coff: u64 = lr * n
+            let k: u64 = 0u64
+            while (k < n) {
+                let aik: f64 = av[aoff + k]
+                let boff: u64 = k * n
+                let j: u64 = 0u64
+                while (j < n) {
+                    cslice[coff + j] = cslice[coff + j] + aik * bv[boff + j]
+                    j += 1u64
+                }
+                k += 1u64
+            }
+            lr += 1u64
+        }
+    })
+
+    let trace: f64 = 0.0
+    let d: u64 = 0u64
+    while (d < n) { trace += c[d * n + d]; d += 1u64 }
+    let sample: f64 = 0.0
+    let idx: u64 = 0u64
+    while (idx < nn) { sample += c[idx]; idx += 7u64 }
+    let at: f64 = 0.5
+    if (trace < 0.0) { at = -0.5 }
+    let asp: f64 = 0.5
+    if (sample < 0.0) { asp = -0.5 }
+    let tr: i64 = (trace * 1000000.0 + at).to_i64()
+    let sp: i64 = (sample * 1000000.0 + asp).to_i64()
+    let out = "RESULT=$tr:$sp\n"
+    try { std.sys.Stdio.write_out(std.bytes.of_str(out).view_of())? } catch { std.sys.IoError { .. } => return 1 }
+    0
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        run_mt()
+    }
+}

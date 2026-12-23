@@ -1,0 +1,89 @@
+namespace bench;
+
+@overflow(wrap)
+fn fnv_step(hash: u64, b: u8) -> u64 {
+    (hash ^ b.to_u64()) * 1099511628211u64
+}
+
+@overflow(wrap)
+fn row_seed(y: u64) -> u64 {
+    14695981039346656037u64 ^ ((y + 1u64) * 0x9E3779B97F4A7C15u64)
+}
+
+@derive(Copy)
+struct WorkerOut { inside: u64, iters: u64, hash: u64 }
+
+fn mandel_worker(tid: u64) -> WorkerOut {
+    let width: u64 = 4096u64
+    let height: u64 = 4096u64
+    let max_iter: i32 = 256i32
+    let threads: u64 = 16u64
+    let inv_w: f64 = 2.0 / width.to_f64()
+    let inv_h: f64 = 2.0 / height.to_f64()
+
+    let inside: u64 = 0u64
+    let total_iters: u64 = 0u64
+    let xor_hash: u64 = 0u64
+
+    let y: u64 = tid
+    while (y < height) {
+        let ci: f64 = y.to_f64() * inv_h - 1.0
+        let byte_acc: u8 = 0u8
+        let rh: u64 = row_seed(y)
+        let x: u64 = 0u64
+        while (x < width) {
+            let cr: f64 = x.to_f64() * inv_w - 1.5
+            let zr: f64 = 0.0
+            let zi: f64 = 0.0
+            let iter: i32 = 0i32
+            while (iter < max_iter) {
+                let zr2: f64 = zr * zr
+                let zi2: f64 = zi * zi
+                if (zr2 + zi2 > 4.0) { break }
+                zi = 2.0 * zr * zi + ci
+                zr = zr2 - zi2 + cr
+                iter += 1i32
+            }
+            total_iters += iter.to_u64()
+            byte_acc = byte_acc << 1u8
+            if (iter == max_iter) {
+                byte_acc = byte_acc | 1u8
+                inside += 1u64
+            }
+            if ((x & 7u64) == 7u64) {
+                rh = fnv_step(rh, byte_acc)
+                byte_acc = 0u8
+            }
+            x += 1u64
+        }
+        xor_hash = xor_hash ^ rh
+        y += threads
+    }
+    WorkerOut { inside, iters: total_iters, hash: xor_hash }
+}
+
+fn run_mt() -> u8 needs { std.sys.Stdio, std.tasks.Tasks } {
+    let tids: Vec<u64> = Vec.with_capacity(16u64)
+    let t: u64 = 0u64
+    while (t < 16u64) { tids.push(t); t += 1u64 }
+    let outs = std.tasks.par_map(tids, |tid: u64| -> WorkerOut { mandel_worker(tid) })
+    let inside: u64 = 0u64
+    let iters: u64 = 0u64
+    let hash: u64 = 0u64
+    let i: u64 = 0u64
+    while (i < 16u64) {
+        inside += outs[i].inside
+        iters += outs[i].iters
+        hash = hash ^ outs[i].hash
+        i += 1u64
+    }
+    let out = "RESULT=$inside:$iters:$hash\n"
+    try { std.sys.Stdio.write_out(std.bytes.of_str(out).view_of())? } catch { std.sys.IoError { .. } => return 1 }
+    0
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        run_mt()
+    }
+}

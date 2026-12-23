@@ -1,0 +1,126 @@
+namespace bench;
+
+@overflow(wrap)
+fn splitmix_next(mut s: u64) -> u64 {
+    s = s + 0x9E3779B97F4A7C15u64
+    let z: u64 = s
+    z = (z ^ (z >> 30u64)) * 0xBF58476D1CE4E5B9u64
+    z = (z ^ (z >> 27u64)) * 0x94D049BB133111EBu64
+    z ^ (z >> 31u64)
+}
+
+@overflow(wrap)
+fn wrap_add_u64(a: u64, b: u64) -> u64 { a + b }
+
+@derive(Copy)
+struct HeapItem { dist: u64, node: u32 }
+
+fn heap_push(mut h: Vec<HeapItem>, dist: u64, node: u32) {
+    let i: u64 = h.len()
+    h.push(HeapItem { dist, node })
+    while (i > 0u64) {
+        let p: u64 = (i - 1u64) >> 1u64
+        if (h[p].dist <= dist) { break }
+        h[i] = h[p]
+        i = p
+    }
+    h[i] = HeapItem { dist, node }
+}
+
+fn heap_pop(mut h: Vec<HeapItem>) -> HeapItem {
+    let top = h[0u64]
+    let last = h.pop() catch { NotFound => top }
+    let n = h.len()
+    if (n > 0u64) {
+        let i: u64 = 0u64
+        while (true) {
+            let l: u64 = (i << 1u64) + 1u64
+            if (l >= n) { break }
+            let r: u64 = l + 1u64
+            let c: u64 = l
+            if (r < n && h[r].dist < h[l].dist) { c = r }
+            if (last.dist <= h[c].dist) { break }
+            h[i] = h[c]
+            i = c
+        }
+        h[i] = last
+    }
+    top
+}
+
+pub fn run_10() -> u8 needs { std.sys.Stdio } {
+    let num_nodes: u64 = 200000u64
+    let deg: u64 = 6u64
+    let num_edges: u64 = num_nodes * deg
+    let inf_dist: u64 = 0x3fffffffffffffffu64
+
+    let to_arr: Vec<u32> = Vec.with_capacity(num_edges)
+    let wt_arr: Vec<u32> = Vec.with_capacity(num_edges)
+    let dist: Vec<u64> = Vec.with_capacity(num_nodes)
+    let j: u64 = 0u64
+    while (j < num_nodes) { dist.push(inf_dist); j += 1u64 }
+
+    let rng: u64 = 0x123456789abcdef0u64
+    let u: u64 = 0u64
+    while (u < num_nodes) {
+        let nxt: u32 = 0u32
+        if (u + 1u64 < num_nodes) { nxt = (u + 1u64).to_u32() }
+        to_arr.push(nxt)
+        wt_arr.push(((splitmix_next(mut rng) % 997u64) + 1u64).to_u32())
+        let k: u64 = 1u64
+        while (k < deg) {
+            let r1 = splitmix_next(mut rng)
+            let r2 = splitmix_next(mut rng)
+            to_arr.push((r1 % num_nodes).to_u32())
+            wt_arr.push(((r2 % 997u64) + 1u64).to_u32())
+            k += 1u64
+        }
+        u += 1u64
+    }
+
+    let heap: Vec<HeapItem> = Vec.with_capacity(4096u64)
+    let checksum: u64 = 0u64
+    let max_dist: u64 = 0u64
+
+    let src: u64 = 0u64
+    while (src < 3u64) {
+        let i: u64 = 0u64
+        while (i < num_nodes) { dist[i] = inf_dist; i += 1u64 }
+        heap.clear()
+        dist[src] = 0u64
+        heap_push(mut heap, 0u64, src.to_u32())
+
+        while (heap.len() > 0u64) {
+            let cur = heap_pop(mut heap)
+            let cn = cur.node.to_u64()
+            if (cur.dist > dist[cn]) { continue }
+            let base = cn * deg
+            let k: u64 = 0u64
+            while (k < deg) {
+                let v = to_arr[base + k].to_u64()
+                let nd = cur.dist + wt_arr[base + k].to_u64()
+                if (nd < dist[v]) {
+                    dist[v] = nd
+                    heap_push(mut heap, nd, v.to_u32())
+                }
+                k += 1u64
+            }
+        }
+        i = 0u64
+        while (i < num_nodes) {
+            checksum = wrap_add_u64(checksum, dist[i])
+            if (dist[i] > max_dist) { max_dist = dist[i] }
+            i += 1u64
+        }
+        src += 1u64
+    }
+    let out = "RESULT=$checksum $max_dist\n"
+    try { std.sys.Stdio.write_out(std.bytes.of_str(out).view_of())? } catch { std.sys.IoError { .. } => return 1 }
+    0
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        run_10()
+    }
+}

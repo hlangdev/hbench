@@ -1,0 +1,205 @@
+namespace bench;
+
+struct Parser {
+    buf: Vec<u8>,
+    len: u64,
+    pos: u64,
+    obj_count: i64,
+    str_bytes: i64,
+    int_sum: i64,
+    dec_sum: i64,
+    true_count: i64,
+}
+
+fn skip_ws(mut p: Parser) {
+    while (p.pos < p.len) {
+        let c: u8 = p.buf[p.pos]
+        if (c == 32u8 || c == 10u8 || c == 13u8 || c == 9u8) {
+            p.pos += 1u64
+        } else {
+            break
+        }
+    }
+}
+
+fn parse_string(mut p: Parser) {
+    p.pos += 1u64
+    while (p.pos < p.len) {
+        let c: u8 = p.buf[p.pos]
+        p.pos += 1u64
+        if (c == 34u8) { return }
+        if (c == 92u8 && p.pos < p.len) {
+            p.pos += 1u64
+            p.str_bytes += 1i64
+        } else {
+            p.str_bytes += 1i64
+        }
+    }
+}
+
+fn parse_object(mut p: Parser) {
+    p.obj_count += 1i64
+    p.pos += 1u64
+    skip_ws(mut p)
+    if (p.pos < p.len && p.buf[p.pos] == 125u8) {
+        p.pos += 1u64
+        return
+    }
+    while (p.pos < p.len) {
+        skip_ws(mut p)
+        parse_string(mut p)
+        skip_ws(mut p)
+        if (p.pos < p.len && p.buf[p.pos] == 58u8) { p.pos += 1u64 }
+        parse_value(mut p)
+        skip_ws(mut p)
+        if (p.pos < p.len && p.buf[p.pos] == 44u8) {
+            p.pos += 1u64
+        } else if (p.pos < p.len && p.buf[p.pos] == 125u8) {
+            p.pos += 1u64
+            return
+        } else {
+            return
+        }
+    }
+}
+
+fn parse_array(mut p: Parser) {
+    p.pos += 1u64
+    skip_ws(mut p)
+    if (p.pos < p.len && p.buf[p.pos] == 93u8) {
+        p.pos += 1u64
+        return
+    }
+    while (p.pos < p.len) {
+        parse_value(mut p)
+        skip_ws(mut p)
+        if (p.pos < p.len && p.buf[p.pos] == 44u8) {
+            p.pos += 1u64
+        } else if (p.pos < p.len && p.buf[p.pos] == 93u8) {
+            p.pos += 1u64
+            return
+        } else {
+            return
+        }
+    }
+}
+
+fn parse_number(mut p: Parser) {
+    let sign: i64 = 1i64
+    if (p.pos < p.len && p.buf[p.pos] == 45u8) {
+        sign = -1i64
+        p.pos += 1u64
+    }
+    let iv: i64 = 0i64
+    while (p.pos < p.len) {
+        let c: u8 = p.buf[p.pos]
+        if (c >= 48u8 && c <= 57u8) {
+            iv = iv * 10i64 + (c - 48u8).to_i64()
+            p.pos += 1u64
+        } else {
+            break
+        }
+    }
+    if (p.pos < p.len && p.buf[p.pos] == 46u8) {
+        p.pos += 1u64
+        let frac: i64 = 0i64
+        let digits: i32 = 0i32
+        while (p.pos < p.len) {
+            let c: u8 = p.buf[p.pos]
+            if (c >= 48u8 && c <= 57u8) {
+                if (digits < 2i32) {
+                    frac = frac * 10i64 + (c - 48u8).to_i64()
+                    digits += 1i32
+                }
+                p.pos += 1u64
+            } else {
+                break
+            }
+        }
+        while (digits < 2i32) {
+            frac *= 10i64
+            digits += 1i32
+        }
+        p.dec_sum += sign * (iv * 100i64 + frac)
+    } else {
+        p.int_sum += sign * iv
+    }
+}
+
+fn parse_value(mut p: Parser) {
+    skip_ws(mut p)
+    if (p.pos >= p.len) { return }
+    let c: u8 = p.buf[p.pos]
+    if (c == 123u8) {
+        parse_object(mut p)
+    } else if (c == 91u8) {
+        parse_array(mut p)
+    } else if (c == 34u8) {
+        parse_string(mut p)
+    } else if (c == 116u8) {
+        p.true_count += 1i64
+        p.pos += 4u64
+    } else if (c == 102u8) {
+        p.pos += 5u64
+    } else if (c == 110u8) {
+        p.pos += 4u64
+    } else {
+        parse_number(mut p)
+    }
+}
+
+pub fn run_09() -> u8 needs { std.sys.Stdio } {
+    let count: i64 = 100000i64
+    let b = std.bytes.Bytes.with_capacity(count.to_u64() * 128u64 + 64u64)
+    b.push_byte(91u8)
+    let i: i64 = 0i64
+    while (i < count) {
+        if (i > 0i64) { b.push_byte(44u8) }
+        b.push_str("{\"id\":")
+        b.push_i64(i)
+        if (i % 3i64 != 0i64) {
+            b.push_str(",\"active\":true,\"score\":")
+        } else {
+            b.push_str(",\"active\":false,\"score\":")
+        }
+        b.push_i64((i * 17i64) % 1000i64)
+        b.push_byte(46u8)
+        let frac: i64 = (i * 31i64) % 100i64
+        if (frac < 10i64) { b.push_byte(48u8) }
+        b.push_i64(frac)
+        if ((i & 1i64) == 0i64) {
+            b.push_str(",\"tags\":[\"alpha\",")
+        } else {
+            b.push_str(",\"tags\":[\"gamma\",")
+        }
+        if ((i & 2i64) == 0i64) {
+            b.push_str("\"beta\"],\"meta\":{\"x\":")
+        } else {
+            b.push_str("\"delta\"],\"meta\":{\"x\":")
+        }
+        b.push_i64((i * 13i64) % 500i64)
+        b.push_str(",\"y\":")
+        b.push_i64(-((i * 7i64) % 500i64))
+        b.push_str("}}")
+        i += 1i64
+    }
+    b.push_byte(93u8)
+    let buf = std.bytes.Bytes.into_vec(move b)
+    let blen = buf.len()
+    let p = Parser { buf, len: blen, pos: 0u64, obj_count: 0i64, str_bytes: 0i64, int_sum: 0i64, dec_sum: 0i64, true_count: 0i64 }
+    parse_value(mut p)
+    let oc = p.obj_count
+    let sb = p.str_bytes
+    let isum = p.int_sum
+    let dsum = p.dec_sum
+    let tc = p.true_count
+    let out = "RESULT=$oc:$sb:$isum:$dsum:$tc\n"
+    try { std.sys.Stdio.write_out(std.bytes.of_str(out).view_of())? } catch { std.sys.IoError { .. } => return 1 }
+    0
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        run_09()
+    }
+}

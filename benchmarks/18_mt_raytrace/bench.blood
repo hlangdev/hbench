@@ -1,0 +1,232 @@
+namespace bench;
+
+@derive(Copy)
+struct Vec3b { x: f64, y: f64, z: f64 }
+
+@derive(Copy)
+struct Sphere { center: Vec3b, radius: f64, color: Vec3b, refl: f64 }
+
+@derive(Copy)
+struct Hit { ok: bool, t: f64, n: Vec3b, col: Vec3b, refl: f64 }
+
+@derive(Copy)
+struct RgbSum { r: f64, g: f64, b: f64 }
+
+fn vadd(a: Vec3b, b: Vec3b) -> Vec3b { Vec3b { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z } }
+fn vsub(a: Vec3b, b: Vec3b) -> Vec3b { Vec3b { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z } }
+fn vmul(a: Vec3b, s: f64) -> Vec3b { Vec3b { x: a.x * s, y: a.y * s, z: a.z * s } }
+fn vdot(a: Vec3b, b: Vec3b) -> f64 { a.x * b.x + a.y * b.y + a.z * b.z }
+fn vnorm(a: Vec3b) -> Vec3b { vmul(a, 1.0 / std.f64.sqrt(vdot(a, a))) }
+
+fn intersect_scene(spheres: [Sphere], ro: Vec3b, rd: Vec3b) -> Hit {
+    let best_t: f64 = 1e30
+    let hit: bool = false
+    let hn = Vec3b { x: 0.0, y: 0.0, z: 0.0 }
+    let hcol = Vec3b { x: 0.0, y: 0.0, z: 0.0 }
+    let hrefl: f64 = 0.0
+
+    let i: u64 = 0u64
+    while (i < 6u64) {
+        let sp = spheres[i]
+        let oc = vsub(ro, sp.center)
+        let b = vdot(oc, rd)
+        let c = vdot(oc, oc) - sp.radius * sp.radius
+        let disc = b * b - c
+        if (disc > 0.0) {
+            let s = std.f64.sqrt(disc)
+            let t = -b - s
+            if (t < 1e-4) { t = -b + s }
+            if (t > 1e-4 && t < best_t) {
+                best_t = t
+                let p = vadd(ro, vmul(rd, t))
+                hn = vmul(vsub(p, sp.center), 1.0 / sp.radius)
+                hcol = sp.color
+                hrefl = sp.refl
+                hit = true
+            }
+        }
+        i += 1u64
+    }
+
+    if (rd.y < -1e-6 || rd.y > 1e-6) {
+        let t = (-1.0 - ro.y) / rd.y
+        if (t > 1e-4 && t < best_t) {
+            best_t = t
+            let p = vadd(ro, vmul(rd, t))
+            let cx: i32 = std.f64.floor(p.x * 1.5).to_i32()
+            let cz: i32 = std.f64.floor(p.z * 1.5).to_i32()
+            let chk: i32 = (cx + cz) & 1i32
+            hn = Vec3b { x: 0.0, y: 1.0, z: 0.0 }
+            if (chk != 0i32) {
+                hcol = Vec3b { x: 0.85, y: 0.85, z: 0.85 }
+            } else {
+                hcol = Vec3b { x: 0.20, y: 0.22, z: 0.26 }
+            }
+            hrefl = 0.20
+            hit = true
+        }
+    }
+    Hit { ok: hit, t: best_t, n: hn, col: hcol, refl: hrefl }
+}
+
+fn in_shadow(spheres: [Sphere], p: Vec3b, ldir: Vec3b, max_d: f64) -> bool {
+    let i: u64 = 0u64
+    while (i < 6u64) {
+        let sp = spheres[i]
+        let oc = vsub(p, sp.center)
+        let b = vdot(oc, ldir)
+        let c = vdot(oc, oc) - sp.radius * sp.radius
+        let disc = b * b - c
+        if (disc > 0.0) {
+            let s = std.f64.sqrt(disc)
+            let t = -b - s
+            if (t > 1e-4 && t < max_d) { return true }
+        }
+        i += 1u64
+    }
+    false
+}
+
+fn trace_ray(spheres: [Sphere], ro_in: Vec3b, rd_in: Vec3b) -> Vec3b {
+    let light_pos = Vec3b { x: 4.0, y: 6.0, z: -1.0 }
+    let accum = Vec3b { x: 0.0, y: 0.0, z: 0.0 }
+    let weight: f64 = 1.0
+    let ro = ro_in
+    let rd = rd_in
+
+    let bounce: i32 = 0i32
+    while (bounce < 4i32) {
+        let hit = intersect_scene(spheres, ro, rd)
+        if (!hit.ok) {
+            let sky = 0.5 * (rd.y + 1.0)
+            let bg = Vec3b { x: 0.15 + 0.35 * sky, y: 0.25 + 0.45 * sky, z: 0.45 + 0.50 * sky }
+            accum = vadd(accum, vmul(bg, weight))
+            break
+        }
+        let p = vadd(ro, vmul(rd, hit.t))
+        let to_l = vsub(light_pos, p)
+        let ldist = std.f64.sqrt(vdot(to_l, to_l))
+        let ldir = vmul(to_l, 1.0 / ldist)
+        let diff: f64 = 0.0
+        let spec: f64 = 0.0
+        if (!in_shadow(spheres, vadd(p, vmul(hit.n, 1e-4)), ldir, ldist)) {
+            let ndl = vdot(hit.n, ldir)
+            if (ndl > 0.0) {
+                diff = ndl
+                let hvec = vnorm(vsub(ldir, rd))
+                let ndh = vdot(hit.n, hvec)
+                if (ndh > 0.0) {
+                    let p2 = ndh * ndh
+                    let p4 = p2 * p2
+                    let p8 = p4 * p4
+                    let p16 = p8 * p8
+                    spec = p16 * p16 * 0.6
+                }
+            }
+        }
+        let shade = 0.14 + 0.86 * diff
+        let local_c = Vec3b { x: hit.col.x * shade + spec, y: hit.col.y * shade + spec, z: hit.col.z * shade + spec }
+        accum = vadd(accum, vmul(local_c, weight * (1.0 - hit.refl)))
+        weight = weight * hit.refl
+        if (weight < 0.01) { break }
+        let rdn = vdot(rd, hit.n)
+        rd = vnorm(vsub(rd, vmul(hit.n, 2.0 * rdn)))
+        ro = vadd(p, vmul(hit.n, 1e-4))
+        bounce += 1i32
+    }
+    accum
+}
+
+fn ray_worker(tid: i32) -> RgbSum {
+    let spheres: [Sphere; 6] = [
+        Sphere { center: Vec3b { x: 0.0, y: 0.0, z: -4.5 }, radius: 1.0, color: Vec3b { x: 0.90, y: 0.25, z: 0.20 }, refl: 0.35 },
+        Sphere { center: Vec3b { x: -2.1, y: -0.2, z: -5.2 }, radius: 0.8, color: Vec3b { x: 0.20, y: 0.85, z: 0.30 }, refl: 0.25 },
+        Sphere { center: Vec3b { x: 2.0, y: 0.1, z: -5.0 }, radius: 0.9, color: Vec3b { x: 0.20, y: 0.45, z: 0.95 }, refl: 0.45 },
+        Sphere { center: Vec3b { x: -0.8, y: 1.2, z: -6.2 }, radius: 0.7, color: Vec3b { x: 0.95, y: 0.85, z: 0.20 }, refl: 0.30 },
+        Sphere { center: Vec3b { x: 1.1, y: -0.4, z: -3.2 }, radius: 0.45, color: Vec3b { x: 0.85, y: 0.30, z: 0.90 }, refl: 0.50 },
+        Sphere { center: Vec3b { x: -1.2, y: -0.55, z: -3.4 }, radius: 0.35, color: Vec3b { x: 0.25, y: 0.90, z: 0.90 }, refl: 0.40 },
+    ]
+    let w: i32 = 1024i32
+    let h: i32 = 1024i32
+    let aa: i32 = 4i32
+    let inv_aa: f64 = 1.0 / 16.0
+    let cam = Vec3b { x: 0.0, y: 0.35, z: 1.2 }
+    let sr: f64 = 0.0
+    let sg: f64 = 0.0
+    let sb: f64 = 0.0
+
+    let y: i32 = tid
+    while (y < h) {
+        let rr: f64 = 0.0
+        let rg: f64 = 0.0
+        let rb: f64 = 0.0
+        let x: i32 = 0i32
+        while (x < w) {
+            let pr: f64 = 0.0
+            let pg: f64 = 0.0
+            let pb: f64 = 0.0
+            let sy: i32 = 0i32
+            while (sy < aa) {
+                let v = 1.0 - 2.0 * (y.to_f64() + (sy.to_f64() + 0.5) / 4.0) / h.to_f64()
+                let sx: i32 = 0i32
+                while (sx < aa) {
+                    let u = 2.0 * (x.to_f64() + (sx.to_f64() + 0.5) / 4.0) / w.to_f64() - 1.0
+                    let rd = vnorm(Vec3b { x: u, y: v, z: -1.6 })
+                    let c = trace_ray(spheres, cam, rd)
+                    let cr = c.x
+                    if (cr > 1.0) { cr = 1.0 }
+                    if (cr < 0.0) { cr = 0.0 }
+                    let cg = c.y
+                    if (cg > 1.0) { cg = 1.0 }
+                    if (cg < 0.0) { cg = 0.0 }
+                    let cb = c.z
+                    if (cb > 1.0) { cb = 1.0 }
+                    if (cb < 0.0) { cb = 0.0 }
+                    pr += cr
+                    pg += cg
+                    pb += cb
+                    sx += 1i32
+                }
+                sy += 1i32
+            }
+            rr += pr * inv_aa
+            rg += pg * inv_aa
+            rb += pb * inv_aa
+            x += 1i32
+        }
+        sr += rr
+        sg += rg
+        sb += rb
+        y += 16i32
+    }
+    RgbSum { r: sr, g: sg, b: sb }
+}
+
+fn run_mt() -> u8 needs { std.sys.Stdio, std.tasks.Tasks } {
+    let tids: Vec<i32> = Vec.with_capacity(16u64)
+    let t: i32 = 0i32
+    while (t < 16i32) { tids.push(t); t += 1i32 }
+    let sums = std.tasks.par_map(tids, |tid: i32| -> RgbSum { ray_worker(tid) })
+    let sum_r: f64 = 0.0
+    let sum_g: f64 = 0.0
+    let sum_b: f64 = 0.0
+    let i: u64 = 0u64
+    while (i < 16u64) {
+        sum_r += sums[i].r
+        sum_g += sums[i].g
+        sum_b += sums[i].b
+        i += 1u64
+    }
+    let qr: i64 = (sum_r * 100.0 + 0.5).to_i64()
+    let qg: i64 = (sum_g * 100.0 + 0.5).to_i64()
+    let qb: i64 = (sum_b * 100.0 + 0.5).to_i64()
+    let out = "RESULT=$qr:$qg:$qb\n"
+    try { std.sys.Stdio.write_out(std.bytes.of_str(out).view_of())? } catch { std.sys.IoError { .. } => return 1 }
+    0
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        run_mt()
+    }
+}

@@ -101,6 +101,31 @@ class TestHbenchHarness(unittest.TestCase):
         self.assertIn("parity   : OK (RESULT=5761455:17422162)", proc.stdout)
         self.assertIn("parity   : OK (RESULT=2000000:148533203)", proc.stdout)
 
+    def test_run_py_check_only_with_blood(self) -> None:
+        if not shutil.which("blood"):
+            self.skipTest("requires blood compiler in PATH")
+        proc = subprocess.run(
+            [
+                sys.executable,
+                str(SCRIPTS_DIR / "run.py"),
+                "--langs",
+                "c,h,blood",
+                "--only",
+                "01_sieve",
+                "--only",
+                "17_mt_matmul",
+                "--check-only",
+            ],
+            cwd=ROOT,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + "\n" + proc.stderr)
+        self.assertIn("parity   : OK (RESULT=5761455:17422162)", proc.stdout)
+        self.assertIn("parity   : OK (RESULT=2000000:148533203)", proc.stdout)
+
     def test_run_py_check_only_with_alien(self) -> None:
         if not shutil.which("alien"):
             self.skipTest("requires alien compiler in PATH")

@@ -45,6 +45,7 @@ class RunOptions
     @langs.push("aln")
     @langs.push("metl")
     @langs.push("swt")
+    @langs.push("blood")
     @targets = Array[String].new()
     @warmup = 1
     @runs = 5
@@ -242,7 +243,7 @@ def print_benchmark_list(root_dir: String) -> Void
     i += 1
   end
   puts("\nTotal: #{names.len} benchmarks (ST: 01-15, MT: 16-20)")
-  puts("Languages: c,zig,rs,d,v,go,cs,h,hv,aln,metl,swt,fire")
+  puts("Languages: c,zig,rs,d,v,go,cs,h,hv,aln,metl,swt,blood,fire")
 end
 
 def lang_tool(lang: String, cc: String) -> String
@@ -264,6 +265,8 @@ def lang_tool(lang: String, cc: String) -> String
     return "hlc"
   elsif lang == "hv"
     return "hvc"
+  elsif lang == "blood"
+    return "blood"
   elsif lang == "aln"
     return "alien"
   elsif lang == "metl"
@@ -304,6 +307,8 @@ def lang_label(lang: String, cc: String) -> String
     return "H (hlc)"
   elsif lang == "hv"
     return "HV (hvc)"
+  elsif lang == "blood"
+    return "Blood (blood)"
   elsif lang == "aln"
     return "Alien (alien)"
   elsif lang == "metl"
@@ -715,6 +720,21 @@ def compile_bench_lang_timed(lang: String, cc: String, src: String, out_bin: Str
     argv.push(src)
     argv.push("-o")
     argv.push(out_bin)
+  elsif lang == "blood"
+    stage_dir = out_bin + "_blood_pkg"
+    src_dir = path.join(stage_dir, "src")
+    _ = fs.mkdir_all(src_dir)
+    _ = fs.write_file(path.join(stage_dir, "package.blood"), "Package { name: \"bench\", entry: \"bench.main\" }\n")
+    content_opt = fs.read_file(src)
+    if content_opt == nil
+      process.eputs("  [blood] cannot read #{src}")
+      return false
+    end
+    _ = fs.write_file(path.join(src_dir, "main.blood"), content_opt)
+    db_dir = path.join(stage_dir, ".blood/store")
+    prog = "sh"
+    argv.push("-c")
+    argv.push("cd '#{stage_dir}' && blood build --db '#{db_dir}' bench.main --release --opt 3 -o '#{out_bin}'")
   elsif lang == "aln"
     argv.push("--file")
     argv.push(src)
@@ -2005,7 +2025,7 @@ def parse_langs_csv(raw: String) -> Array[String]
 end
 
 def prompt_run_settings(reader: io.BufReader, opts: RunOptions) -> Bool
-  l_opt = read_prompt(reader, "Languages [c,zig,rs,d,v,go,cs,h,hv,aln,metl,swt,fire]: ")
+  l_opt = read_prompt(reader, "Languages [c,zig,rs,d,v,go,cs,h,hv,aln,metl,swt,blood,fire]: ")
   if l_opt == nil
     return false
   end

@@ -1,0 +1,185 @@
+namespace bench;
+
+@overflow(wrap)
+fn rotr32(x: u32, n: u32) -> u32 {
+    (x >> n) | (x << (32u32 - n))
+}
+
+@overflow(wrap)
+fn fnv_step(hash: u64, b: u8) -> u64 {
+    (hash ^ b.to_u64()) * 1099511628211u64
+}
+
+fn load_u32_le_s(p: [u8], at: u64) -> u32 {
+    p[at].to_u32() | (p[at + 1u64].to_u32() << 8u32) | (p[at + 2u64].to_u32() << 16u32) | (p[at + 3u64].to_u32() << 24u32)
+}
+
+@overflow(wrap)
+fn g_fn(mut st: [u32], a: u64, b: u64, c: u64, d: u64, mx: u32, my: u32) {
+    st[a] = st[a] + st[b] + mx
+    st[d] = rotr32(st[d] ^ st[a], 16u32)
+    st[c] = st[c] + st[d]
+    st[b] = rotr32(st[b] ^ st[c], 12u32)
+    st[a] = st[a] + st[b] + my
+    st[d] = rotr32(st[d] ^ st[a], 8u32)
+    st[c] = st[c] + st[d]
+    st[b] = rotr32(st[b] ^ st[c], 7u32)
+}
+
+fn blake3_compress(cv: [u32], block_words: [u32], counter: u64, block_len: u32, flags: u32, mut out: [u32]) {
+    let st: [u32; 16] = [0u32; 16]
+    let m: [u32; 16] = [0u32; 16]
+    let i: u64 = 0u64
+    while (i < 8u64) { st[i] = cv[i]; i += 1u64 }
+    st[8u64] = 0x6A09E667u32
+    st[9u64] = 0xBB67AE85u32
+    st[10u64] = 0x3C6EF372u32
+    st[11u64] = 0xA54FF53Au32
+    st[12u64] = (counter & 0xFFFFFFFFu64).to_u32()
+    st[13u64] = (counter >> 32u64).to_u32()
+    st[14u64] = block_len
+    st[15u64] = flags
+    i = 0u64
+    while (i < 16u64) { m[i] = block_words[i]; i += 1u64 }
+
+    let perm: [u64; 16] = [2u64, 6u64, 3u64, 10u64, 7u64, 0u64, 4u64, 13u64, 1u64, 11u64, 12u64, 5u64, 9u64, 14u64, 15u64, 8u64]
+    let r: i32 = 0i32
+    while (r < 7i32) {
+        g_fn(mut st, 0u64, 4u64, 8u64, 12u64, m[0u64], m[1u64])
+        g_fn(mut st, 1u64, 5u64, 9u64, 13u64, m[2u64], m[3u64])
+        g_fn(mut st, 2u64, 6u64, 10u64, 14u64, m[4u64], m[5u64])
+        g_fn(mut st, 3u64, 7u64, 11u64, 15u64, m[6u64], m[7u64])
+        g_fn(mut st, 0u64, 5u64, 10u64, 15u64, m[8u64], m[9u64])
+        g_fn(mut st, 1u64, 6u64, 11u64, 12u64, m[10u64], m[11u64])
+        g_fn(mut st, 2u64, 7u64, 8u64, 13u64, m[12u64], m[13u64])
+        g_fn(mut st, 3u64, 4u64, 9u64, 14u64, m[14u64], m[15u64])
+        if (r < 6i32) {
+            let tmp: [u32; 16] = [0u32; 16]
+            i = 0u64
+            while (i < 16u64) { tmp[i] = m[perm[i]]; i += 1u64 }
+            i = 0u64
+            while (i < 16u64) { m[i] = tmp[i]; i += 1u64 }
+        }
+        r += 1i32
+    }
+    i = 0u64
+    while (i < 8u64) {
+        out[i] = st[i] ^ st[i + 8u64]
+        out[i + 8u64] = st[i + 8u64] ^ cv[i]
+        i += 1u64
+    }
+}
+
+@derive(Copy)
+struct Digest32 { d: [u8; 32] }
+
+fn hash_task(bv: [u8], task_id: u64) -> Digest32 {
+    let iv: [u32; 8] = [
+        0x6A09E667u32, 0xBB67AE85u32, 0x3C6EF372u32, 0xA54FF53Au32,
+        0x510E527Fu32, 0x9B05688Cu32, 0x1F83D9ABu32, 0x5BE0CD19u32,
+    ]
+    let cv_stack: [u32; 256] = [0u32; 256]
+    let stack_len: u64 = 0u64
+    let local_chunks: u64 = 0u64
+    let base_counter: u64 = task_id * 4096u64
+    let chunk_bytes: u64 = 4194304u64
+
+    let off: u64 = 0u64
+    while (off < chunk_bytes) {
+        let cv: [u32; 8] = [iv[0u64], iv[1u64], iv[2u64], iv[3u64], iv[4u64], iv[5u64], iv[6u64], iv[7u64]]
+        let words: [u32; 16] = [0u32; 16]
+        let out: [u32; 16] = [0u32; 16]
+        let b: u64 = 0u64
+        while (b < 16u64) {
+            let bp = off + b * 64u64
+            let w: u64 = 0u64
+            while (w < 16u64) { words[w] = load_u32_le_s(bv, bp + w * 4u64); w += 1u64 }
+            let fl: u32 = 0u32
+            if (b == 0u64) { fl = fl | 1u32 }
+            if (b == 15u64) { fl = fl | 2u32 }
+            blake3_compress(cv, words, base_counter + local_chunks, 64u32, fl, mut out)
+            w = 0u64
+            while (w < 8u64) { cv[w] = out[w]; w += 1u64 }
+            b += 1u64
+        }
+        local_chunks += 1u64
+        let total_chunks = local_chunks
+        while ((total_chunks & 1u64) == 0u64) {
+            stack_len -= 1u64
+            let sbase = stack_len * 8u64
+            let w: u64 = 0u64
+            while (w < 8u64) {
+                words[w] = cv_stack[sbase + w]
+                words[8u64 + w] = cv[w]
+                w += 1u64
+            }
+            let fl: u32 = 4u32
+            if (total_chunks == 4096u64 && stack_len == 0u64) { fl = fl | 8u32 }
+            blake3_compress(iv, words, 0u64, 64u32, fl, mut out)
+            w = 0u64
+            while (w < 8u64) { cv[w] = out[w]; w += 1u64 }
+            total_chunks = total_chunks >> 1u64
+        }
+        let dbase = stack_len * 8u64
+        let w: u64 = 0u64
+        while (w < 8u64) { cv_stack[dbase + w] = cv[w]; w += 1u64 }
+        stack_len += 1u64
+        off += 1024u64
+    }
+
+    let d: [u8; 32] = [0u8; 32]
+    let i: u64 = 0u64
+    while (i < 8u64) {
+        let word = cv_stack[i]
+        d[i * 4u64] = (word & 0xFFu32).to_u8()
+        d[i * 4u64 + 1u64] = ((word >> 8u32) & 0xFFu32).to_u8()
+        d[i * 4u64 + 2u64] = ((word >> 16u32) & 0xFFu32).to_u8()
+        d[i * 4u64 + 3u64] = ((word >> 24u32) & 0xFFu32).to_u8()
+        i += 1u64
+    }
+    Digest32 { d }
+}
+
+fn run_mt() -> u8 needs { std.sys.Stdio, std.tasks.Tasks } {
+    let chunk_bytes: u64 = 4194304u64
+    let buf = std.Vec.zeroed_u8(chunk_bytes)
+    let i: u64 = 0u64
+    while (i < chunk_bytes) {
+        buf[i] = (((i * 31u64 + 17u64) ^ (i >> 7u64)) & 0xFFu64).to_u8()
+        i += 1u64
+    }
+    let bv = buf.view_of()
+    let task_ids: Vec<u64> = Vec.with_capacity(64u64)
+    let t: u64 = 0u64
+    while (t < 64u64) { task_ids.push(t); t += 1u64 }
+    let digests = std.tasks.par_map(task_ids, |tid: u64| -> Digest32 { hash_task(bv, tid) })
+
+    let xor_d: [u8; 32] = [0u8; 32]
+    let fnv: u64 = 14695981039346656037u64
+    t = 0u64
+    while (t < 64u64) {
+        let k: u64 = 0u64
+        while (k < 32u64) {
+            let b = digests[t].d[k]
+            xor_d[k] = xor_d[k] ^ b
+            fnv = fnv_step(fnv, b)
+            k += 1u64
+        }
+        t += 1u64
+    }
+    let out_b = std.bytes.Bytes.new()
+    out_b.push_str("RESULT=")
+    let k: u64 = 0u64
+    while (k < 32u64) { out_b.push_hex(xor_d[k].to_u64(), 2u64, .Lower); k += 1u64 }
+    out_b.push_byte(58u8)
+    out_b.push_u64(fnv)
+    out_b.push_byte(10u8)
+    try { std.sys.Stdio.write_out(out_b.view_of())? } catch { std.sys.IoError { .. } => return 1 }
+    0
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        run_mt()
+    }
+}

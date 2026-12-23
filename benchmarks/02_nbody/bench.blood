@@ -1,0 +1,129 @@
+namespace bench;
+
+@derive(Copy)
+struct Vec3b { x: f64, y: f64, z: f64 }
+
+@derive(Copy)
+struct Body { pos: Vec3b, vel: Vec3b, mass: f64 }
+
+fn advance(mut bodies: [Body], dt: f64) {
+    let n: u64 = bodies.len()
+    let i: u64 = 0u64
+    while (i < n) {
+        let bi = bodies[i]
+        let j: u64 = i + 1u64
+        while (j < n) {
+            let bj = bodies[j]
+            let dx = bi.pos.x - bj.pos.x
+            let dy = bi.pos.y - bj.pos.y
+            let dz = bi.pos.z - bj.pos.z
+            let dist2 = dx * dx + dy * dy + dz * dz
+            let dist = std.f64.sqrt(dist2)
+            let mag = dt / (dist2 * dist)
+            let mj = bj.mass * mag
+            let mi = bi.mass * mag
+            bi.vel.x -= dx * mj
+            bi.vel.y -= dy * mj
+            bi.vel.z -= dz * mj
+            bj.vel.x += dx * mi
+            bj.vel.y += dy * mi
+            bj.vel.z += dz * mi
+            bodies[j] = bj
+            j += 1u64
+        }
+        bodies[i] = bi
+        i += 1u64
+    }
+    let k: u64 = 0u64
+    while (k < n) {
+        bodies[k].pos.x += bodies[k].vel.x * dt
+        bodies[k].pos.y += bodies[k].vel.y * dt
+        bodies[k].pos.z += bodies[k].vel.z * dt
+        k += 1u64
+    }
+}
+
+fn energy(bodies: [Body]) -> f64 {
+    let n: u64 = bodies.len()
+    let e: f64 = 0.0
+    let i: u64 = 0u64
+    while (i < n) {
+        let bi = bodies[i]
+        e += 0.5 * bi.mass * (bi.vel.x * bi.vel.x + bi.vel.y * bi.vel.y + bi.vel.z * bi.vel.z)
+        let j: u64 = i + 1u64
+        while (j < n) {
+            let bj = bodies[j]
+            let dx = bi.pos.x - bj.pos.x
+            let dy = bi.pos.y - bj.pos.y
+            let dz = bi.pos.z - bj.pos.z
+            e -= (bi.mass * bj.mass) / std.f64.sqrt(dx * dx + dy * dy + dz * dz)
+            j += 1u64
+        }
+        i += 1u64
+    }
+    e
+}
+
+pub fn run_02() -> u8 needs { std.sys.Stdio } {
+    let pi: f64 = 3.141592653589793
+    let solar: f64 = 4.0 * pi * pi
+    let days: f64 = 365.24
+
+    let bs: [Body; 5] = [
+        Body { pos: Vec3b { x: 0.0, y: 0.0, z: 0.0 }, vel: Vec3b { x: 0.0, y: 0.0, z: 0.0 }, mass: solar },
+        Body {
+            pos: Vec3b { x: 4.8414314424647209, y: -1.16032004402742839, z: -0.103622044471123109 },
+            vel: Vec3b { x: 0.00166007664274403694 * days, y: 0.00769901118419740425 * days, z: -0.0000690460016972063023 * days },
+            mass: 0.000954791938424326609 * solar,
+        },
+        Body {
+            pos: Vec3b { x: 8.34336671824457987, y: 4.12479856412430479, z: -0.403523417114321381 },
+            vel: Vec3b { x: -0.00276742510726862411 * days, y: 0.00499852801234917238 * days, z: 0.0000230417297573763929 * days },
+            mass: 0.000285885980666130812 * solar,
+        },
+        Body {
+            pos: Vec3b { x: 12.894369562139131, y: -15.1111514016986312, z: -0.223307578892655734 },
+            vel: Vec3b { x: 0.00296460137564761618 * days, y: 0.0023784717395948095 * days, z: -0.0000296589568540237556 * days },
+            mass: 0.0000436624404335156298 * solar,
+        },
+        Body {
+            pos: Vec3b { x: 15.3796971148509165, y: -25.9193146099879641, z: 0.179258772950371181 },
+            vel: Vec3b { x: 0.00268067772490389322 * days, y: 0.00162824170038242295 * days, z: -0.000095159225451971587 * days },
+            mass: 0.0000515138902046611451 * solar,
+        },
+    ]
+
+    let px: f64 = 0.0
+    let py: f64 = 0.0
+    let pz: f64 = 0.0
+    let i: u64 = 0u64
+    while (i < 5u64) {
+        px += bs[i].vel.x * bs[i].mass
+        py += bs[i].vel.y * bs[i].mass
+        pz += bs[i].vel.z * bs[i].mass
+        i += 1u64
+    }
+    bs[0u64].vel.x = -px / solar
+    bs[0u64].vel.y = -py / solar
+    bs[0u64].vel.z = -pz / solar
+
+    let step: i64 = 0i64
+    while (step < 20000000i64) {
+        advance(mut bs, 0.01)
+        step += 1i64
+    }
+
+    let e = energy(bs)
+    let adj: f64 = 0.5
+    if (e < 0.0) { adj = -0.5 }
+    let scaled: i64 = (e * 1000000000.0 + adj).to_i64()
+    let out = "RESULT=$scaled\n"
+    try { std.sys.Stdio.write_out(std.bytes.of_str(out).view_of())? } catch { std.sys.IoError { .. } => return 1 }
+    0
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        run_02()
+    }
+}

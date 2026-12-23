@@ -262,6 +262,21 @@ def get_lang_specs(cc: str) -> dict[str, dict]:
         cmd.append(str(src))
         return cmd
 
+    def build_blood(src: Path, out: Path) -> list[str]:
+        stage_dir = BUILD_DIR / f"blood_{src.parent.name}"
+        src_dir = stage_dir / "src"
+        src_dir.mkdir(parents=True, exist_ok=True)
+        (stage_dir / "package.blood").write_text(
+            'Package { name: "bench", entry: "bench.main" }\n', encoding="utf-8"
+        )
+        shutil.copyfile(src, src_dir / "main.blood")
+        db_dir = stage_dir / ".blood" / "store"
+        return [
+            "sh",
+            "-c",
+            f"cd '{stage_dir}' && blood build --db '{db_dir}' bench.main --release --opt 3 -o '{out.resolve()}'",
+        ]
+
     return {
         "c": {
             "label": f"C ({cc})",
@@ -389,6 +404,14 @@ def get_lang_specs(cc: str) -> dict[str, dict]:
             "tool": "fire",
             "version_cmd": ["fire", "--version"],
             "compile": lambda src, out: ["fire", "build", str(src), "-o", str(out)],
+            "run": lambda src, out: [str(out)],
+        },
+        "blood": {
+            "label": "Blood (blood)",
+            "ext": "blood",
+            "tool": "blood",
+            "version_cmd": ["blood", "--version"],
+            "compile": build_blood,
             "run": lambda src, out: [str(out)],
         },
     }
@@ -555,8 +578,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Run hbench cross-language benchmark suite.")
     parser.add_argument(
         "--langs",
-        default="c,zig,rs,d,v,go,cs,h,hv,aln,metl,swt",
-        help="Comma-separated languages (c,zig,rs,d,v,go,cs,h,hv,aln,metl,swt,fire)",
+        default="c,zig,rs,d,v,go,cs,h,hv,aln,metl,swt,blood",
+        help="Comma-separated languages (c,zig,rs,d,v,go,cs,h,hv,aln,metl,swt,blood,fire)",
     )
     parser.add_argument("--cc", default="gcc", help="C compiler binary (default: gcc)")
     parser.add_argument(

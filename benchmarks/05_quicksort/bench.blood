@@ -1,0 +1,106 @@
+namespace bench;
+
+@overflow(wrap)
+fn splitmix_next(mut s: u64) -> u64 {
+    s = s + 0x9E3779B97F4A7C15u64
+    let z: u64 = s
+    z = (z ^ (z >> 30u64)) * 0xBF58476D1CE4E5B9u64
+    z = (z ^ (z >> 27u64)) * 0x94D049BB133111EBu64
+    z ^ (z >> 31u64)
+}
+
+fn insertion_sort(mut a: [u64], lo: u64, hi: u64) {
+    let i: u64 = lo + 1u64
+    while (i <= hi) {
+        let key: u64 = a[i]
+        let j: u64 = i
+        while (j > lo && a[j - 1u64] > key) {
+            a[j] = a[j - 1u64]
+            j -= 1u64
+        }
+        a[j] = key
+        i += 1u64
+    }
+}
+
+fn qsort(mut a: [u64]) {
+    let n: u64 = a.len()
+    if (n <= 1u64) { return }
+    let stack_lo: [u64; 128] = [0u64; 128]
+    let stack_hi: [u64; 128] = [0u64; 128]
+    let sp: u64 = 1u64
+    stack_lo[0u64] = 0u64
+    stack_hi[0u64] = n - 1u64
+
+    while (sp > 0u64) {
+        sp -= 1u64
+        let lo: u64 = stack_lo[sp]
+        let hi: u64 = stack_hi[sp]
+        while (hi > lo) {
+            if (hi - lo <= 16u64) {
+                insertion_sort(mut a, lo, hi)
+                break
+            }
+            let mid: u64 = lo + ((hi - lo) >> 1u64)
+            if (a[mid] < a[lo]) { let t = a[lo]; a[lo] = a[mid]; a[mid] = t }
+            if (a[hi] < a[lo]) { let t = a[lo]; a[lo] = a[hi]; a[hi] = t }
+            if (a[hi] < a[mid]) { let t = a[mid]; a[mid] = a[hi]; a[hi] = t }
+            let pivot: u64 = a[mid]
+            let i: u64 = lo
+            let j: u64 = hi
+            while (true) {
+                while (a[i] < pivot) { i += 1u64 }
+                while (a[j] > pivot) { j -= 1u64 }
+                if (i >= j) { break }
+                let t = a[i]; a[i] = a[j]; a[j] = t
+                i += 1u64
+                j -= 1u64
+            }
+            if (j - lo < hi - (j + 1u64)) {
+                if (j + 1u64 < hi) {
+                    stack_lo[sp] = j + 1u64
+                    stack_hi[sp] = hi
+                    sp += 1u64
+                }
+                hi = j
+            } else {
+                if (lo < j) {
+                    stack_lo[sp] = lo
+                    stack_hi[sp] = j
+                    sp += 1u64
+                }
+                lo = j + 1u64
+            }
+        }
+    }
+}
+
+pub fn run_05() -> u8 needs { std.sys.Stdio } {
+    let n: u64 = 2000000u64
+    let a: Vec<u64> = Vec.with_capacity(n)
+    let s: u64 = 0x123456789ABCDEF0u64
+    let i: u64 = 0u64
+    while (i < n) {
+        a.push(splitmix_next(mut s))
+        i += 1u64
+    }
+    qsort(mut a.items.slice_mut(0u64, n))
+    let ok: i32 = 1i32
+    let k: u64 = 1u64
+    while (k < n) {
+        if (a[k - 1u64] > a[k]) { ok = 0i32; break }
+        k += 1u64
+    }
+    let first = a[0u64]
+    let mid = a[n >> 1u64]
+    let last = a[n - 1u64]
+    let out = "RESULT=$ok:$first:$mid:$last\n"
+    try { std.sys.Stdio.write_out(std.bytes.of_str(out).view_of())? } catch { std.sys.IoError { .. } => return 1 }
+    0
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        run_05()
+    }
+}

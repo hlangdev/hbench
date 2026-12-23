@@ -1,0 +1,99 @@
+namespace bench;
+
+fn fft_inplace(mut re: [f64], mut im: [f64], n: u64) {
+    let pi: f64 = 3.14159265358979323846
+    let j: u64 = 0u64
+    let i: u64 = 1u64
+    while (i < n) {
+        let bit: u64 = n >> 1u64
+        while ((j & bit) != 0u64) {
+            j = j ^ bit
+            bit = bit >> 1u64
+        }
+        j = j ^ bit
+        if (i < j) {
+            let tr = re[i]; re[i] = re[j]; re[j] = tr
+            let ti = im[i]; im[i] = im[j]; im[j] = ti
+        }
+        i += 1u64
+    }
+
+    let len: u64 = 2u64
+    while (len <= n) {
+        let half: u64 = len >> 1u64
+        let ang: f64 = -2.0 * pi / len.to_f64()
+        let wlen_r: f64 = std.f64.cos(ang)
+        let wlen_i: f64 = std.f64.sin(ang)
+        let start: u64 = 0u64
+        while (start < n) {
+            let wr: f64 = 1.0
+            let wi: f64 = 0.0
+            let k: u64 = 0u64
+            while (k < half) {
+                let u = start + k
+                let v = u + half
+                let vr = re[v] * wr - im[v] * wi
+                let vi = re[v] * wi + im[v] * wr
+                let ur = re[u]
+                let ui = im[u]
+                re[u] = ur + vr
+                im[u] = ui + vi
+                re[v] = ur - vr
+                im[v] = ui - vi
+                let nwr = wr * wlen_r - wi * wlen_i
+                let nwi = wr * wlen_i + wi * wlen_r
+                wr = nwr
+                wi = nwi
+                k += 1u64
+            }
+            start += len
+        }
+        len = len << 1u64
+    }
+}
+
+pub fn run_11() -> u8 needs { std.sys.Stdio } {
+    let n: u64 = 262144u64
+    let passes: u64 = 12u64
+    let re: Vec<f64> = Vec.with_capacity(n)
+    let im: Vec<f64> = Vec.with_capacity(n)
+    let z: u64 = 0u64
+    while (z < n) { re.push(0.0); im.push(0.0); z += 1u64 }
+
+    let sum_r: f64 = 0.0
+    let sum_i: f64 = 0.0
+    let p: u64 = 0u64
+    while (p < passes) {
+        let i: u64 = 0u64
+        while (i < n) {
+            let v1 = (i * 73u64 + p * 31u64 + 19u64) & 1023u64
+            let v2 = (i * 19u64 + p * 97u64 + 7u64) & 1023u64
+            re[i] = (v1.to_f64() - 512.0) / 512.0
+            im[i] = (v2.to_f64() - 512.0) / 1024.0
+            i += 1u64
+        }
+        fft_inplace(mut re.items.slice_mut(0u64, n), mut im.items.slice_mut(0u64, n), n)
+        i = 0u64
+        while (i < n) {
+            sum_r += re[i]
+            sum_i += im[i]
+            i += 17u64
+        }
+        p += 1u64
+    }
+    let ar: f64 = 0.5
+    if (sum_r < 0.0) { ar = -0.5 }
+    let ai: f64 = 0.5
+    if (sum_i < 0.0) { ai = -0.5 }
+    let qr: i64 = (sum_r * 100.0 + ar).to_i64()
+    let qi: i64 = (sum_i * 100.0 + ai).to_i64()
+    let out = "RESULT=$qr:$qi\n"
+    try { std.sys.Stdio.write_out(std.bytes.of_str(out).view_of())? } catch { std.sys.IoError { .. } => return 1 }
+    0
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        run_11()
+    }
+}

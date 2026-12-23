@@ -2,6 +2,11 @@
 
 All notable changes and recorded benchmark samples for `hbench` are documented in this file.
 
+## [Unreleased]
+
+### Added / Changed
+- **Blood (`blood`) benchmark ports (`20/20`):** Added standalone Blood implementations (`benchmarks/01_sieve/bench.blood` .. `benchmarks/20_mt_binary_trees/bench.blood`, using `std.tasks.PoolTasks` for `16`–`20`, built with `blood build --release --opt 3`) verified 20/20 exact `RESULT=` parity against C under `blood 0.0.19`. Wired `blood` into `scripts/run.py`, native `hlbench` (`src/runner.hln`, `src/main.hln`), the 13-language Levenshtein engine and GUI (`src/levenshtein.hln`, `src/gui.hln`, expanding matrix arrays to `13x13 = 169` and MST edge buffers to `78`), and test suites (`tests/gui_test.hln`, `tests/levenshtein_test.hln`, `tests/runner_test.hln`, `tests/test_harness.py`).
+
 ## [0.4.0] - 2026-12-19
 
 ### Added / Changed

@@ -1,0 +1,165 @@
+namespace bench;
+
+@overflow(wrap)
+fn splitmix_next(mut s: u64) -> u64 {
+    s = s + 0x9E3779B97F4A7C15u64
+    let z: u64 = s
+    z = (z ^ (z >> 30u64)) * 0xBF58476D1CE4E5B9u64
+    z = (z ^ (z >> 27u64)) * 0x94D049BB133111EBu64
+    z ^ (z >> 31u64)
+}
+
+@overflow(wrap)
+fn fnv_step(hash: u64, b: u8) -> u64 {
+    (hash ^ b.to_u64()) * 1099511628211u64
+}
+
+@overflow(wrap)
+fn hash4(v: u32) -> u64 {
+    ((v * 2654435761u32) >> 16u32).to_u64()
+}
+
+fn load_u32_le_s(p: [u8], at: u64) -> u32 {
+    p[at].to_u32() | (p[at + 1u64].to_u32() << 8u32) | (p[at + 2u64].to_u32() << 16u32) | (p[at + 3u64].to_u32() << 24u32)
+}
+
+fn lz77_compress(src: [u8], n: u64, mut dst: Vec<u8>) -> u64 {
+    let ht: [u32; 65536] = [0xFFFFFFFFu32; 65536]
+    let ip: u64 = 0u64
+    let lit_start: u64 = 0u64
+
+    while (ip + 4u64 <= n) {
+        let h = hash4(load_u32_le_s(src, ip))
+        let cand: u32 = ht[h]
+        ht[h] = ip.to_u32()
+
+        let best_len: u64 = 0u64
+        let best_dist: u64 = 0u64
+        if (cand != 0xFFFFFFFFu32 && ip > cand.to_u64()) {
+            let dist = ip - cand.to_u64()
+            if (dist <= 32767u64) {
+                let max_l = n - ip
+                if (max_l > 131u64) { max_l = 131u64 }
+                let mlen: u64 = 0u64
+                let cu = cand.to_u64()
+                while (mlen < max_l && src[cu + mlen] == src[ip + mlen]) {
+                    mlen += 1u64
+                }
+                if (mlen >= 4u64) {
+                    best_len = mlen
+                    best_dist = dist
+                }
+            }
+        }
+
+        if (best_len >= 4u64) {
+            while (lit_start < ip) {
+                let chunk = ip - lit_start
+                if (chunk > 128u64) { chunk = 128u64 }
+                dst.push((chunk - 1u64).to_u8())
+                let c: u64 = 0u64
+                while (c < chunk) { dst.push(src[lit_start + c]); c += 1u64 }
+                lit_start += chunk
+            }
+            dst.push((128u64 + (best_len - 4u64)).to_u8())
+            dst.push((best_dist & 0xFFu64).to_u8())
+            dst.push(((best_dist >> 8u64) & 0xFFu64).to_u8())
+
+            let next_ip = ip + best_len
+            let cur = ip + 1u64
+            while (cur < next_ip && cur + 4u64 <= n) {
+                ht[hash4(load_u32_le_s(src, cur))] = cur.to_u32()
+                cur += 1u64
+            }
+            ip = next_ip
+            lit_start = ip
+        } else {
+            ip += 1u64
+        }
+    }
+
+    while (lit_start < n) {
+        let chunk = n - lit_start
+        if (chunk > 128u64) { chunk = 128u64 }
+        dst.push((chunk - 1u64).to_u8())
+        let c: u64 = 0u64
+        while (c < chunk) { dst.push(src[lit_start + c]); c += 1u64 }
+        lit_start += chunk
+    }
+    dst.len()
+}
+
+fn lz77_decompress(src: [u8], comp_len: u64, mut dst: Vec<u8>) -> u64 {
+    let ip: u64 = 0u64
+    let op: u64 = 0u64
+    while (ip < comp_len) {
+        let tag: u8 = src[ip]
+        ip += 1u64
+        if (tag < 128u8) {
+            let l: u64 = tag.to_u64() + 1u64
+            let k: u64 = 0u64
+            while (k < l) { dst[op + k] = src[ip + k]; k += 1u64 }
+            ip += l
+            op += l
+        } else {
+            let l: u64 = (tag - 128u8).to_u64() + 4u64
+            let dist: u64 = src[ip].to_u64() | (src[ip + 1u64].to_u64() << 8u64)
+            ip += 2u64
+            let mp = op - dist
+            let k: u64 = 0u64
+            while (k < l) { dst[op + k] = dst[mp + k]; k += 1u64 }
+            op += l
+        }
+    }
+    op
+}
+
+pub fn run_13() -> u8 needs { std.sys.Stdio } {
+    let corpus_len: u64 = 16777216u64
+    let src = std.Vec.zeroed_u8(corpus_len)
+    let phrase = "GET /api/v2/telemetry/frame?engine=bitters&shader=spirv16&pass=deferred HTTP/1.1\n"
+    let plen = phrase.len()
+    let rng: u64 = 0x123456789ABCDEF0u64
+    let pos: u64 = 0u64
+    while (pos < corpus_len) {
+        let z = splitmix_next(mut rng)
+        if ((z & 3u64) != 0u64) {
+            let take = corpus_len - pos
+            if (take > plen) { take = plen }
+            let k: u64 = 0u64
+            while (k < take) { src[pos + k] = phrase.byte(k); k += 1u64 }
+            if (take > 12u64) { src[pos + 11u64] = (48u64 + ((z >> 4u64) & 7u64)).to_u8() }
+            pos += take
+        } else {
+            let run: u64 = 8u64 + ((z >> 8u64) & 15u64)
+            if (run > corpus_len - pos) { run = corpus_len - pos }
+            let k: u64 = 0u64
+            while (k < run) {
+                src[pos + k] = (((z >> ((k & 7u64) * 8u64)) ^ (pos + k)) & 0xFFu64).to_u8()
+                k += 1u64
+            }
+            pos += run
+        }
+    }
+    let comp: Vec<u8> = Vec.with_capacity(corpus_len)
+    let comp_len = lz77_compress(src.view_of(), corpus_len, mut comp)
+    let dec = std.Vec.zeroed_u8(corpus_len)
+    let dec_len = lz77_decompress(comp.view_of(), comp_len, mut dec)
+    if (dec_len != corpus_len) { return 1u8 }
+    let h: u64 = 14695981039346656037u64
+    let i: u64 = 0u64
+    while (i < corpus_len) {
+        if (dec[i] != src[i]) { return 1u8 }
+        h = fnv_step(h, dec[i])
+        i += 1u64
+    }
+    let out = "RESULT=$comp_len:$h\n"
+    try { std.sys.Stdio.write_out(std.bytes.of_str(out).view_of())? } catch { std.sys.IoError { .. } => return 1 }
+    0
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        run_13()
+    }
+}

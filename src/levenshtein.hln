@@ -10,7 +10,7 @@ import "std/str" as str
 import "std/time" as time
 import "std/map" as map
 
-const num_langs: Usize = 12
+const num_langs: Usize = 13
 const metric_token: I32 = 0
 const metric_norm_char: I32 = 1
 const metric_raw_char: I32 = 2
@@ -38,6 +38,7 @@ def get_languages() -> Array[LangInfo]
   out.push(LangInfo.new("metl", "Metal", "Metal (metal)", "metl", "Verified x86-64", 0x94A3B8))
   out.push(LangInfo.new("swt", "Sweat", "Sweat (sweat)", "swt", "Zero-libc Systems", 0xFACC15))
   out.push(LangInfo.new("hv", "HV", "HV (hvc)", "hlv", "Hardened H AOT", 0x38BDF8))
+  out.push(LangInfo.new("blood", "Blood", "Blood (blood)", "blood", "Effects/Ownership AOT", 0xA31650))
   out
 end
 
@@ -550,7 +551,7 @@ def strip_comments(text: String, lang_id: String) -> String
   hash_comments = (lang_id == "h" or lang_id == "hv" or lang_id == "metl")
   semicolon_comments = (lang_id == "aln")
   c_line_comments = (!semicolon_comments and lang_id != "h" and lang_id != "hv")
-  c_block_comments = (!semicolon_comments and lang_id != "h" and lang_id != "hv" and lang_id != "zig" and lang_id != "metl")
+  c_block_comments = (!semicolon_comments and lang_id != "h" and lang_id != "hv" and lang_id != "zig" and lang_id != "metl" and lang_id != "blood")
   nested_block = (lang_id == "rs")
   d_nested = (lang_id == "d")
   backtick_raw = (lang_id == "go" or lang_id == "d")
@@ -986,16 +987,16 @@ end
 # ---------------------------------------------------------------------------
 
 struct MdsResult
-  x: StaticArray[F64, 12]
-  y: StaticArray[F64, 12]
+  x: StaticArray[F64, 13]
+  y: StaticArray[F64, 13]
   var_exp: F64
   stress: F64
 end
 
-def compute_mds_2d(mat: StaticArray[F64, 144]) -> MdsResult
+def compute_mds_2d(mat: StaticArray[F64, 169]) -> MdsResult
   n: Usize = num_langs
-  d2 = StaticArray[F64, 144].zero()
-  row_means = StaticArray[F64, 12].zero()
+  d2 = StaticArray[F64, 169].zero()
+  row_means = StaticArray[F64, 13].zero()
   grand: F64 = 0.0
 
   i: Usize = 0
@@ -1015,8 +1016,8 @@ def compute_mds_2d(mat: StaticArray[F64, 144]) -> MdsResult
   end
   grand = grand / n.to_f64
 
-  a = StaticArray[F64, 144].zero()
-  v = StaticArray[F64, 144].zero()
+  a = StaticArray[F64, 169].zero()
+  v = StaticArray[F64, 169].zero()
   i = 0
   while i < n
     j: Usize = 0
@@ -1100,8 +1101,8 @@ def compute_mds_2d(mat: StaticArray[F64, 144]) -> MdsResult
   end
 
   # Find top 2 eigenvalues
-  eig_idx = StaticArray[Usize, 12].zero()
-  eig_val = StaticArray[F64, 12].zero()
+  eig_idx = StaticArray[Usize, 13].zero()
+  eig_val = StaticArray[F64, 13].zero()
   pos_sum: F64 = 0.0
   i = 0
   while i < n
@@ -1149,8 +1150,8 @@ def compute_mds_2d(mat: StaticArray[F64, 144]) -> MdsResult
   i1 = eig_idx[0]
   i2 = eig_idx[1]
 
-  xs = StaticArray[F64, 12].zero()
-  ys = StaticArray[F64, 12].zero()
+  xs = StaticArray[F64, 13].zero()
+  ys = StaticArray[F64, 13].zero()
   i = 0
   while i < n
     xs[i] = v[i * n + i1] * s1
@@ -1205,10 +1206,10 @@ def compute_mds_2d(mat: StaticArray[F64, 144]) -> MdsResult
 end
 
 struct MstResult
-  u: StaticArray[I32, 11]
-  v: StaticArray[I32, 11]
+  u: StaticArray[I32, 12]
+  v: StaticArray[I32, 12]
   count: I32
-  edge_mask: StaticArray[Bool, 144]
+  edge_mask: StaticArray[Bool, 169]
 end
 
 def uf_find(parent: Ptr[I32], x: I32) -> I32
@@ -1220,11 +1221,11 @@ def uf_find(parent: Ptr[I32], x: I32) -> I32
   cur
 end
 
-def compute_mst(mat: StaticArray[F64, 144]) -> MstResult
+def compute_mst(mat: StaticArray[F64, 169]) -> MstResult
   n: I32 = num_langs.to_i32
-  eu = StaticArray[I32, 66].zero()
-  ev = StaticArray[I32, 66].zero()
-  ew = StaticArray[F64, 66].zero()
+  eu = StaticArray[I32, 78].zero()
+  ev = StaticArray[I32, 78].zero()
+  ew = StaticArray[F64, 78].zero()
   ec: Usize = 0
 
   i: I32 = 0
@@ -1265,16 +1266,16 @@ def compute_mst(mat: StaticArray[F64, 144]) -> MstResult
     a += 1
   end
 
-  parent = StaticArray[I32, 12].zero()
+  parent = StaticArray[I32, 13].zero()
   k: I32 = 0
   while k < n
     parent[k.to_usize] = k
     k += 1
   end
 
-  out_u = StaticArray[I32, 11].zero()
-  out_v = StaticArray[I32, 11].zero()
-  mask = StaticArray[Bool, 144].zero()
+  out_u = StaticArray[I32, 12].zero()
+  out_v = StaticArray[I32, 12].zero()
+  mask = StaticArray[Bool, 169].zero()
   cnt: I32 = 0
 
   idx: Usize = 0
@@ -1297,9 +1298,9 @@ def compute_mst(mat: StaticArray[F64, 144]) -> MstResult
   MstResult.new(out_u, out_v, cnt, mask)
 end
 
-def compute_top2_mask(mat: StaticArray[F64, 144]) -> StaticArray[Bool, 144]
+def compute_top2_mask(mat: StaticArray[F64, 169]) -> StaticArray[Bool, 169]
   n: I32 = num_langs.to_i32
-  mask = StaticArray[Bool, 144].zero()
+  mask = StaticArray[Bool, 169].zero()
   i: I32 = 0
   while i < n
     b1: I32 = -1
@@ -1343,28 +1344,28 @@ class BenchEntry
   id: String
   desc: String
   is_mt: Bool
-  loc: StaticArray[I32, 12]
-  sloc: StaticArray[I32, 12]
-  chars: StaticArray[I32, 12]
-  tokens: StaticArray[I32, 12]
-  tok_norm: StaticArray[F64, 144]
-  tok_edits: StaticArray[I32, 144]
-  nchar_norm: StaticArray[F64, 144]
-  nchar_edits: StaticArray[I32, 144]
-  rchar_norm: StaticArray[F64, 144]
-  rchar_edits: StaticArray[I32, 144]
+  loc: StaticArray[I32, 13]
+  sloc: StaticArray[I32, 13]
+  chars: StaticArray[I32, 13]
+  tokens: StaticArray[I32, 13]
+  tok_norm: StaticArray[F64, 169]
+  tok_edits: StaticArray[I32, 169]
+  nchar_norm: StaticArray[F64, 169]
+  nchar_edits: StaticArray[I32, 169]
+  rchar_norm: StaticArray[F64, 169]
+  rchar_edits: StaticArray[I32, 169]
 
   def initialize(@id: String, @desc: String, @is_mt: Bool)
-    @loc = StaticArray[I32, 12].zero()
-    @sloc = StaticArray[I32, 12].zero()
-    @chars = StaticArray[I32, 12].zero()
-    @tokens = StaticArray[I32, 12].zero()
-    @tok_norm = StaticArray[F64, 144].zero()
-    @tok_edits = StaticArray[I32, 144].zero()
-    @nchar_norm = StaticArray[F64, 144].zero()
-    @nchar_edits = StaticArray[I32, 144].zero()
-    @rchar_norm = StaticArray[F64, 144].zero()
-    @rchar_edits = StaticArray[I32, 144].zero()
+    @loc = StaticArray[I32, 13].zero()
+    @sloc = StaticArray[I32, 13].zero()
+    @chars = StaticArray[I32, 13].zero()
+    @tokens = StaticArray[I32, 13].zero()
+    @tok_norm = StaticArray[F64, 169].zero()
+    @tok_edits = StaticArray[I32, 169].zero()
+    @nchar_norm = StaticArray[F64, 169].zero()
+    @nchar_edits = StaticArray[I32, 169].zero()
+    @rchar_norm = StaticArray[F64, 169].zero()
+    @rchar_edits = StaticArray[I32, 169].zero()
   end
 
   def norm_at(metric: I32, i: Usize, j: Usize) -> F64
@@ -1392,14 +1393,14 @@ class ScopeView
   label: String
   is_single: Bool
   bench_count: I32
-  mat: StaticArray[F64, 144]
-  edits: StaticArray[F64, 144]
+  mat: StaticArray[F64, 169]
+  edits: StaticArray[F64, 169]
   mds: MdsResult
   mst: MstResult
-  top2: StaticArray[Bool, 144]
-  lang_loc: StaticArray[I32, 12]
-  lang_tokens: StaticArray[I32, 12]
-  lang_chars: StaticArray[I32, 12]
+  top2: StaticArray[Bool, 169]
+  lang_loc: StaticArray[I32, 13]
+  lang_tokens: StaticArray[I32, 13]
+  lang_chars: StaticArray[I32, 13]
   min_dist: F64
   max_dist: F64
   mean_dist: F64
@@ -1412,14 +1413,14 @@ class ScopeView
       @label: String,
       @is_single: Bool,
       @bench_count: I32,
-      @mat: StaticArray[F64, 144],
-      @edits: StaticArray[F64, 144],
+      @mat: StaticArray[F64, 169],
+      @edits: StaticArray[F64, 169],
       @mds: MdsResult,
       @mst: MstResult,
-      @top2: StaticArray[Bool, 144],
-      @lang_loc: StaticArray[I32, 12],
-      @lang_tokens: StaticArray[I32, 12],
-      @lang_chars: StaticArray[I32, 12]
+      @top2: StaticArray[Bool, 169],
+      @lang_loc: StaticArray[I32, 13],
+      @lang_tokens: StaticArray[I32, 13],
+      @lang_chars: StaticArray[I32, 13]
     )
     @min_dist = 1000000000.0
     @max_dist = -1.0
@@ -1506,11 +1507,11 @@ class LevDataset
   end
 
   def build_scope_view(scope_idx: I32, metric: I32) -> ScopeView
-    mat = StaticArray[F64, 144].zero()
-    edits = StaticArray[F64, 144].zero()
-    locs = StaticArray[I32, 12].zero()
-    toks = StaticArray[I32, 12].zero()
-    chs = StaticArray[I32, 12].zero()
+    mat = StaticArray[F64, 169].zero()
+    edits = StaticArray[F64, 169].zero()
+    locs = StaticArray[I32, 13].zero()
+    toks = StaticArray[I32, 13].zero()
+    chs = StaticArray[I32, 13].zero()
 
     if scope_idx >= 3 and (scope_idx - 3).to_usize < @benchmarks.len
       b = @benchmarks[(scope_idx - 3).to_usize]

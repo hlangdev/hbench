@@ -1,0 +1,172 @@
+namespace bench;
+
+@overflow(wrap)
+fn splitmix_next(mut s: u64) -> u64 {
+    s = s + 0x9E3779B97F4A7C15u64
+    let z: u64 = s
+    z = (z ^ (z >> 30u64)) * 0xBF58476D1CE4E5B9u64
+    z = (z ^ (z >> 27u64)) * 0x94D049BB133111EBu64
+    z ^ (z >> 31u64)
+}
+
+@derive(Copy)
+struct Inst { op: u8, c1: u8, c2: u8, x: u16, y: u16 }
+
+fn add_state(prog: [Inst], mut list: [u16], llen: u64, mut visited: [u32], gen: u32, pc: u16) -> u64 {
+    let stack: [u16; 64] = [0u16; 64]
+    let sp: u64 = 1u64
+    stack[0u64] = pc
+    let len = llen
+    while (sp > 0u64) {
+        sp -= 1u64
+        let s: u16 = stack[sp]
+        let su: u64 = s.to_u64()
+        if (visited[su] == gen) { continue }
+        visited[su] = gen
+        let inst = prog[su]
+        if (inst.op == 3u8) {
+            stack[sp] = inst.y; sp += 1u64
+            stack[sp] = inst.x; sp += 1u64
+        } else if (inst.op == 4u8) {
+            stack[sp] = inst.x; sp += 1u64
+        } else {
+            list[len] = s
+            len += 1u64
+        }
+    }
+    len
+}
+
+fn nfa_match(prog: [Inst], line: [u8], mut visited: [u32], mut gen: u32) -> bool {
+    let cur: [u16; 29] = [0u16; 29]
+    let nxt: [u16; 29] = [0u16; 29]
+    gen += 1u32
+    let cur_len = add_state(prog, mut cur, 0u64, mut visited, gen, 0u16)
+
+    let i: u64 = 0u64
+    while (i < 64u64) {
+        let ch: u8 = line[i]
+        let nxt_len: u64 = 0u64
+        gen += 1u32
+        let k: u64 = 0u64
+        while (k < cur_len) {
+            let s: u16 = cur[k]
+            let inst = prog[s.to_u64()]
+            if (inst.op == 5u8) {
+                return true
+            } else if (inst.op == 0u8) {
+                if (ch == inst.c1) { nxt_len = add_state(prog, mut nxt, nxt_len, mut visited, gen, s + 1u16) }
+            } else if (inst.op == 1u8) {
+                if (ch >= inst.c1 && ch <= inst.c2) { nxt_len = add_state(prog, mut nxt, nxt_len, mut visited, gen, s + 1u16) }
+            } else if (inst.op == 2u8) {
+                nxt_len = add_state(prog, mut nxt, nxt_len, mut visited, gen, s + 1u16)
+            }
+            k += 1u64
+        }
+        cur_len = nxt_len
+        let m: u64 = 0u64
+        while (m < cur_len) { cur[m] = nxt[m]; m += 1u64 }
+        if (cur_len == 0u64) { return false }
+        i += 1u64
+    }
+    let k: u64 = 0u64
+    while (k < cur_len) {
+        if (prog[cur[k].to_u64()].op == 5u8) { return true }
+        k += 1u64
+    }
+    false
+}
+
+@overflow(wrap)
+fn fnv_u64(hash: u64, v: u64) -> u64 {
+    (hash ^ v) * 1099511628211u64
+}
+
+pub fn run_15() -> u8 needs { std.sys.Stdio } {
+    let prog: [Inst; 29] = [
+        Inst { op: 3u8, c1: 0u8, c2: 0u8, x: 3u16, y: 1u16 },
+        Inst { op: 2u8, c1: 0u8, c2: 0u8, x: 0u16, y: 0u16 },
+        Inst { op: 4u8, c1: 0u8, c2: 0u8, x: 0u16, y: 0u16 },
+        Inst { op: 3u8, c1: 0u8, c2: 0u8, x: 4u16, y: 8u16 },
+        Inst { op: 0u8, c1: 101u8, c2: 0u8, x: 0u16, y: 0u16 },
+        Inst { op: 0u8, c1: 114u8, c2: 0u8, x: 0u16, y: 0u16 },
+        Inst { op: 0u8, c1: 114u8, c2: 0u8, x: 0u16, y: 0u16 },
+        Inst { op: 4u8, c1: 0u8, c2: 0u8, x: 12u16, y: 0u16 },
+        Inst { op: 0u8, c1: 119u8, c2: 0u8, x: 0u16, y: 0u16 },
+        Inst { op: 0u8, c1: 97u8, c2: 0u8, x: 0u16, y: 0u16 },
+        Inst { op: 0u8, c1: 114u8, c2: 0u8, x: 0u16, y: 0u16 },
+        Inst { op: 0u8, c1: 110u8, c2: 0u8, x: 0u16, y: 0u16 },
+        Inst { op: 1u8, c1: 48u8, c2: 57u8, x: 0u16, y: 0u16 },
+        Inst { op: 3u8, c1: 0u8, c2: 0u8, x: 12u16, y: 14u16 },
+        Inst { op: 0u8, c1: 58u8, c2: 0u8, x: 0u16, y: 0u16 },
+        Inst { op: 1u8, c1: 97u8, c2: 122u8, x: 0u16, y: 0u16 },
+        Inst { op: 3u8, c1: 0u8, c2: 0u8, x: 15u16, y: 17u16 },
+        Inst { op: 3u8, c1: 0u8, c2: 0u8, x: 18u16, y: 21u16 },
+        Inst { op: 0u8, c1: 100u8, c2: 0u8, x: 0u16, y: 0u16 },
+        Inst { op: 0u8, c1: 120u8, c2: 0u8, x: 0u16, y: 0u16 },
+        Inst { op: 4u8, c1: 0u8, c2: 0u8, x: 23u16, y: 0u16 },
+        Inst { op: 0u8, c1: 118u8, c2: 0u8, x: 0u16, y: 0u16 },
+        Inst { op: 0u8, c1: 107u8, c2: 0u8, x: 0u16, y: 0u16 },
+        Inst { op: 3u8, c1: 0u8, c2: 0u8, x: 24u16, y: 26u16 },
+        Inst { op: 1u8, c1: 48u8, c2: 57u8, x: 0u16, y: 0u16 },
+        Inst { op: 4u8, c1: 0u8, c2: 0u8, x: 27u16, y: 0u16 },
+        Inst { op: 1u8, c1: 97u8, c2: 102u8, x: 0u16, y: 0u16 },
+        Inst { op: 3u8, c1: 0u8, c2: 0u8, x: 23u16, y: 28u16 },
+        Inst { op: 5u8, c1: 0u8, c2: 0u8, x: 0u16, y: 0u16 },
+    ]
+    let line: [u8; 64] = [0u8; 64]
+    let visited: [u32; 29] = [0u32; 29]
+    let gen: u32 = 0u32
+    let rng: u64 = 0xCAFEBABE12345678u64
+    let matches: u64 = 0u64
+    let checksum: u64 = 14695981039346656037u64
+    let hex = "0123456789abcdef"
+
+    let idx: u64 = 0u64
+    while (idx < 400000u64) {
+        let r0 = splitmix_next(mut rng)
+        let r1 = splitmix_next(mut rng)
+        let i: u64 = 0u64
+        while (i < 64u64) {
+            line[i] = (97u64 + ((r0 + i * 7u64 + idx) % 26u64)).to_u8()
+            i += 1u64
+        }
+        let pos: u64 = r0 & 31u64
+        let kind: u64 = (r0 >> 8u64) & 7u64
+        if (kind < 5u64) {
+            if ((kind & 1u64) == 0u64) {
+                line[pos] = 101u8; line[pos + 1u64] = 114u8; line[pos + 2u64] = 114u8; pos += 3u64
+            } else {
+                line[pos] = 119u8; line[pos + 1u64] = 97u8; line[pos + 2u64] = 114u8; line[pos + 3u64] = 110u8; pos += 4u64
+            }
+            line[pos] = (48u64 + (r1 % 10u64)).to_u8(); pos += 1u64
+            line[pos] = (48u64 + ((r1 >> 4u64) % 10u64)).to_u8(); pos += 1u64
+            if (kind == 4u64) { line[pos] = 95u8 } else { line[pos] = 58u8 }
+            pos += 1u64
+            line[pos] = 115u8; line[pos + 1u64] = 104u8; line[pos + 2u64] = 100u8; pos += 3u64
+            if ((r1 & 3u64) == 0u64) {
+                line[pos] = 100u8; line[pos + 1u64] = 120u8; pos += 2u64
+            } else if ((r1 & 3u64) == 1u64) {
+                line[pos] = 118u8; line[pos + 1u64] = 107u8; pos += 2u64
+            } else {
+                line[pos] = 103u8; line[pos + 1u64] = 108u8; pos += 2u64
+            }
+            line[pos] = hex.byte((r1 >> 8u64) & 15u64); pos += 1u64
+            line[pos] = hex.byte((r1 >> 12u64) & 15u64)
+        }
+        if (nfa_match(prog, line, mut visited, mut gen)) {
+            matches += 1u64
+            checksum = fnv_u64(checksum, idx)
+        }
+        idx += 1u64
+    }
+    let out = "RESULT=$matches:$checksum\n"
+    try { std.sys.Stdio.write_out(std.bytes.of_str(out).view_of())? } catch { std.sys.IoError { .. } => return 1 }
+    0
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        run_15()
+    }
+}
