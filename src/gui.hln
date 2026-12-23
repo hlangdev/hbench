@@ -89,12 +89,12 @@ class GuiState
   should_quit: Bool
   anim_active: Bool
   dirty: Bool
-  nx: StaticArray[F64, 13]
-  ny: StaticArray[F64, 13]
-  vx: StaticArray[F64, 13]
-  vy: StaticArray[F64, 13]
-  tx: StaticArray[F64, 13]
-  ty: StaticArray[F64, 13]
+  nx: StaticArray[F64, 18]
+  ny: StaticArray[F64, 18]
+  vx: StaticArray[F64, 18]
+  vy: StaticArray[F64, 18]
+  tx: StaticArray[F64, 18]
+  ty: StaticArray[F64, 18]
   graph_w: I32
   graph_h: I32
   layout_initialized: Bool
@@ -130,12 +130,12 @@ class GuiState
     @should_quit = false
     @anim_active = false
     @dirty = true
-    @nx = StaticArray[F64, 13].zero()
-    @ny = StaticArray[F64, 13].zero()
-    @vx = StaticArray[F64, 13].zero()
-    @vy = StaticArray[F64, 13].zero()
-    @tx = StaticArray[F64, 13].zero()
-    @ty = StaticArray[F64, 13].zero()
+    @nx = StaticArray[F64, 18].zero()
+    @ny = StaticArray[F64, 18].zero()
+    @vx = StaticArray[F64, 18].zero()
+    @vy = StaticArray[F64, 18].zero()
+    @tx = StaticArray[F64, 18].zero()
+    @ty = StaticArray[F64, 18].zero()
     @graph_w = 748
     @graph_h = 560
     @layout_initialized = false
@@ -200,6 +200,16 @@ def lang_short_code(idx: I32) -> String
     return "HV"
   elsif idx == 12
     return "Bld"
+  elsif idx == 13
+    return "C++"
+  elsif idx == 14
+    return "Scl"
+  elsif idx == 15
+    return "Py"
+  elsif idx == 16
+    return "Rb"
+  elsif idx == 17
+    return "PHP"
   end
   "Aln"
 end
@@ -246,8 +256,8 @@ def compute_layout_targets(st: GuiState) -> Void
     c_mx = st.view.mds.x[cidx]
     c_my = st.view.mds.y[cidx]
 
-    other_idx = StaticArray[Usize, 12].zero()
-    other_ang = StaticArray[F64, 12].zero()
+    other_idx = StaticArray[Usize, 17].zero()
+    other_ang = StaticArray[F64, 17].zero()
     cnt: Usize = 0
     i: Usize = 0
     while i < n
@@ -1286,8 +1296,8 @@ def render_inspector_tab(u: Ui, st: GuiState) -> Void
   u.muted_label("Ranked neighbors from #{fl.name} (click row to compare):")
 
   # Sort the 8 neighbors by distance ascending
-  peer_idx = StaticArray[Usize, 12].zero()
-  peer_d = StaticArray[F64, 12].zero()
+  peer_idx = StaticArray[Usize, 17].zero()
+  peer_d = StaticArray[F64, 17].zero()
   pc: Usize = 0
   j: Usize = 0
   while j < n
@@ -1370,7 +1380,7 @@ end
 
 def render_matrix_tab(u: Ui, st: GuiState) -> Void
   n = lev.num_langs
-  u.muted_label("9x9 Pairwise Matrix - hover to highlight, click to inspect pair")
+  u.muted_label("#{n}x#{n} Pairwise Matrix - hover to highlight, click to inspect pair")
 
   m_box = u.allocate(0, 260)
   canvas_fill_rounded_rect(&u.canvas, m_box, 8, u.theme.input_bg, 1, u.theme.panel_border)
@@ -1446,8 +1456,8 @@ def render_matrix_tab(u: Ui, st: GuiState) -> Void
   end
 
   # Sort languages by size ascending
-  ord = StaticArray[Usize, 13].zero()
-  vals = StaticArray[I32, 13].zero()
+  ord = StaticArray[Usize, 18].zero()
+  vals = StaticArray[I32, 18].zero()
   max_v: I32 = 1
   k: Usize = 0
   while k < n

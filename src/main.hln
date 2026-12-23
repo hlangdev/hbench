@@ -34,7 +34,7 @@ def print_usage() -> Void
   puts("  hlbench menu                       Force interactive terminal menu")
   puts("")
   puts("Run flags:")
-  puts("  --langs c,zig,rs,d,v,go,cs,h,hv,aln,metl,swt,blood,fire Comma-separated languages")
+  puts("  --langs c,cpp,zig,rs,d,v,go,cs,scala,h,hv,aln,metl,swt,blood,py,rb,php,fire")
   puts("  --cc gcc|clang                C compiler binary (default: gcc)")
   puts("  --warmup N                    Warmup runs per binary (default: 1)")
   puts("  --runs N                      Timed runs per binary (default: 5)")
@@ -140,7 +140,7 @@ def run_interactive_menu(root_dir: String) -> I32
   reader = io.BufReader.new(fs.stdin_file())
   defer reader.close()
 
-  puts("hlbench — Cross-Language Benchmark Suite (20 benchmarks x 13 languages)")
+  puts("hlbench — Cross-Language Benchmark Suite (20 benchmarks x 18 languages)")
   puts("")
   puts("  [1] Run all benchmarks (01..20)")
   puts("  [2] Run single-threaded suite (01..15)")
@@ -429,7 +429,7 @@ def main() -> I32
     print_usage()
     return 0
   elsif cmd == "-v" or cmd == "--version"
-    puts("hlbench 0.4.0")
+    puts("hlbench 0.5.0")
     return 0
   elsif cmd == "menu"
     return run_interactive_menu(root_dir)

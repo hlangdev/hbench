@@ -48,6 +48,11 @@ class RunOptions
     @langs.push("metl")
     @langs.push("swt")
     @langs.push("blood")
+    @langs.push("cpp")
+    @langs.push("scala")
+    @langs.push("py")
+    @langs.push("rb")
+    @langs.push("php")
     @targets = Array[String].new()
     @warmup = 1
     @runs = 5
@@ -77,6 +82,16 @@ class DotnetInfo
     @tfm = "net10.0"
     @fw_ver = "10.0.0"
     @refs = Array[String].new()
+  end
+end
+
+class ScalaInfo
+  found: Bool
+  cp: String
+
+  def initialize()
+    @found = false
+    @cp = ""
   end
 end
 
@@ -246,12 +261,21 @@ def print_benchmark_list(root_dir: String) -> Void
     i += 1
   end
   puts("\nTotal: #{names.len} benchmarks (ST: 01-15, MT: 16-20)")
-  puts("Languages: c,zig,rs,d,v,go,cs,h,hv,aln,metl,swt,blood,fire")
+  puts("Languages: c,cpp,zig,rs,d,v,go,cs,scala,h,hv,aln,metl,swt,blood,py,rb,php,fire")
+end
+
+def cxx_tool(cc: String) -> String
+  if str.contains(cc, "clang")
+    return "clang++"
+  end
+  "g++"
 end
 
 def lang_tool(lang: String, cc: String) -> String
   if lang == "c"
     return cc
+  elsif lang == "cpp"
+    return cxx_tool(cc)
   elsif lang == "zig"
     return "zig"
   elsif lang == "rs"
@@ -264,6 +288,8 @@ def lang_tool(lang: String, cc: String) -> String
     return "go"
   elsif lang == "cs"
     return "dotnet"
+  elsif lang == "scala"
+    return "scalac"
   elsif lang == "h"
     return "hlc"
   elsif lang == "hv"
@@ -276,6 +302,12 @@ def lang_tool(lang: String, cc: String) -> String
     return "metal"
   elsif lang == "swt"
     return "sweat"
+  elsif lang == "py"
+    return "python3"
+  elsif lang == "rb"
+    return "ruby"
+  elsif lang == "php"
+    return "php"
   elsif lang == "fire"
     return "fire"
   end
@@ -294,6 +326,8 @@ end
 def lang_label(lang: String, cc: String) -> String
   if lang == "c"
     return "C (#{cc})"
+  elsif lang == "cpp"
+    return "C++ (#{cxx_tool(cc)})"
   elsif lang == "zig"
     return "Zig (zig)"
   elsif lang == "rs"
@@ -306,6 +340,8 @@ def lang_label(lang: String, cc: String) -> String
     return "Go (go)"
   elsif lang == "cs"
     return "C# (.NET)"
+  elsif lang == "scala"
+    return "Scala (scalac)"
   elsif lang == "h"
     return "H (hlc)"
   elsif lang == "hv"
@@ -318,6 +354,12 @@ def lang_label(lang: String, cc: String) -> String
     return "Metal (metal)"
   elsif lang == "swt"
     return "Sweat (sweat)"
+  elsif lang == "py"
+    return "Python (python3)"
+  elsif lang == "rb"
+    return "Ruby (ruby)"
+  elsif lang == "php"
+    return "PHP (php)"
   elsif lang == "fire"
     return "Fire (fire)"
   end
@@ -456,6 +498,119 @@ def find_dotnet_info() -> DotnetInfo
   info
 end
 
+def add_scala_lib_jars(dir: String, jars: Array[String]) -> Void
+  if !fs.is_dir(dir)
+    return
+  end
+  match fs.list_names(dir)
+  when .ok(names)
+    lev.sort_strings(names)
+    i: Usize = 0
+    while i < names.len
+      nm = names[i]
+      if str.ends_with(nm, ".jar") and (str.starts_with(nm, "scala3-library") or str.starts_with(nm, "scala-library")) and !str.contains(nm, "sources") and !str.contains(nm, "javadoc")
+        full = path.join(dir, nm)
+        if !contains_str(jars, full)
+          jars.push(full)
+        end
+      end
+      i += 1
+    end
+  when .err(_)
+  end
+end
+
+def extract_exec_launcher_root(bin_path: String) -> String
+  txt_opt = fs.read_file(bin_path)
+  if txt_opt == nil
+    return ""
+  end
+  lim = txt_opt.len
+  if lim > 512
+    lim = 512
+  end
+  head = txt_opt.slice(0, lim).to_string
+  pos_opt = str.index_of(head, "exec \"")
+  if pos_opt == nil
+    return ""
+  end
+  start = pos_opt + 6
+  rest = head.slice(start, head.len).to_string
+  end_opt = str.index_of(rest, "\"")
+  if end_opt == nil
+    return ""
+  end
+  target = rest.slice(0, end_opt).to_string
+  path.dirname(path.dirname(target))
+end
+
+def find_scala_info() -> ScalaInfo
+  info = ScalaInfo.new()
+  if process.look_path("java") == nil
+    return info
+  end
+  roots = Array[String].new()
+  sc_opt = process.look_path("scalac")
+  if sc_opt != nil
+    match fs.realpath(sc_opt)
+    when .ok(rp)
+      roots.push(path.dirname(path.dirname(rp)))
+    when .err(_)
+    end
+    lr = extract_exec_launcher_root(sc_opt)
+    if lr.len > 0
+      roots.push(lr)
+    end
+  end
+  s_opt = process.look_path("scala")
+  if s_opt != nil
+    match fs.realpath(s_opt)
+    when .ok(rp2)
+      roots.push(path.dirname(path.dirname(rp2)))
+    when .err(_)
+    end
+    lr2 = extract_exec_launcher_root(s_opt)
+    if lr2.len > 0
+      roots.push(lr2)
+    end
+  end
+  roots.push("/usr/share/scala")
+  roots.push("/usr/lib/scala")
+
+  ri: Usize = 0
+  while ri < roots.len
+    r = roots[ri]
+    jars = Array[String].new()
+    add_scala_lib_jars(path.join(r, "lib"), jars)
+    m2 = path.join(path.join(path.join(r, "maven2"), "org"), "scala-lang")
+    if fs.is_dir(m2)
+      arts = ["scala3-library_3", "scala-library"]
+      ai: Usize = 0
+      while ai < arts.len
+        adir = path.join(m2, arts[ai])
+        if fs.is_dir(adir)
+          match fs.list_names(adir)
+          when .ok(vers)
+            lev.sort_strings(vers)
+            if vers.len > 0
+              add_scala_lib_jars(path.join(adir, vers[vers.len - 1]), jars)
+            end
+          when .err(_)
+          end
+        end
+        ai += 1
+      end
+    end
+    if jars.len > 0
+      info.found = true
+      info.cp = str.join(jars, ":")
+      return info
+    end
+    ri += 1
+  end
+  info
+end
+
 def extract_result_line(stdout_txt: String) -> String
   lines = str.split(stdout_txt, '\n')
   res = ""
@@ -588,6 +743,14 @@ end
 def output_bin_path(lang: String, out_bin: String) -> String
   if lang == "cs"
     return "#{out_bin}.dll"
+  elsif lang == "scala"
+    return "#{out_bin}.jar"
+  elsif lang == "py"
+    return "#{out_bin}.pyc"
+  elsif lang == "rb"
+    return "#{out_bin}.rb"
+  elsif lang == "php"
+    return "#{out_bin}.php"
   end
   out_bin
 end
@@ -656,6 +819,14 @@ def compile_bench_lang_timed(lang: String, cc: String, src: String, out_bin: Str
     argv.push("-lm")
     argv.push("-o")
     argv.push(out_bin)
+  elsif lang == "cpp"
+    argv.push("-O3")
+    argv.push("-std=c++20")
+    argv.push("-pthread")
+    argv.push(src)
+    argv.push("-lm")
+    argv.push("-o")
+    argv.push(out_bin)
   elsif lang == "zig"
     zcache = path.join(fs.temp_dir(), "hbench_zigcache")
     argv.push("build-exe")
@@ -713,6 +884,34 @@ def compile_bench_lang_timed(lang: String, cc: String, src: String, out_bin: Str
       ri += 1
     end
     argv.push(src)
+  elsif lang == "scala"
+    argv.push("-d")
+    argv.push("#{out_bin}.jar")
+    argv.push(src)
+  elsif lang == "py"
+    argv.push("-O")
+    argv.push("-c")
+    argv.push("import py_compile, sys; py_compile.compile(sys.argv[1], cfile=sys.argv[2], doraise=True)")
+    argv.push(src)
+    argv.push("#{out_bin}.pyc")
+  elsif lang == "rb"
+    content_opt = fs.read_file(src)
+    if content_opt == nil
+      process.eputs("  [rb] cannot read #{src}")
+      return false
+    end
+    _ = fs.write_file("#{out_bin}.rb", content_opt)
+    argv.push("-c")
+    argv.push("#{out_bin}.rb")
+  elsif lang == "php"
+    content_opt = fs.read_file(src)
+    if content_opt == nil
+      process.eputs("  [php] cannot read #{src}")
+      return false
+    end
+    _ = fs.write_file("#{out_bin}.php", content_opt)
+    argv.push("-l")
+    argv.push("#{out_bin}.php")
   elsif lang == "h"
     argv.push("-O3")
     argv.push(src)
@@ -806,12 +1005,44 @@ struct RunSample
   err_msg: String
 end
 
-def exec_bench_lang(lang: String, out_bin: String) -> RunSample
+def exec_bench_lang(lang: String, out_bin: String, sc: ScalaInfo) -> RunSample
   prog = out_bin
   argv = Array[String].new()
   if lang == "cs"
     prog = "dotnet"
     argv.push("#{out_bin}.dll")
+  elsif lang == "scala"
+    if sc.found
+      prog = "java"
+      argv.push("-cp")
+      argv.push("#{out_bin}.jar:#{sc.cp}")
+      argv.push("Bench")
+    else
+      prog = "scala"
+      argv.push("run")
+      argv.push("--jar")
+      argv.push("#{out_bin}.jar")
+      argv.push("--main-class")
+      argv.push("Bench")
+    end
+  elsif lang == "py"
+    prog = "python3"
+    argv.push("-O")
+    argv.push("#{out_bin}.pyc")
+  elsif lang == "rb"
+    prog = "ruby"
+    argv.push("#{out_bin}.rb")
+  elsif lang == "php"
+    prog = "php"
+    argv.push("-d")
+    argv.push("opcache.enable_cli=1")
+    argv.push("-d")
+    argv.push("opcache.jit=tracing")
+    argv.push("-d")
+    argv.push("opcache.jit_buffer_size=64M")
+    argv.push("-d")
+    argv.push("memory_limit=-1")
+    argv.push("#{out_bin}.php")
   end
 
   t0 = time.monotonic_ns()
@@ -1525,6 +1756,7 @@ def run_benchmarks(opts: RunOptions) -> I32
   build_dir = path.join(opts.root_dir, "build")
   _ = fs.mkdir_all(build_dir)
   dn = find_dotnet_info()
+  sc = find_scala_info()
 
   cpu_model = cpu_model_name()
   puts("Platform : #{env.os_name()} #{env.arch_name()}")
@@ -1539,6 +1771,8 @@ def run_benchmarks(opts: RunOptions) -> I32
     ver_arg = "--version"
     if lang == "v" or lang == "go" or lang == "zig"
       ver_arg = "version"
+    elsif lang == "scala"
+      ver_arg = "-version"
     elsif lang == "aln"
       ver_arg = "--help"
     end
@@ -1715,7 +1949,7 @@ def run_benchmarks(opts: RunOptions) -> I32
     li = 0
     while li < opts.langs.len
       lang = opts.langs[li]
-      sample = exec_bench_lang(lang, bins[li])
+      sample = exec_bench_lang(lang, bins[li], sc)
       if !sample.ok
         process.eputs("  [#{lang}] RUN FAILED: #{sample.err_msg}")
         parity_ok = false
@@ -1780,7 +2014,7 @@ def run_benchmarks(opts: RunOptions) -> I32
       while w < opts.warmup
         li = 0
         while li < opts.langs.len
-          _ = exec_bench_lang(opts.langs[li], bins[li])
+          _ = exec_bench_lang(opts.langs[li], bins[li], sc)
           li += 1
         end
         w += 1
@@ -1790,7 +2024,7 @@ def run_benchmarks(opts: RunOptions) -> I32
         li = 0
         while li < opts.langs.len
           if ok_by_lang[li]
-            s = exec_bench_lang(opts.langs[li], bins[li])
+            s = exec_bench_lang(opts.langs[li], bins[li], sc)
             if !s.ok or s.result_line != canonical
               process.eputs("  [#{opts.langs[li]}] NONDETERMINISTIC OR FAILED: #{s.result_line} (#{s.err_msg})")
               failures += 1
@@ -1815,12 +2049,12 @@ def run_benchmarks(opts: RunOptions) -> I32
         lang = opts.langs[li]
         w: I32 = 1
         while w < opts.warmup
-          _ = exec_bench_lang(lang, bins[li])
+          _ = exec_bench_lang(lang, bins[li], sc)
           w += 1
         end
         r: I32 = 0
         while r < opts.runs
-          s = exec_bench_lang(lang, bins[li])
+          s = exec_bench_lang(lang, bins[li], sc)
           if !s.ok or s.result_line != canonical
             process.eputs("  [#{lang}] NONDETERMINISTIC OR FAILED: #{s.result_line} (#{s.err_msg})")
             failures += 1
@@ -2044,7 +2278,7 @@ def parse_langs_csv(raw: String) -> Array[String]
 end
 
 def prompt_run_settings(reader: io.BufReader, opts: RunOptions) -> Bool
-  l_opt = read_prompt(reader, "Languages [c,zig,rs,d,v,go,cs,h,hv,aln,metl,swt,blood,fire]: ")
+  l_opt = read_prompt(reader, "Languages [c,cpp,zig,rs,d,v,go,cs,scala,h,hv,aln,metl,swt,blood,py,rb,php,fire]: ")
   if l_opt == nil
     return false
   end

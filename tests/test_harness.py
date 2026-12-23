@@ -126,6 +126,42 @@ class TestHbenchHarness(unittest.TestCase):
         self.assertIn("parity   : OK (RESULT=5761455:17422162)", proc.stdout)
         self.assertIn("parity   : OK (RESULT=2000000:148533203)", proc.stdout)
 
+    def test_run_py_check_only_with_cpp_scala_py_rb_php(self) -> None:
+        langs = ["c"]
+        if shutil.which("g++"):
+            langs.append("cpp")
+        if shutil.which("scalac"):
+            langs.append("scala")
+        if shutil.which("python3"):
+            langs.append("py")
+        if shutil.which("ruby"):
+            langs.append("rb")
+        if shutil.which("php"):
+            langs.append("php")
+        if len(langs) == 1:
+            self.skipTest("requires at least one of g++, scalac, python3, ruby, php in PATH")
+        proc = subprocess.run(
+            [
+                sys.executable,
+                str(SCRIPTS_DIR / "run.py"),
+                "--langs",
+                ",".join(langs),
+                "--only",
+                "01_sieve",
+                "--only",
+                "03_matmul",
+                "--check-only",
+            ],
+            cwd=ROOT,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + "\n" + proc.stderr)
+        self.assertIn("parity   : OK (RESULT=5761455:17422162)", proc.stdout)
+        self.assertIn("parity   : OK (RESULT=26242188:15750000)", proc.stdout)
+
     def test_chart_generation_cli(self) -> None:
         import json
         import tempfile

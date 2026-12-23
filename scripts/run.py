@@ -232,8 +232,53 @@ def find_dotnet_csc() -> tuple[str | None, list[str]]:
     return None, []
 
 
+def find_scala_cp() -> str | None:
+    if not shutil.which("java"):
+        return None
+    roots: list[Path] = []
+    for name in ("scalac", "scala"):
+        bin_p = shutil.which(name)
+        if not bin_p:
+            continue
+        p = Path(bin_p)
+        try:
+            roots.append(p.resolve().parent.parent)
+        except OSError:
+            pass
+        try:
+            raw = p.read_bytes()[:512].decode("latin-1", errors="ignore")
+            m = re.search(r'exec\s+"([^"]+)"', raw)
+            if m:
+                roots.append(Path(m.group(1)).parent.parent)
+        except OSError:
+            pass
+    roots.extend([Path("/usr/share/scala"), Path("/usr/lib/scala")])
+    for root in roots:
+        jars: list[str] = []
+        lib_dir = root / "lib"
+        if lib_dir.is_dir():
+            for jf in sorted(lib_dir.glob("scala*.jar")):
+                if (jf.name.startswith("scala3-library") or jf.name.startswith("scala-library")) and "sources" not in jf.name and "javadoc" not in jf.name:
+                    jars.append(str(jf))
+        m2 = root / "maven2" / "org" / "scala-lang"
+        if m2.is_dir():
+            for art in ("scala3-library_3", "scala-library"):
+                adir = m2 / art
+                if adir.is_dir():
+                    vers = sorted(d for d in adir.iterdir() if d.is_dir())
+                    if vers:
+                        for jf in sorted(vers[-1].glob("*.jar")):
+                            if "sources" not in jf.name and "javadoc" not in jf.name:
+                                jars.append(str(jf))
+        if jars:
+            return ":".join(dict.fromkeys(jars))
+    return None
+
+
 def get_lang_specs(cc: str) -> dict[str, dict]:
+    cxx = "clang++" if "clang" in cc else "g++"
     csc_dll, cs_refs = find_dotnet_csc()
+    scala_cp = find_scala_cp()
     cs_tfm = "net10.0"
     cs_fw_ver = "10.0.0"
     if cs_refs:
@@ -284,6 +329,14 @@ def get_lang_specs(cc: str) -> dict[str, dict]:
             "tool": cc,
             "version_cmd": [cc, "--version"],
             "compile": lambda src, out: [cc, "-O3", "-std=c11", "-pthread", str(src), "-lm", "-o", str(out)],
+            "run": lambda src, out: [str(out)],
+        },
+        "cpp": {
+            "label": f"C++ ({cxx})",
+            "ext": "cpp",
+            "tool": cxx,
+            "version_cmd": [cxx, "--version"],
+            "compile": lambda src, out: [cxx, "-O3", "-std=c++20", "-pthread", str(src), "-lm", "-o", str(out)],
             "run": lambda src, out: [str(out)],
         },
         "zig": {
@@ -413,6 +466,60 @@ def get_lang_specs(cc: str) -> dict[str, dict]:
             "version_cmd": ["blood", "--version"],
             "compile": build_blood,
             "run": lambda src, out: [str(out)],
+        },
+        "scala": {
+            "label": "Scala (scalac)",
+            "ext": "scala",
+            "tool": "scalac",
+            "version_cmd": ["scalac", "-version"],
+            "compile": lambda src, out: ["scalac", "-d", str(out.with_suffix(".jar")), str(src)],
+            "run": lambda src, out: (
+                ["java", "-cp", f"{out.with_suffix('.jar')}:{scala_cp}", "Bench"]
+                if scala_cp
+                else ["scala", "run", "--jar", str(out.with_suffix(".jar")), "--main-class", "Bench"]
+            ),
+        },
+        "py": {
+            "label": "Python (python3)",
+            "ext": "py",
+            "tool": "python3",
+            "version_cmd": ["python3", "--version"],
+            "compile": lambda src, out: [
+                "python3",
+                "-O",
+                "-c",
+                "import py_compile, sys; py_compile.compile(sys.argv[1], cfile=sys.argv[2], doraise=True)",
+                str(src),
+                str(out.with_suffix(".pyc")),
+            ],
+            "run": lambda src, out: ["python3", "-O", str(out.with_suffix(".pyc"))],
+        },
+        "rb": {
+            "label": "Ruby (ruby)",
+            "ext": "rb",
+            "tool": "ruby",
+            "version_cmd": ["ruby", "--version"],
+            "compile": lambda src, out: ["ruby", "-c", str(src)],
+            "run": lambda src, out: ["ruby", str(src)],
+        },
+        "php": {
+            "label": "PHP (php)",
+            "ext": "php",
+            "tool": "php",
+            "version_cmd": ["php", "--version"],
+            "compile": lambda src, out: ["php", "-l", str(src)],
+            "run": lambda src, out: [
+                "php",
+                "-d",
+                "opcache.enable_cli=1",
+                "-d",
+                "opcache.jit=tracing",
+                "-d",
+                "opcache.jit_buffer_size=64M",
+                "-d",
+                "memory_limit=-1",
+                str(src),
+            ],
         },
     }
 
@@ -578,8 +685,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Run hbench cross-language benchmark suite.")
     parser.add_argument(
         "--langs",
-        default="c,zig,rs,d,v,go,cs,h,hv,aln,metl,swt,blood",
-        help="Comma-separated languages (c,zig,rs,d,v,go,cs,h,hv,aln,metl,swt,blood,fire)",
+        default="c,cpp,zig,rs,d,v,go,cs,scala,h,hv,aln,metl,swt,blood,py,rb,php",
+        help="Comma-separated languages (c,cpp,zig,rs,d,v,go,cs,scala,h,hv,aln,metl,swt,blood,py,rb,php,fire)",
     )
     parser.add_argument("--cc", default="gcc", help="C compiler binary (default: gcc)")
     parser.add_argument(
