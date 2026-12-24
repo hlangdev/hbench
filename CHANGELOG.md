@@ -4,6 +4,9 @@ All notable changes and recorded benchmark samples for `hbench` are documented i
 
 ## [Unreleased]
 
+### Added
+- Native GUI (`hlbench gui` / `hlbench-gui`): Added `--theme <name>` CLI option and live header theme cycling across all 11 presets (`dark`, `light`, `midnight`, `warm-paper`, `high-contrast`, `cinema`, `bauhaus`, `linen`, `telemetry`, `bento`, `monochrome`), with theme-driven graph canvas background and corner radius (`src/gui.hln`, `src/main.hln`, `src/gui_main.hln`).
+
 ### Changed
 - Check runtime results against fixed reference outputs (`benchmarks/expected.json`), including single-language runs, rejecting missing or duplicate `RESULT=` lines and checking additional warmup results as well as timed results.
 - Rotate interleaved cold-process timing order by default in both runners (`--interleave`); retain consecutive sampling through `--grouped`. Record the measurement boundary, verification and additional warmup counts, and scheduling policy in JSON.

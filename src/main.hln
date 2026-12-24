@@ -324,10 +324,21 @@ def run_gui_cmd(root_dir: String, argv: Array[String], start_idx: Usize) -> I32
   while i < argv.len
     arg = argv[i]
     if arg == "-h" or arg == "--help"
-      puts("Usage: hlbench gui [--dir <path>] [--metric token|norm|raw] [--layout force|mds|radial] [--light] [--headless [<ppm>]] [--backend auto|wayland|x11]")
+      puts("Usage: hlbench gui [--dir <path>] [--metric token|norm|raw] [--layout force|mds|radial] [--theme <name>] [--light] [--headless [<ppm>]] [--backend auto|wayland|x11]")
+      puts("Themes: #{gui.gui_theme_list_help()}")
       return 0
     elsif arg == "--light"
       cfg.dark_mode = false
+      cfg.theme_idx = 1
+    elsif arg == "--theme" and i + 1 < argv.len
+      i += 1
+      ti = gui.gui_theme_index_from_name(argv[i])
+      if ti < 0
+        process.eputs("hlbench gui: invalid theme '#{argv[i]}' (expected #{gui.gui_theme_list_help()})")
+        return 2
+      end
+      cfg.theme_idx = ti
+      cfg.dark_mode = gui.gui_theme_is_dark(ti)
     elsif arg == "--dir" and i + 1 < argv.len
       i += 1
       cfg.root_dir = argv[i]

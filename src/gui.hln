@@ -39,6 +39,7 @@ class GuiConfig
   max_frames: I32
   backend: DisplayBackend
   dark_mode: Bool
+  theme_idx: I32
   initial_metric: I32
   initial_layout: I32
   initial_tab: I32
@@ -50,6 +51,7 @@ class GuiConfig
     @max_frames = 0
     @backend = DisplayBackend.auto
     @dark_mode = true
+    @theme_idx = -1
     @initial_metric = lev.metric_token
     @initial_layout = layout_force
     @initial_tab = 0
@@ -60,6 +62,7 @@ class GuiState
   ds: lev.LevDataset
   view: lev.ScopeView
   dark_mode: Bool
+  theme_idx: I32
   backend_label: String
   metric: I32
   scope_idx: I32
@@ -100,7 +103,15 @@ class GuiState
   layout_initialized: Bool
 
   def initialize(@ds: lev.LevDataset, cfg: GuiConfig)
-    @dark_mode = cfg.dark_mode
+    ti = cfg.theme_idx
+    if ti < 0
+      ti = 0
+      if !cfg.dark_mode
+        ti = 1
+      end
+    end
+    @theme_idx = ti % gui_theme_count()
+    @dark_mode = gui_theme_by_index(@theme_idx).is_dark
     @backend_label = "Headless"
     @metric = cfg.initial_metric
     @scope_idx = 0
@@ -623,19 +634,13 @@ def render_graph_canvas(u: Ui, st: GuiState, box: Rect) -> Void
     step_graph_physics(st)
   end
 
-  # Background & subtle dot grid
-  bg_col = color_from_hex(0x0B0F17)
-  dot_col = rgba(148, 163, 184, 34)
-  ring_col = rgba(148, 163, 184, 65)
-  pill_bg = rgba(15, 21, 33, 232)
-  if !st.dark_mode
-    bg_col = color_from_hex(0xF8FAFC)
-    dot_col = rgba(15, 23, 42, 32)
-    ring_col = rgba(15, 23, 42, 52)
-    pill_bg = rgba(255, 255, 255, 238)
-  end
+  # Background & subtle dot grid driven by active theme
+  bg_col = u.theme.input_bg
+  dot_col = color_with_alpha(u.theme.text_muted, 38)
+  ring_col = color_with_alpha(u.theme.text_muted, 65)
+  pill_bg = color_with_alpha(u.theme.panel_bg, 236)
 
-  canvas_fill_rounded_rect(&u.canvas, box, 10, bg_col, 1, u.theme.panel_border)
+  canvas_fill_rounded_rect(&u.canvas, box, gui_theme_radius(u.theme, 10), bg_col, 1, u.theme.panel_border)
   canvas_push_clip(&u.canvas, Rect.new(box.x + 1, box.y + 1, box.w - 2, box.h - 2))
 
   gy = box.y + 18
@@ -1603,6 +1608,213 @@ def render_benchmarks_tab(u: Ui, st: GuiState) -> Void
   canvas_pop_clip(&u.canvas)
 end
 
+def gui_theme_count() -> I32
+  11
+end
+
+def gui_theme_radius(th: Theme, max_rad: I32) -> I32
+  r = th.corner_radius
+  if r < 0
+    r = 0
+  end
+  if r > max_rad
+    r = max_rad
+  end
+  r
+end
+
+def gui_theme_list_help() -> String
+  "dark|light|midnight|warm-paper|high-contrast|cinema|bauhaus|linen|telemetry|bento|monochrome"
+end
+
+def gui_theme_name(idx: I32) -> String
+  n = gui_theme_count()
+  m = idx % n
+  if m < 0
+    m = m + n
+  end
+  if m == 0
+    return "Dark"
+  elsif m == 1
+    return "Light"
+  elsif m == 2
+    return "Midnight"
+  elsif m == 3
+    return "Warm Paper"
+  elsif m == 4
+    return "High Contrast"
+  elsif m == 5
+    return "Cinema"
+  elsif m == 6
+    return "Bauhaus"
+  elsif m == 7
+    return "Linen"
+  elsif m == 8
+    return "Telemetry"
+  elsif m == 9
+    return "Bento"
+  end
+  "Monochrome"
+end
+
+def gui_theme_index_from_name(name: String) -> I32
+  s = str.to_lower(str.trim(name))
+  if s == "dark" or s == "slate"
+    return 0
+  elsif s == "light"
+    return 1
+  elsif s == "midnight"
+    return 2
+  elsif s == "warm-paper" or s == "warm_paper" or s == "paper" or s == "warm"
+    return 3
+  elsif s == "high-contrast" or s == "high_contrast" or s == "hc" or s == "contrast"
+    return 4
+  elsif s == "cinema" or s == "grading"
+    return 5
+  elsif s == "bauhaus" or s == "swiss" or s == "neo-swiss"
+    return 6
+  elsif s == "linen" or s == "espresso" or s == "warm-linen"
+    return 7
+  elsif s == "telemetry" or s == "aerospace" or s == "f1"
+    return 8
+  elsif s == "bento" or s == "jewel"
+    return 9
+  elsif s == "monochrome" or s == "mono" or s == "leica"
+    return 10
+  end
+  -1
+end
+
+def gui_theme_by_index(idx: I32) -> Theme
+  n = gui_theme_count()
+  m = idx % n
+  if m < 0
+    m = m + n
+  end
+  if m == 0
+    return theme_dark()
+  elsif m == 1
+    return theme_light()
+  elsif m == 2
+    return Theme.new(
+      color_from_hex(0x0B0F19), color_from_hex(0x0F172A),
+      color_from_hex(0x151D2F), color_from_hex(0x1A243A),
+      color_from_hex(0x26334D), rgba(255, 255, 255, 20),
+      color_from_hex(0xF8FAFC), color_from_hex(0x94A3B8),
+      color_from_hex(0x38BDF8), color_from_hex(0x818CF8),
+      color_from_hex(0x7DD3FC), color_from_hex(0x0284C7),
+      color_from_hex(0x08101C), color_from_hex(0x1B263B),
+      color_from_hex(0x25334F), color_from_hex(0x131C2E),
+      color_from_hex(0x0D1322), color_from_hex(0x38BDF8),
+      color_from_hex(0x34D399), color_from_hex(0xFBBF24),
+      color_from_hex(0xFB7185), rgba(2, 6, 23, 135), 10, true
+    )
+  elsif m == 3
+    return Theme.new(
+      color_from_hex(0xFAF7F2), color_from_hex(0xF2ECE2),
+      color_from_hex(0xFFFFFF), color_from_hex(0xFDFBF7),
+      color_from_hex(0xE2D9CC), rgba(255, 255, 255, 230),
+      color_from_hex(0x1F1915), color_from_hex(0x6B6056),
+      color_from_hex(0x2E6F40), color_from_hex(0x3D8B55),
+      color_from_hex(0x245933), color_from_hex(0x1B4527),
+      color_from_hex(0xFFFFFF), color_from_hex(0xF4EFE6),
+      color_from_hex(0xEAE2D4), color_from_hex(0xDFD5C5),
+      color_from_hex(0xF7F3EC), color_from_hex(0x2E6F40),
+      color_from_hex(0x2E6F40), color_from_hex(0xC87A28),
+      color_from_hex(0xC24B36), rgba(31, 25, 21, 26), 10, false
+    )
+  elsif m == 4
+    return theme_high_contrast()
+  elsif m == 5
+    return Theme.new(
+      color_from_hex(0x0D0E11), color_from_hex(0x121317),
+      color_from_hex(0x16171C), color_from_hex(0x1C1D22),
+      color_from_hex(0x2A2B30), rgba(255, 255, 255, 16),
+      color_from_hex(0xE3E2E6), color_from_hex(0x9B9AA3),
+      color_from_hex(0xE11D48), color_from_hex(0x2563EB),
+      color_from_hex(0xF43F5E), color_from_hex(0xBE0037),
+      color_from_hex(0xFFFFFF), color_from_hex(0x1E1F24),
+      color_from_hex(0x292A30), color_from_hex(0x141519),
+      color_from_hex(0x0A0B0E), color_from_hex(0xE11D48),
+      color_from_hex(0x4EDEA3), color_from_hex(0xF59E0B),
+      color_from_hex(0xFF5468), rgba(0, 0, 0, 165), 12, true
+    )
+  elsif m == 6
+    return Theme.new(
+      color_from_hex(0xFAF9F4), color_from_hex(0xF2F1EC),
+      color_from_hex(0xFFFFFF), color_from_hex(0xF5F4EF),
+      color_from_hex(0x1B1C19), rgba(255, 255, 255, 0),
+      color_from_hex(0x1B1C19), color_from_hex(0x5B5B5B),
+      color_from_hex(0xE11D48), color_from_hex(0xBE0037),
+      color_from_hex(0xC8143C), color_from_hex(0x920028),
+      color_from_hex(0xFFFFFF), color_from_hex(0xEFEEE9),
+      color_from_hex(0xE5E2E1), color_from_hex(0xDBDAD5),
+      color_from_hex(0xFFFFFF), color_from_hex(0xE11D48),
+      color_from_hex(0x15803D), color_from_hex(0xB45309),
+      color_from_hex(0xBA1A1A), rgba(27, 28, 25, 18), 0, false
+    )
+  elsif m == 7
+    return Theme.new(
+      color_from_hex(0xFAF2ED), color_from_hex(0xF4ECE7),
+      color_from_hex(0xFFFBF8), color_from_hex(0xF7EFEA),
+      color_from_hex(0xDDD2C9), rgba(255, 255, 255, 210),
+      color_from_hex(0x1E1B18), color_from_hex(0x6E5D55),
+      color_from_hex(0xDC2626), color_from_hex(0xB70011),
+      color_from_hex(0xC81E1E), color_from_hex(0x93000B),
+      color_from_hex(0xFFFFFF), color_from_hex(0xEFE7E1),
+      color_from_hex(0xE6DCD4), color_from_hex(0xDACDC3),
+      color_from_hex(0xFFF8F4), color_from_hex(0xDC2626),
+      color_from_hex(0x00714E), color_from_hex(0xD97706),
+      color_from_hex(0xBA1A1A), rgba(30, 27, 24, 28), 10, false
+    )
+  elsif m == 8
+    return Theme.new(
+      color_from_hex(0x07080A), color_from_hex(0x0D0E11),
+      color_from_hex(0x121316), color_from_hex(0x1A1C1F),
+      color_from_hex(0x2A353A), rgba(0, 229, 255, 22),
+      color_from_hex(0xE3E2E6), color_from_hex(0x849396),
+      color_from_hex(0x00E5FF), color_from_hex(0x00B8D4),
+      color_from_hex(0x5CEEFF), color_from_hex(0x008BA3),
+      color_from_hex(0x001F24), color_from_hex(0x1A1C1F),
+      color_from_hex(0x242A2F), color_from_hex(0x131619),
+      color_from_hex(0x0A0B0E), color_from_hex(0x00E5FF),
+      color_from_hex(0x34D399), color_from_hex(0xFEC931),
+      color_from_hex(0xFF5165), rgba(0, 0, 0, 180), 4, true
+    )
+  elsif m == 9
+    return Theme.new(
+      color_from_hex(0x0D0E13), color_from_hex(0x121318),
+      color_from_hex(0x181920), color_from_hex(0x1F2028),
+      color_from_hex(0x2E303A), rgba(255, 255, 255, 26),
+      color_from_hex(0xF3F2F8), color_from_hex(0x94A1A8),
+      color_from_hex(0xE11D74), color_from_hex(0x06B6D4),
+      color_from_hex(0xF43F8E), color_from_hex(0xB80E5B),
+      color_from_hex(0xFFFFFF), color_from_hex(0x23252F),
+      color_from_hex(0x2D303D), color_from_hex(0x1A1B22),
+      color_from_hex(0x111218), color_from_hex(0x06B6D4),
+      color_from_hex(0x14B8A6), color_from_hex(0xFBBF24),
+      color_from_hex(0xF43F5E), rgba(4, 6, 12, 150), 14, true
+    )
+  end
+  Theme.new(
+    color_from_hex(0x0E0E0F), color_from_hex(0x131314),
+    color_from_hex(0x171718), color_from_hex(0x1E1E20),
+    color_from_hex(0x2C2C2E), rgba(255, 255, 255, 14),
+    color_from_hex(0xE8E6E7), color_from_hex(0x8E8E94),
+    color_from_hex(0xE11D48), color_from_hex(0xBE0037),
+    color_from_hex(0xF43F5E), color_from_hex(0x920028),
+    color_from_hex(0xFFFFFF), color_from_hex(0x1F1F21),
+    color_from_hex(0x2A2A2D), color_from_hex(0x151517),
+    color_from_hex(0x0B0B0C), color_from_hex(0xE11D48),
+    color_from_hex(0x74D8BD), color_from_hex(0xD4A359),
+    color_from_hex(0xE11D48), rgba(0, 0, 0, 170), 4, true
+  )
+end
+
+def gui_theme_is_dark(idx: I32) -> Bool
+  gui_theme_by_index(idx).is_dark
+end
+
 def render_gui(u: Ui, st: GuiState) -> Void
   st.next_ext_hover_a = -1
   st.next_ext_hover_b = -1
@@ -1610,18 +1822,20 @@ def render_gui(u: Ui, st: GuiState) -> Void
     # Header bar
     sub = "#{st.ds.benchmarks.len} benchmarks x #{lev.num_langs} languages | #{st.ds.total_loc} LOC | #{lev.fmt_f1(st.ds.compute_ms)} ms | #{st.backend_label}"
     root.header_bar("hlbench - Levenshtein Graph", sub) do |hb|
-      hb.push_right(268)
+      theme_lbl = "Theme: #{gui_theme_name(st.theme_idx)}"
+      tw_btn = canvas_measure_text_px(&hb.canvas, theme_lbl, 12, true) + 24
+      if tw_btn < 92
+        tw_btn = 92
+      end
+      hb.push_right(64 + tw_btn + 64 + 24)
       if hb.compact_button("Reset")
         compute_layout_targets(st)
         snap_nodes_to_targets(st)
         st.anim_active = true
       end
-      theme_lbl = "Light"
-      if !st.dark_mode
-        theme_lbl = "Dark"
-      end
       if hb.compact_button(theme_lbl)
-        st.dark_mode = !st.dark_mode
+        st.theme_idx = (st.theme_idx + 1) % gui_theme_count()
+        st.dark_mode = gui_theme_by_index(st.theme_idx).is_dark
       end
       if hb.compact_button("Quit")
         st.should_quit = true
@@ -1630,7 +1844,7 @@ def render_gui(u: Ui, st: GuiState) -> Void
 
     # Control strip
     ctrl_r = root.allocate(0, 40)
-    canvas_fill_rounded_rect(&root.canvas, ctrl_r, 10, root.theme.panel_bg, 1, root.theme.panel_border)
+    canvas_fill_rounded_rect(&root.canvas, ctrl_r, gui_theme_radius(root.theme, 10), root.theme.panel_bg, 1, root.theme.panel_border)
     inner_ctrl = Rect.new(ctrl_r.x + 10, ctrl_r.y + 6, ctrl_r.w - 20, 28)
     root.layouts.push(LayoutFrame.new(inner_ctrl, 6, LayoutDir.horizontal))
 
@@ -1786,10 +2000,8 @@ def render_gui_headless_ppm(st: GuiState, ppm_path: String) -> Bool
   c = canvas_init(bitcast[Ptr[U32]](raw_opt), gui_win_w, gui_win_h)
   canvas_set_font(&c, &fe)
   inp = InputState.new()
-  th = theme_dark()
-  if !st.dark_mode
-    th = theme_light()
-  end
+  th = gui_theme_by_index(st.theme_idx)
+  st.dark_mode = th.is_dark
   u = Ui.new(c, th, inp)
   u.begin_frame(c, th, inp)
   render_gui(u, st)
@@ -1861,7 +2073,7 @@ def run_gui(cfg: GuiConfig) -> I32
   c0 = canvas_init(bitcast[Ptr[U32]](shadow_opt), shadow_w, shadow_h)
   canvas_set_font(&c0, &fe)
   inp = InputState.new()
-  u = Ui.new(c0, theme_dark(), inp)
+  u = Ui.new(c0, gui_theme_by_index(st.theme_idx), inp)
 
   frames: I32 = 0
   last_present_ns: I64 = 0
@@ -1890,10 +2102,8 @@ def run_gui(cfg: GuiConfig) -> I32
           break
         end
         shadow_ptr: Ptr[U8] = shadow_opt
-        th = theme_dark()
-        if !st.dark_mode
-          th = theme_light()
-        end
+        th = gui_theme_by_index(st.theme_idx)
+        st.dark_mode = th.is_dark
         inp.sync_from_win(window_input(&win))
         c = canvas_init(bitcast[Ptr[U32]](shadow_ptr), shadow_w, shadow_h)
         canvas_set_font(&c, &fe)
