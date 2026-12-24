@@ -33,13 +33,12 @@ def main() -> I32
       cfg.theme_idx = 1
     elsif arg == "--theme" and i + 1 < argv.len
       i += 1
-      ti = gui.gui_theme_index_from_name(argv[i])
-      if ti < 0
-        process.eputs("hlbench-gui: invalid theme '#{argv[i]}' (expected #{gui.gui_theme_list_help()})")
+      err_m = gui.gui_validate_theme_spec(argv[i])
+      if err_m.len > 0
+        process.eputs("hlbench-gui: #{err_m}")
         return 2
       end
-      cfg.theme_idx = ti
-      cfg.dark_mode = gui.gui_theme_is_dark(ti)
+      cfg.theme_spec = argv[i]
     elsif arg == "--dir" and i + 1 < argv.len
       i += 1
       cfg.root_dir = argv[i]
