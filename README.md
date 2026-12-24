@@ -2,11 +2,11 @@
 
 [![License: BSD-3-Clause](https://img.shields.io/badge/License-BSD_3--Clause-green.svg)](LICENSE)
 
-Cross-language synthetic benchmark suite comparing **H** (`.hln`) against **C**, **C++**, **Zig**, **Rust**, **D**, **V**, **Go**, **C#**, **Scala**, **HV** (`.hlv`), **Alien** (`.aln`), **Metal** (`.metl`), **Sweat** (`.swt`), **Blood** (`.blood`), **Python** (`.py`), **Ruby** (`.rb`), and **PHP** (`.php`) across all 20 workloads, plus optional **Fire** (`.fire`) ports for `01`–`05`, on identical algorithms, inputs, and deterministic outputs.
+Cross-language synthetic benchmark suite comparing **H** (`.hln`) against **C**, **C++**, **Zig**, **Rust**, **D**, **V**, **Go**, **C#**, **Scala**, **HV** (`.hlv`), **Alien** (`.aln`), **Metal** (`.metl`), **Sweat** (`.swt`), **Blood** (`.blood`), **Python** (`.py`), **Ruby** (`.rb`), and **PHP** (`.php`), plus optional **Fire** (`.fire`) ports for select workloads, on identical algorithms, inputs, and deterministic outputs.
 
 ## Purpose
 
-`hbench` provides single-threaded (`01`–`15`) and multi-threaded (`16`–`20`) microbenchmarks for compiler codegen inspection, runtime and GC profiling, and regression tracking. Every workload prints a deterministic `RESULT=...` checksum line that the harness verifies for exact equality across all selected languages before recording timings.
+`hbench` provides single-threaded and multi-threaded microbenchmarks for compiler codegen inspection, runtime and GC profiling, and regression tracking. Every workload prints a deterministic `RESULT=...` checksum line that the harness verifies for exact equality across all selected languages before recording timings.
 
 The repository also includes the native `hlbench` CLI and `hlbench-gui` desktop Levenshtein distance explorer written in H.
 
@@ -74,7 +74,7 @@ make install
 Prerequisites on `PATH` (for the full suite): `gcc` (or `clang`), `g++` (or `clang++`), `zig`, `rustc`, `ldc2`, `v`, `go`, `dotnet`, `scalac` (`java`/`scala`), `hlc`, `hvc`, `alien`, `metal`, `sweat`, `blood`, `python3`, `ruby`, and `php` (plus optional `fire` for `01`–`05`).
 
 ```sh
-# Compile and verify exact RESULT= parity across the 18 default languages
+# Compile and verify exact RESULT= parity across all default languages
 python3 scripts/run.py --check-only
 
 # Run warmup + 5 timed cold-process iterations (median/min/max in ms; supports --json)
@@ -93,7 +93,7 @@ hlbench all --no-rebuild --baseline run.json
 
 ## Fairness & Measurement Notes
 
-- All eighteen full-coverage languages implement the same algorithm, constants, PRNG (`SplitMix64`), and workload size for each of the 20 benchmarks; Fire covers `01`–`05`.
+- All full-coverage languages implement the same algorithm, constants, PRNG (`SplitMix64`), and workload size for each benchmark; Fire covers `01`–`05`.
 - Default release optimization flags per toolchain:
   - **C:** `gcc -O3 -std=c11 -pthread -lm` (or `--cc clang`)
   - **C++:** `g++ -O3 -std=c++20 -pthread -lm` (or `clang++` with `--cc clang`)
