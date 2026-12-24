@@ -2,6 +2,8 @@
 """Integration and harness tests for hbench Python scripts, native binaries, and installer."""
 
 import os
+import json
+from unittest.mock import patch
 import shutil
 import subprocess
 import sys
@@ -14,10 +16,69 @@ SCRIPTS_DIR = ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS_DIR))
 
 import bench_compile  # noqa: E402
+import chart as bench_chart
 import run as bench_run  # noqa: E402
 
 
 class TestHbenchHarness(unittest.TestCase):
+    def test_balanced_sample_order(self):
+        langs = ["c", "h", "rs"]
+        orders = [bench_run.sample_order(langs, r) for r in range(6)]
+        for lang in langs:
+            for pos in range(3):
+                self.assertEqual(sum(o[pos] == lang for o in orders), 2)
+        self.assertEqual(bench_run.sample_order([], 0), [])
+
+    def test_shared_workload_rankings(self):
+        data = {"benchmarks": {
+            "a": {"timings_ms": {"c": {"median": 10}, "h": {"median": 20}}},
+            "b": {"timings_ms": {"c": {"median": 1000}}},
+        }}
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "results.json"
+            path.write_text(json.dumps(data))
+            rows, benches, langs, matrix, meta = bench_chart.load_hbench_data(path)
+            self.assertEqual(meta["shared_workloads"], 1)
+            self.assertEqual([(r[0], r[1]) for r in rows], [("C", 1.0), ("H", 2.0)])
+            self.assertEqual(len(benches), 2)
+            # Zero-coverage declared compiler should be listed as N/A without poisoning active languages
+            data["compilers"] = {"c": "test", "h": "test", "rs": "test"}
+            path.write_text(json.dumps(data))
+            rows, _, _, _, meta = bench_chart.load_hbench_data(path)
+            self.assertEqual(meta["shared_workloads"], 1)
+            self.assertEqual([(r[0], r[1]) for r in rows], [("C", 1.0), ("H", 2.0), ("Rust", 0.0)])
+            # Truly disjoint active languages produce 0 shared workloads and no numeric ranks
+            disjoint = {
+                "compilers": {"c": "test", "h": "test"},
+                "benchmarks": {
+                    "one": {"timings_ms": {"c": {"median": 10}}},
+                    "two": {"timings_ms": {"h": {"median": 20}}},
+                },
+            }
+            path.write_text(json.dumps(disjoint))
+            rows, _, _, _, meta = bench_chart.load_hbench_data(path)
+            self.assertEqual(meta["shared_workloads"], 0)
+            self.assertTrue(all(row[1] == 0.0 for row in rows))
+            bench_chart.generate_charts(path, Path(td) / "chart")
+            gm_svg = (Path(td) / "chart" / "hbench_geomean.svg").read_text(encoding="utf-8")
+            self.assertIn("N/A — no shared workloads", gm_svg)
+            self.assertNotIn(" 1. ", gm_svg)
+
+    def test_wrong_agreement_rejected(self):
+        with self.assertRaises(ValueError):
+            bench_run.validate_results({"c": "RESULT=wrong", "h": "RESULT=wrong"}, "RESULT=right")
+
+    def test_compile_mismatch_fails(self):
+        args = ["bench_compile", "--langs", "c,h", "--suite", "scale", "--scales", "1", "--runs", "1"]
+        with patch.object(sys, "argv", args), patch.object(bench_compile, "measure_compile", side_effect=[(1, 1, 1, "RESULT=1", [1]), (1, 1, 1, "RESULT=2", [1])]):
+            self.assertEqual(bench_compile.main(), 1)
+
+    def test_php_parallel_preflight(self):
+        with patch.object(bench_run.subprocess, "run", return_value=subprocess.CompletedProcess([], 1)):
+            with self.assertRaisesRegex(ValueError, "ext-parallel"):
+                bench_run.check_parallel_support(["php"], [Path("16_mt_mandelbrot")])
+            bench_run.check_parallel_support(["php"], [Path("01_sieve")])
+
     def test_discover_benchmarks(self) -> None:
         all_b = bench_run.discover_benchmarks([], "all")
         st_b = bench_run.discover_benchmarks([], "st")

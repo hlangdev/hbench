@@ -58,7 +58,7 @@ class RunOptions
     @runs = 5
     @steady = false
     @check_only = false
-    @interleave = false
+    @interleave = true
     @no_rebuild = false
     @show_compile_time = false
     @show_binary_size = false
@@ -405,6 +405,21 @@ def find_dotnet_info() -> DotnetInfo
   match fs.realpath(dn_opt)
   when .ok(rp)
     roots.push(path.dirname(rp))
+  when .err(_)
+  end
+
+  match process.capture("dotnet", ["--list-sdks"])
+  when .ok(out)
+    lines = str.split(out.stdout, 10)
+    si: Usize = 0
+    while si < lines.len
+      parts = str.split(lines[si], 91)
+      if parts.len == 2
+        sdk_root = str.split(parts[1], 93)[0]
+        roots.push(path.dirname(sdk_root))
+      end
+      si += 1
+    end
   when .err(_)
   end
 
@@ -763,6 +778,28 @@ def file_size_bytes(fpath: String) -> I64
   sz
 end
 
+def sample_order_index(count: Usize, round_index: Usize, position: Usize) -> Usize
+  if count == 0
+    return 0
+  end
+  start = round_index % count
+  if ((round_index / count) % 2) == 1
+    return (start + count - position) % count
+  end
+  (start + position) % count
+end
+
+def complete_row(row: SummaryRow) -> Bool
+  i: Usize = 0
+  while i < row.ok_flags.len
+    if !row.ok_flags[i]
+      return false
+    end
+    i += 1
+  end
+  row.ok_flags.len > 0
+end
+
 def cpu_model_name() -> String
   if env.os_name() != "linux"
     return ""
@@ -1058,7 +1095,19 @@ def exec_bench_lang(lang: String, out_bin: String, sc: ScalaInfo) -> RunSample
   if out.status != 0
     return RunSample.new(false, elapsed_ms, "", "exit #{out.status}: #{str.trim(out.stderr)}")
   end
+  result_count: Usize = 0
+  output_lines = str.split(out.stdout, '\n')
+  oi: Usize = 0
+  while oi < output_lines.len
+    if str.starts_with(str.trim(output_lines[oi]), "RESULT=")
+      result_count += 1
+    end
+    oi += 1
+  end
   rline = extract_result_line(out.stdout)
+  if result_count != 1 or rline == "RESULT="
+    return RunSample.new(false, elapsed_ms, "", "expected exactly one nonempty RESULT= line")
+  end
   if rline.len == 0
     return RunSample.new(false, elapsed_ms, "", "missing RESULT= line")
   end
@@ -1605,9 +1654,30 @@ def write_json_report(
     mode_s = "steady"
   end
   root_fields.push(json.JsonField.new("mode", json.j_str(mode_s)))
+  measurement = "process_lifetime"
+  order = "rotating"
+  verification_runs: I64 = 1
+  additional_warmup: I64 = 0
+  if opts.warmup > 1
+    additional_warmup = (opts.warmup - 1).to_i64
+  end
+  if !opts.interleave
+    order = "grouped"
+  end
+  if opts.steady
+    measurement = "in_process"
+    order = "grouped_sessions"
+    verification_runs = 0
+    additional_warmup = opts.warmup.to_i64
+  end
+  root_fields.push(json.JsonField.new("measurement", json.j_str(measurement)))
+  root_fields.push(json.JsonField.new("order", json.j_str(order)))
+  root_fields.push(json.JsonField.new("reference_checked", json.j_bool(true)))
+  root_fields.push(json.JsonField.new("verification_runs", json.j_int(verification_runs)))
+  root_fields.push(json.JsonField.new("additional_warmup_runs", json.j_int(additional_warmup)))
   root_fields.push(json.JsonField.new("warmup", json.j_int(opts.warmup.to_i64)))
   root_fields.push(json.JsonField.new("runs", json.j_int(opts.runs.to_i64)))
-  root_fields.push(json.JsonField.new("interleaved", json.j_bool(opts.interleave)))
+  root_fields.push(json.JsonField.new("interleaved", json.j_bool(opts.interleave and !opts.steady)))
   root_fields.push(json.JsonField.new("baseline_lang", json.j_str(base_lang)))
 
   comp_fields = Array[json.JsonField].new()
@@ -1662,6 +1732,15 @@ def write_json_report(
   end
   root_fields.push(json.JsonField.new("benchmarks", json.j_obj(b_fields)))
 
+  shared = Array[json.JsonValue].new()
+  si = 0
+  while si < summary.len
+    if complete_row(summary[si])
+      shared.push(json.j_str(summary[si].bench_name))
+    end
+    si += 1
+  end
+  root_fields.push(json.JsonField.new("geomean_workloads", json.j_arr(shared)))
   gm_fields = Array[json.JsonField].new()
   li = 0
   while li < opts.langs.len
@@ -1711,10 +1790,22 @@ def write_csv_report(out_path: String, opts: RunOptions, summary: Array[SummaryR
 end
 
 def run_benchmarks(opts: RunOptions) -> I32
+  if opts.langs.len == 0 or opts.warmup < 0 or opts.runs < 1
+    process.eputs("error: require languages, warmup >= 0, and runs >= 1")
+    return 2
+  end
   # Validate languages & compiler binaries
   li: Usize = 0
   while li < opts.langs.len
     lang = opts.langs[li]
+    prev: Usize = 0
+    while prev < li
+      if opts.langs[prev] == lang
+        process.eputs("error: duplicate language '#{lang}'")
+        return 2
+      end
+      prev += 1
+    end
     tool = lang_tool(lang, opts.cc)
     if tool.len == 0
       process.eputs("error: unknown language '#{lang}'")
@@ -1735,6 +1826,48 @@ def run_benchmarks(opts: RunOptions) -> I32
   if benches.len == 0
     process.eputs("error: no benchmarks matched")
     return 2
+  end
+
+  expected_text = fs.read_file(path.join(path.join(opts.root_dir, "benchmarks"), "expected.json"))
+  if expected_text == nil
+    process.eputs("error: missing benchmark reference results")
+    return 2
+  end
+  expected_doc: json.JsonValue? = nil
+  match json.parse(expected_text)
+  when .ok(v)
+    expected_doc = v
+  when .err(_)
+    process.eputs("error: invalid benchmark reference results")
+    return 2
+  end
+  if expected_doc == nil
+    return 2
+  end
+  has_mt_bench = false
+  ei: Usize = 0
+  while ei < benches.len
+    if json.obj_get_str(expected_doc, benches[ei]) == nil
+      process.eputs("error: missing reference result for #{benches[ei]}")
+      return 2
+    end
+    if str.contains(benches[ei], "_mt_")
+      has_mt_bench = true
+    end
+    ei += 1
+  end
+  if has_mt_bench and contains_str(opts.langs, "php")
+    par_args = ["-r", "exit(class_exists('parallel\\\\Runtime') ? 0 : 1);"]
+    match process.capture("php", par_args)
+    when .ok(out)
+      if out.status != 0
+        process.eputs("error: PHP MT measurements require ext-parallel; serial fallback is not a parallel benchmark")
+        return 2
+      end
+    when .err(_)
+      process.eputs("error: unable to check PHP ext-parallel")
+      return 2
+    end
   end
 
   base_doc: json.JsonValue? = nil
@@ -1788,6 +1921,11 @@ def run_benchmarks(opts: RunOptions) -> I32
   if opts.steady
     mode_str = "steady"
   end
+  if opts.steady
+    puts("Measure  : in-process iterations; languages run in separate sessions")
+  else
+    puts("Measure  : full process lifetime, including startup and JIT compilation")
+  end
   puts("Settings : mode=#{mode_str}, suite=#{opts.suite}, warmup=#{opts.warmup}, runs=#{opts.runs}, interleave=#{opts.interleave}, no_rebuild=#{opts.no_rebuild}, check_only=#{opts.check_only}")
   puts("")
 
@@ -1798,6 +1936,7 @@ def run_benchmarks(opts: RunOptions) -> I32
   bi: Usize = 0
   while bi < benches.len
     bname = benches[bi]
+    expected_result = json.obj_get_str(expected_doc, bname) ?? ""
     bdir = path.join(path.join(opts.root_dir, "benchmarks"), bname)
     puts("=== #{bname} ===")
     process.flush_stdout()
@@ -1882,7 +2021,7 @@ def run_benchmarks(opts: RunOptions) -> I32
       end
 
       canonical = steady_results[0].result_line
-      mismatch = false
+      mismatch = canonical != expected_result
       li = 1
       while li < steady_results.len
         if steady_results[li].result_line != canonical
@@ -1893,6 +2032,7 @@ def run_benchmarks(opts: RunOptions) -> I32
 
       if mismatch
         process.eputs("  PARITY MISMATCH in #{bname}:")
+        process.eputs("    expected: #{expected_result}")
         li = 0
         while li < opts.langs.len
           process.eputs("    #{opts.langs[li]}: #{steady_results[li].result_line}")
@@ -1967,7 +2107,7 @@ def run_benchmarks(opts: RunOptions) -> I32
     end
 
     canonical = results_seen[0]
-    mismatch = false
+    mismatch = canonical != expected_result
     li = 1
     while li < results_seen.len
       if results_seen[li] != canonical
@@ -1978,6 +2118,7 @@ def run_benchmarks(opts: RunOptions) -> I32
 
     if mismatch
       process.eputs("  PARITY MISMATCH in #{bname}:")
+      process.eputs("    expected: #{expected_result}")
       li = 0
       while li < opts.langs.len
         process.eputs("    #{opts.langs[li]}: #{results_seen[li]}")
@@ -2014,15 +2155,24 @@ def run_benchmarks(opts: RunOptions) -> I32
       while w < opts.warmup
         li = 0
         while li < opts.langs.len
-          _ = exec_bench_lang(opts.langs[li], bins[li], sc)
+          idx = sample_order_index(opts.langs.len, w.to_usize - 1, li)
+          if ok_by_lang[idx]
+            warm = exec_bench_lang(opts.langs[idx], bins[idx], sc)
+            if !warm.ok or warm.result_line != canonical
+              process.eputs("  [#{opts.langs[idx]}] WARMUP FAILED")
+              ok_by_lang[idx] = false
+              failures += 1
+            end
+          end
           li += 1
         end
         w += 1
       end
       r: I32 = 0
       while r < opts.runs
-        li = 0
-        while li < opts.langs.len
+        pos: Usize = 0
+        while pos < opts.langs.len
+          li = sample_order_index(opts.langs.len, r.to_usize, pos)
           if ok_by_lang[li]
             s = exec_bench_lang(opts.langs[li], bins[li], sc)
             if !s.ok or s.result_line != canonical
@@ -2039,7 +2189,7 @@ def run_benchmarks(opts: RunOptions) -> I32
               end
             end
           end
-          li += 1
+          pos += 1
         end
         r += 1
       end
@@ -2049,26 +2199,34 @@ def run_benchmarks(opts: RunOptions) -> I32
         lang = opts.langs[li]
         w: I32 = 1
         while w < opts.warmup
-          _ = exec_bench_lang(lang, bins[li], sc)
-          w += 1
-        end
-        r: I32 = 0
-        while r < opts.runs
-          s = exec_bench_lang(lang, bins[li], sc)
-          if !s.ok or s.result_line != canonical
-            process.eputs("  [#{lang}] NONDETERMINISTIC OR FAILED: #{s.result_line} (#{s.err_msg})")
-            failures += 1
+          warm = exec_bench_lang(lang, bins[li], sc)
+          if !warm.ok or warm.result_line != canonical
+            process.eputs("  [#{lang}] WARMUP FAILED")
             ok_by_lang[li] = false
+            failures += 1
             break
           end
-          samples_by_lang[li].push(s.ms)
-          if s.ms < mins_by_lang[li]
-            mins_by_lang[li] = s.ms
+          w += 1
+        end
+        if ok_by_lang[li]
+          r: I32 = 0
+          while r < opts.runs
+            s = exec_bench_lang(lang, bins[li], sc)
+            if !s.ok or s.result_line != canonical
+              process.eputs("  [#{lang}] NONDETERMINISTIC OR FAILED: #{s.result_line} (#{s.err_msg})")
+              failures += 1
+              ok_by_lang[li] = false
+              break
+            end
+            samples_by_lang[li].push(s.ms)
+            if s.ms < mins_by_lang[li]
+              mins_by_lang[li] = s.ms
+            end
+            if s.ms > maxs_by_lang[li]
+              maxs_by_lang[li] = s.ms
+            end
+            r += 1
           end
-          if s.ms > maxs_by_lang[li]
-            maxs_by_lang[li] = s.ms
-          end
-          r += 1
         end
         li += 1
       end
@@ -2127,7 +2285,7 @@ def run_benchmarks(opts: RunOptions) -> I32
     si: Usize = 0
     while si < summary.len
       r = summary[si]
-      if r.ok_flags.len > 0 and r.ok_flags[0] and r.medians[0] > 0.0 and r.ok_flags[li]
+      if complete_row(r) and r.medians[0] > 0.0
         ratios.push(r.medians[li] / r.medians[0])
       end
       si += 1

@@ -198,6 +198,7 @@ class ChartDataset
   mode: String
   warmup: I64
   runs: I64
+  shared_count: I32
   benches: Array[String]
   langs: Array[String]
   rows: Array[ChartRow]
@@ -210,6 +211,7 @@ class ChartDataset
     @mode = "cold"
     @warmup = 1
     @runs = 1
+    @shared_count = 0
     @benches = Array[String].new()
     @langs = Array[String].new()
     @rows = Array[ChartRow].new()
@@ -306,6 +308,20 @@ def parse_chart_dataset(json_text: String) -> ChartDataset
   # Pass 1: discover sorted benchmark names and unique pretty language names
   raw_bnames = Array[String].new()
   lang_names = Array[String].new()
+  compilers_val = json.obj_get(root, "compilers")
+  if compilers_val != nil
+    compilers = json.as_obj(compilers_val)
+    if compilers != nil
+      ci: Usize = 0
+      while ci < compilers.len
+        pretty = lang_pretty_name(compilers[ci].key)
+        if find_str_idx(lang_names, pretty) < 0
+          lang_names.push(pretty)
+        end
+        ci += 1
+      end
+    end
+  end
   bi: Usize = 0
   while bi < b_fields.len
     bf = b_fields[bi]
@@ -403,10 +419,47 @@ def parse_chart_dataset(json_text: String) -> ChartDataset
     ri += 1
   end
 
+  active_lang = Array[Bool].new()
+  has_any_active = false
+  lj: Usize = 0
+  while lj < nl
+    has_val = false
+    ri = 0
+    while ri < nb
+      if raw_ms[ri * nl + lj] > 0.0
+        has_val = true
+      end
+      ri += 1
+    end
+    active_lang.push(has_val)
+    if has_val
+      has_any_active = true
+    end
+    lj += 1
+  end
+
+  shared_rows = Array[Bool].new()
+  ri = 0
+  while ri < nb
+    complete = has_any_active
+    lj = 0
+    while lj < nl
+      if active_lang[lj] and raw_ms[ri * nl + lj] <= 0.0
+        complete = false
+      end
+      lj += 1
+    end
+    shared_rows.push(complete)
+    if complete
+      ds.shared_count += 1
+    end
+    ri += 1
+  end
+
   # Compute geometric mean per language
   rows = Array[ChartRow].new()
   orig_idx = Array[Usize].new()
-  lj: Usize = 0
+  lj = 0
   while lj < nl
     lnsum: F64 = 0.0
     cnt: I32 = 0
@@ -415,27 +468,44 @@ def parse_chart_dataset(json_text: String) -> ChartDataset
       val = raw_ms[ri * nl + lj]
       fval = fastest[ri]
       if val > 0.0 and fval > 0.0
-        lnsum += c_log(val / fval)
+        if shared_rows[ri]
+          lnsum += c_log(val / fval)
+        end
         cnt += 1
       end
       ri += 1
     end
-    if cnt > 0
-      gm = math.exp_f64(lnsum / cnt.to_f64)
-      rows.push(ChartRow.new(lang_names[lj], gm, cnt, nb.to_i32))
-      orig_idx.push(lj)
+    gm: F64 = 0.0
+    if cnt > 0 and ds.shared_count > 0
+      gm = math.exp_f64(lnsum / ds.shared_count.to_f64)
     end
+    rows.push(ChartRow.new(lang_names[lj], gm, cnt, nb.to_i32))
+    orig_idx.push(lj)
     lj += 1
   end
 
-  # Sort rows ascending by geomean
+  # Sort ranked rows (geomean > 0) ascending first, then unranked (geomean == 0) alphabetically
   nr = rows.len
   i: Usize = 1
   while i < nr
     key_r = rows[i]
     key_o = orig_idx[i]
     j = i
-    while j > 0 and rows[j - 1].geomean > key_r.geomean
+    while j > 0
+      prev_r = rows[j - 1]
+      move_prev = false
+      if key_r.geomean > 0.0
+        if prev_r.geomean <= 0.0 or prev_r.geomean > key_r.geomean or (prev_r.geomean == key_r.geomean and str_gt(prev_r.label, key_r.label))
+          move_prev = true
+        end
+      else
+        if prev_r.geomean <= 0.0 and str_gt(prev_r.label, key_r.label)
+          move_prev = true
+        end
+      end
+      if !move_prev
+        break
+      end
       rows[j] = rows[j - 1]
       orig_idx[j] = orig_idx[j - 1]
       j -= 1
@@ -474,12 +544,12 @@ def parse_chart_dataset(json_text: String) -> ChartDataset
 end
 
 def render_geomean_svg(ds: ChartDataset, title_prefix: String) -> String
-  title = "#{title_prefix} — Overall Geometric Mean Slowdown vs Fastest"
+  title = "#{title_prefix} — Geometric Mean on Shared Workloads"
   runs_lbl = "timed runs"
   if ds.runs == 1
     runs_lbl = "timed run"
   end
-  subtitle = "Lower is better (1.00x = fastest on every workload)  •  #{ds.warmup} warmup, #{ds.runs} #{runs_lbl}  •  #{ds.benches.len} workloads"
+  subtitle = "Lower is better (1.00x = fastest on every workload)  •  #{ds.warmup} warmup, #{ds.runs} #{runs_lbl}  •  #{ds.shared_count} shared / #{ds.benches.len} total workloads"
   footnote = ds.platform
   if ds.cpu.len > 0
     if footnote.len > 0
@@ -548,31 +618,41 @@ def render_geomean_svg(ds: ChartDataset, title_prefix: String) -> String
     tick += step
   end
 
+  rank: I32 = 0
   i = 0
   while i < ds.rows.len
     r = ds.rows[i]
     y = top + i.to_i32 * (bar_h + gap)
     ty = y.to_f64 + bar_h.to_f64 * 0.66
     ty_s = lev.fmt_f1(ty)
-    bw = (r.geomean / hi) * plot_w
-    if bw < 6.0
-      bw = 6.0
+    if r.geomean > 0.0
+      rank += 1
+      bw = (r.geomean / hi) * plot_w
+      if bw < 6.0
+        bw = 6.0
+      end
+      bw_s = lev.fmt_f1(bw)
+      vx_s = lev.fmt_f1(plot_x + bw + 10.0)
+      rank_s = "#{rank}"
+      if rank < 10
+        rank_s = " " + rank_s
+      end
+      vtxt = "#{fmt_f3(r.geomean)}x  (#{r.covered}/#{r.total} workloads)"
+      if ds.shared_count < r.total
+        vtxt = "#{fmt_f3(r.geomean)}x  (#{ds.shared_count} shared; #{r.covered}/#{r.total} workloads)"
+      end
+      out = out + "<text x=\"44\" y=\"#{ty_s}\" fill=\"#edf0f5\" font-family=\"system-ui,sans-serif\" font-size=\"14\" font-weight=\"400\">#{rank_s}. #{xml_escape(r.label)}</text>\n"
+      out = out + "<rect x=\"#{left}\" y=\"#{y + 3}\" width=\"#{bw_s}\" height=\"#{bar_h - 6}\" rx=\"5\" fill=\"#{lang_hex_color(r.label)}\"/>\n"
+      out = out + "<text x=\"#{vx_s}\" y=\"#{ty_s}\" fill=\"#edf0f5\" font-family=\"system-ui,sans-serif\" font-size=\"13\">#{xml_escape(vtxt)}</text>\n"
+    else
+      vx_s = lev.fmt_f1(plot_x + 4.0)
+      vtxt = "N/A — no shared workloads"
+      if r.covered == 0
+        vtxt = "N/A — 0/#{r.total} workloads"
+      end
+      out = out + "<text x=\"44\" y=\"#{ty_s}\" fill=\"#9ea8bd\" font-family=\"system-ui,sans-serif\" font-size=\"14\" font-weight=\"400\"> —  #{xml_escape(r.label)}</text>\n"
+      out = out + "<text x=\"#{vx_s}\" y=\"#{ty_s}\" fill=\"#9ea8bd\" font-family=\"system-ui,sans-serif\" font-size=\"13\">#{xml_escape(vtxt)}</text>\n"
     end
-    bw_s = lev.fmt_f1(bw)
-    vx_s = lev.fmt_f1(plot_x + bw + 10.0)
-    fw = "400"
-    if r.label == "H"
-      fw = "700"
-    end
-    rank = i.to_i32 + 1
-    rank_s = "#{rank}"
-    if rank < 10
-      rank_s = " " + rank_s
-    end
-    vtxt = "#{fmt_f3(r.geomean)}x  (#{r.covered}/#{r.total} workloads)"
-    out = out + "<text x=\"44\" y=\"#{ty_s}\" fill=\"#edf0f5\" font-family=\"system-ui,sans-serif\" font-size=\"14\" font-weight=\"#{fw}\">#{rank_s}. #{xml_escape(r.label)}</text>\n"
-    out = out + "<rect x=\"#{left}\" y=\"#{y + 3}\" width=\"#{bw_s}\" height=\"#{bar_h - 6}\" rx=\"5\" fill=\"#{lang_hex_color(r.label)}\"/>\n"
-    out = out + "<text x=\"#{vx_s}\" y=\"#{ty_s}\" fill=\"#edf0f5\" font-family=\"system-ui,sans-serif\" font-size=\"13\">#{xml_escape(vtxt)}</text>\n"
     i += 1
   end
 

@@ -119,3 +119,23 @@ def test_resolve_bench_targets() -> Void
   test.assert_eq_str(r2[3], "14_blake3", "blake3 matched 14")
   test.assert_eq_str(r2[4], "19_mt_blake3", "blake3 matched 19")
 end
+
+
+def test_balanced_run_order() -> Void
+  counts = StaticArray[Usize, 9].zero()
+  r: Usize = 0
+  while r < 6
+    p: Usize = 0
+    while p < 3
+      idx = runner.sample_order_index(3, r, p)
+      counts[idx * 3 + p] += 1
+      p += 1
+    end
+    r += 1
+  end
+  i: Usize = 0
+  while i < 9
+    test.assert_eq_u64(counts[i].to_u64, 2, "balanced positions over two cycles")
+    i += 1
+  end
+end

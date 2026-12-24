@@ -39,7 +39,8 @@ def print_usage() -> Void
   puts("  --warmup N                    Warmup runs per binary (default: 1)")
   puts("  --runs N                      Timed runs per binary (default: 5)")
   puts("  --steady                      Steady-state in-process timing (c, h, hv, aln)")
-  puts("  --interleave                  Round-robin timed runs across languages")
+  puts("  --interleave                  Rotate timed language order each round (default)")
+  puts("  --grouped                     Run each language consecutively")
   puts("  --no-rebuild                  Reuse existing compiled binaries in build/")
   puts("  --compile-time                Measure and print per-language compile times")
   puts("  --binary-size                 Print emitted binary size in KiB")
@@ -71,6 +72,8 @@ def parse_run_args(argv: Array[String], start_idx: Usize, opts: runner.RunOption
       opts.steady = true
     elsif arg == "--interleave"
       opts.interleave = true
+    elsif arg == "--grouped"
+      opts.interleave = false
     elsif arg == "--no-rebuild"
       opts.no_rebuild = true
     elsif arg == "--compile-time"

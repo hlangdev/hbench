@@ -1,22 +1,28 @@
-import gc
+
+
+class Node:
+    __slots__ = ("left", "right")
+
+    def __init__(self, left, right):
+        self.left = left
+        self.right = right
 
 
 def make_tree(depth: int):
     if depth > 0:
         d = depth - 1
-        return (make_tree(d), make_tree(d))
-    return (None, None)
+        return Node(make_tree(d), make_tree(d))
+    return Node(None, None)
 
 
 def check_tree(node) -> int:
-    left, right = node
+    left, right = node.left, node.right
     if left is None:
         return 1
     return 1 + check_tree(left) + check_tree(right)
 
 
 def main() -> None:
-    gc.disable()
     min_depth = 4
     max_depth = 16
     stretch_depth = max_depth + 1

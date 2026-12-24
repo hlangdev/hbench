@@ -1,4 +1,3 @@
-import gc
 import os
 import struct
 from concurrent.futures import ThreadPoolExecutor
@@ -9,22 +8,29 @@ ROUNDS = 2
 THREADS = 16
 
 
+class Node:
+    __slots__ = ("left", "right")
+
+    def __init__(self, left, right):
+        self.left = left
+        self.right = right
+
+
 def make_tree(depth: int):
     if depth > 0:
         d = depth - 1
-        return (make_tree(d), make_tree(d))
-    return (None, None)
+        return Node(make_tree(d), make_tree(d))
+    return Node(None, None)
 
 
 def check_tree(node) -> int:
-    left, right = node
+    left, right = node.left, node.right
     if left is None:
         return 1
     return 1 + check_tree(left) + check_tree(right)
 
 
 def worker(_tid: int) -> int:
-    gc.disable()
     mt = make_tree
     ct = check_tree
     total = 0
@@ -49,7 +55,6 @@ def _read_exact(fd: int, n: int) -> bytes:
 
 
 def main() -> None:
-    gc.disable()
     stretch_depth = MAX_DEPTH + 1
     stretch = make_tree(stretch_depth)
     stretch_check = check_tree(stretch)

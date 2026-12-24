@@ -8,8 +8,8 @@ def test_parse_and_render_svgs() -> Void
   test.assert_eq_str(ds.error_msg, "", "dataset parses cleanly")
   test.assert_eq_u64(ds.benches.len.to_u64, 2, "two benchmarks parsed")
   test.assert_eq_u64(ds.langs.len.to_u64, 3, "three languages parsed")
-  test.assert_eq_str(ds.rows[0].label, "H", "H ranks first")
-  test.assert(ds.rows[0].geomean > 0.99 and ds.rows[0].geomean < 1.01, "H geomean is 1.00")
+  test.assert_eq_i64(ds.shared_count.to_i64, 1, "one common workload")
+  test.assert(ds.rows[0].geomean > 0.99 and ds.rows[0].geomean < 1.01, "shared-workload geomean is 1.00")
   test.assert_eq_i64(ds.rows[2].covered.to_i64, 1, "Blood covers 1/2 benchmarks")
 
   gm = chart.render_geomean_svg(ds, "Test <Suite>")
@@ -22,4 +22,29 @@ def test_parse_and_render_svgs() -> Void
   test.assert(str.contains(hm, "02_nbody"), "heatmap includes 02_nbody")
   test.assert(str.contains(hm, "—"), "heatmap marks missing cell")
   test.assert(str.contains(hm, "2.00x"), "heatmap includes exact 2.00x ratio")
+end
+
+
+def test_disjoint_workloads_not_ranked() -> Void
+  sample = "{\"compilers\":{\"c\":\"test\",\"h\":\"test\"},\"benchmarks\":{\"one\":{\"timings_ms\":{\"c\":{\"median\":1.0}}},\"two\":{\"timings_ms\":{\"h\":{\"median\":2.0}}}}}"
+  ds = chart.parse_chart_dataset(sample)
+  test.assert_eq_i64(ds.shared_count.to_i64, 0, "no shared workloads")
+  test.assert(ds.rows[0].geomean == 0.0, "no aggregate ratio")
+  svg = chart.render_geomean_svg(ds, "test")
+  test.assert(str.contains(svg, "N/A"), "no ranking shown")
+  test.assert(!str.contains(svg, " 1. "), "no numbered rank when N/A")
+end
+
+def test_zero_coverage_compiler_does_not_poison_shared() -> Void
+  sample = "{\"compilers\":{\"c\":\"test\",\"h\":\"test\",\"rs\":\"test\"},\"benchmarks\":{\"a\":{\"timings_ms\":{\"c\":{\"median\":10.0},\"h\":{\"median\":20.0}}},\"b\":{\"timings_ms\":{\"c\":{\"median\":100.0}}}}}"
+  ds = chart.parse_chart_dataset(sample)
+  test.assert_eq_i64(ds.shared_count.to_i64, 1, "active languages share one workload")
+  test.assert_eq_u64(ds.rows.len.to_u64, 3, "zero-coverage language still listed")
+  test.assert_eq_str(ds.rows[0].label, "C", "C ranks first on shared workload")
+  test.assert_eq_str(ds.rows[1].label, "H", "H ranks second on shared workload")
+  test.assert_eq_str(ds.rows[2].label, "Rust", "zero-coverage Rust placed last")
+  test.assert(ds.rows[2].geomean == 0.0, "zero-coverage Rust unranked")
+  svg = chart.render_geomean_svg(ds, "test")
+  test.assert(str.contains(svg, "1 shared; 2/2 workloads"), "shared count shown on bar")
+  test.assert(str.contains(svg, "N/A — 0/2 workloads"), "zero-coverage label shown")
 end

@@ -20,6 +20,41 @@ BUILD_DIR = ROOT / "build"
 
 STEADY_LANGS = ("c", "h", "hv", "aln")
 
+
+def sample_order(langs: list[str], round_index: int) -> list[str]:
+    """Rotate the first language each round; reverse alternate complete cycles."""
+    if not langs:
+        return []
+    n = len(langs)
+    start = round_index % n
+    direction = -1 if (round_index // n) % 2 else 1
+    return [langs[(start + direction * i) % n] for i in range(n)]
+
+
+def cpu_model() -> str:
+    try:
+        for line in Path("/proc/cpuinfo").read_text().splitlines():
+            if line.startswith("model name"):
+                return line.split(":", 1)[1].strip()
+    except OSError:
+        pass
+    return platform.processor() or "unknown"
+
+
+def validate_results(results: dict[str, str], expected: str) -> None:
+    if not expected or any(value != expected for value in results.values()):
+        raise ValueError(f"expected {expected!r}, got {results}")
+
+
+def check_parallel_support(langs: list[str], benches: list[Path]) -> None:
+    if "php" in langs and any("_mt_" in b.name for b in benches):
+        proc = subprocess.run(
+            ["php", "-r", "exit(class_exists('parallel\\\\Runtime') ? 0 : 1);"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        )
+        if proc.returncode:
+            raise ValueError("PHP MT measurements require ext-parallel; the standalone serial fallback is not a parallel benchmark")
+
 STEADY_C_DRIVER = """#define _POSIX_C_SOURCE 200809L
 #include <stdio.h>
 #include <stdlib.h>
@@ -223,6 +258,14 @@ def find_dotnet_csc() -> tuple[str | None, list[str]]:
     if not dotnet_bin:
         return None, []
     roots = [Path("/usr/share/dotnet"), Path("/usr/lib/dotnet"), Path(dotnet_bin).resolve().parent]
+    try:
+        sdks = subprocess.check_output([dotnet_bin, "--list-sdks"], text=True, timeout=10)
+        for line in sdks.splitlines():
+            match = re.search(r"\[([^]]+)\]", line)
+            if match:
+                roots.append(Path(match.group(1)).parent)
+    except (OSError, subprocess.SubprocessError):
+        pass
     for root in roots:
         cscs = sorted(glob.glob(str(root / "sdk" / "*" / "Roslyn" / "bincore" / "csc.dll")))
         refs = sorted(glob.glob(str(root / "packs" / "Microsoft.NETCore.App.Ref" / "*" / "ref" / "net*")))
@@ -535,13 +578,10 @@ def run_cmd(cmd: list[str], env: dict[str, str]) -> tuple[float, str]:
         check=True,
     )
     elapsed_ms = (time.perf_counter() - t0) * 1000.0
-    result_line = ""
-    for line in proc.stdout.splitlines():
-        if line.startswith("RESULT="):
-            result_line = line.strip()
-    if not result_line:
-        raise RuntimeError(f"{cmd} did not emit a RESULT= line (stdout={proc.stdout!r})")
-    return elapsed_ms, result_line
+    results = [line.strip() for line in proc.stdout.splitlines() if line.startswith("RESULT=")]
+    if len(results) != 1 or results[0] == "RESULT=":
+        raise RuntimeError(f"expected exactly one nonempty RESULT= line, got {results!r}")
+    return elapsed_ms, results[0]
 
 
 def compile_steady_lang(
@@ -703,6 +743,8 @@ def main() -> int:
         action="store_true",
         help="Run steady-state in-process warmup and timed iterations (supported for: c, h, hv, aln)",
     )
+    parser.add_argument("--interleave", dest="interleave", action="store_true", default=True, help="Rotate language order between timed rounds (default)")
+    parser.add_argument("--grouped", dest="interleave", action="store_false", help="Run all samples of each language consecutively")
     parser.add_argument("--check-only", action="store_true", help="Compile and parity-check only")
     parser.add_argument("--json", dest="json_out", help="Write raw JSON results to file")
     parser.add_argument("--chart", dest="chart_dir", help="Generate SVG charts (and PNG if pycairo is installed) into directory")
@@ -717,6 +759,8 @@ def main() -> int:
 
     specs = get_lang_specs(args.cc)
     langs = [x.strip().lower() for x in args.langs.split(",") if x.strip()]
+    if not langs or len(set(langs)) != len(langs):
+        parser.error("--langs must be nonempty and contain no duplicates")
     for lang in langs:
         if lang not in specs:
             print(f"error: unknown language '{lang}'", file=sys.stderr)
@@ -736,6 +780,15 @@ def main() -> int:
         print("error: no benchmarks matched", file=sys.stderr)
         return 2
 
+    try:
+        expected = json.loads((BENCH_DIR / "expected.json").read_text())
+        if any(not isinstance(expected.get(b.name), str) or not expected[b.name].startswith("RESULT=") for b in benches):
+            raise ValueError("missing reference result for a selected benchmark")
+        check_parallel_support(langs, benches)
+    except (OSError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+
     BUILD_DIR.mkdir(parents=True, exist_ok=True)
     base_env = os.environ.copy()
     base_env.setdefault("TMPDIR", "/tmp")
@@ -743,14 +796,24 @@ def main() -> int:
     mode_name = "steady" if args.steady else "cold"
     versions = {lang: detect_version(specs[lang]["version_cmd"]) for lang in langs}
     print(f"Platform : {platform.system()} {platform.machine()}")
+    print(f"CPU      : {cpu_model()}")
     for lang in langs:
         print(f"Compiler : {specs[lang]['label']} -> {versions[lang]}")
     print(f"Settings : mode={mode_name}, suite={args.suite}, warmup={args.warmup}, runs={args.runs}")
+    print("Measure  : in-process iterations" if args.steady else "Measure  : full process lifetime, including startup and JIT compilation")
+    print("Order    : grouped in-process sessions" if args.steady else ("Order    : rotating interleaved rounds" if args.interleave else "Order    : grouped"))
     print()
 
     summary = {
         "platform": f"{platform.system()} {platform.machine()}",
+        "cpu": cpu_model(),
         "mode": mode_name,
+        "measurement": "in_process" if args.steady else "process_lifetime",
+        "order": "grouped_sessions" if args.steady else ("rotating" if args.interleave else "grouped"),
+        "interleaved": args.interleave and not args.steady,
+        "verification_runs": 0 if args.steady else 1,
+        "additional_warmup_runs": args.warmup if args.steady else max(0, args.warmup - 1),
+        "reference_checked": True,
         "compilers": versions,
         "suite": args.suite,
         "warmup": args.warmup,
@@ -773,6 +836,8 @@ def main() -> int:
                 compile_ok = False
                 failures += 1
                 continue
+            if args.steady or spec["compile"] is not None:
+                print(f"  [{lang}] compiling", flush=True)
             lang_env = base_env.copy()
             lang_env.update(spec.get("env", {}))
             if args.steady:
@@ -787,7 +852,13 @@ def main() -> int:
             else:
                 out_bin = BUILD_DIR / f"{bname}_{lang}"
                 if spec["compile"] is not None:
-                    cmd = spec["compile"](src, out_bin)
+                    try:
+                        cmd = spec["compile"](src, out_bin)
+                    except (OSError, RuntimeError) as exc:
+                        print(f"  [{lang}] COMPILE SETUP FAILED: {exc}", file=sys.stderr)
+                        compile_ok = False
+                        failures += 1
+                        continue
                     proc = subprocess.run(cmd, env=lang_env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
                     if proc.returncode != 0:
                         print(f"  [{lang}] COMPILE FAILED: {' '.join(cmd)}", file=sys.stderr)
@@ -824,8 +895,9 @@ def main() -> int:
                 continue
 
             unique = set(results_seen.values())
-            if len(unique) != 1:
+            if unique != {expected[bname]}:
                 print(f"  PARITY MISMATCH in {bname}:", file=sys.stderr)
+                print(f"    expected: {expected[bname]}", file=sys.stderr)
                 for lang, res in results_seen.items():
                     print(f"    {lang}: {res}", file=sys.stderr)
                 failures += 1
@@ -843,10 +915,12 @@ def main() -> int:
                 mn = min(samples)
                 mx = max(samples)
                 b_entry["timings_ms"][lang] = {
-                    "median": round(med, 3),
-                    "min": round(mn, 3),
-                    "max": round(mx, 3),
-                    "samples": [round(s, 3) for s in samples],
+                    "median": med,
+                    "min": mn,
+                    "max": mx,
+                    "mean": statistics.mean(samples),
+                    "stddev": statistics.stdev(samples) if len(samples) > 1 else 0.0,
+                    "samples": samples,
                 }
                 print(f"  {lang:3s}      : median={med:9.2f} ms  min={mn:9.2f} ms  max={mx:9.2f} ms", flush=True)
             summary["benchmarks"][bname] = b_entry
@@ -870,8 +944,9 @@ def main() -> int:
             continue
 
         unique = set(results_seen.values())
-        if len(unique) != 1:
+        if unique != {expected[bname]}:
             print(f"  PARITY MISMATCH in {bname}:", file=sys.stderr)
+            print(f"    expected: {expected[bname]}", file=sys.stderr)
             for lang, res in results_seen.items():
                 print(f"    {lang}: {res}", file=sys.stderr)
             failures += 1
@@ -883,26 +958,68 @@ def main() -> int:
             continue
 
         b_entry = {"result": canonical, "timings_ms": {}}
+        samples_by_lang = {lang: [] for lang in langs}
+        failed_langs: set[str] = set()
+        if args.interleave:
+            for w in range(max(0, args.warmup - 1)):
+                for lang in sample_order(langs, w):
+                    if lang in failed_langs:
+                        continue
+                    try:
+                        _, res = run_cmd(*run_cmds[lang])
+                        validate_results({lang: res}, canonical)
+                    except Exception as exc:
+                        print(f"  [{lang}] WARMUP FAILED: {exc}", file=sys.stderr)
+                        failed_langs.add(lang)
+                        failures += 1
+            orders = [sample_order(langs, r) for r in range(args.runs)]
+            b_entry["execution_order"] = orders
+            for order in orders:
+                for lang in order:
+                    if lang in failed_langs:
+                        continue
+                    try:
+                        ms, res = run_cmd(*run_cmds[lang])
+                        validate_results({lang: res}, canonical)
+                        samples_by_lang[lang].append(ms)
+                    except Exception as exc:
+                        print(f"  [{lang}] TIMED RUN FAILED: {exc}", file=sys.stderr)
+                        failed_langs.add(lang)
+                        failures += 1
+        else:
+            orders = [[lang] for lang in langs for _ in range(args.runs)]
+            b_entry["execution_order"] = orders
+            for lang in langs:
+                for _ in range(max(0, args.warmup - 1)):
+                    try:
+                        _, res = run_cmd(*run_cmds[lang])
+                        validate_results({lang: res}, canonical)
+                    except Exception as exc:
+                        print(f"  [{lang}] WARMUP FAILED: {exc}", file=sys.stderr)
+                        failed_langs.add(lang)
+                        failures += 1
+                        break
+                if lang in failed_langs:
+                    continue
+                for _ in range(args.runs):
+                    try:
+                        ms, res = run_cmd(*run_cmds[lang])
+                        validate_results({lang: res}, canonical)
+                        samples_by_lang[lang].append(ms)
+                    except Exception as exc:
+                        print(f"  [{lang}] TIMED RUN FAILED: {exc}", file=sys.stderr)
+                        failed_langs.add(lang)
+                        failures += 1
+                        break
         for lang in langs:
-            for _ in range(max(0, args.warmup - 1)):
-                run_cmd(*run_cmds[lang])
-            samples = []
-            for _ in range(args.runs):
-                ms, res = run_cmd(*run_cmds[lang])
-                if res != canonical:
-                    print(f"  [{lang}] NONDETERMINISTIC RESULT: {res} != {canonical}", file=sys.stderr)
-                    failures += 1
-                    break
-                samples.append(ms)
-            if len(samples) == args.runs:
-                med = statistics.median(samples)
-                mn = min(samples)
-                mx = max(samples)
+            samples = samples_by_lang[lang]
+            if lang not in failed_langs and len(samples) == args.runs:
+                med, mn, mx = statistics.median(samples), min(samples), max(samples)
                 b_entry["timings_ms"][lang] = {
-                    "median": round(med, 3),
-                    "min": round(mn, 3),
-                    "max": round(mx, 3),
-                    "samples": [round(s, 3) for s in samples],
+                    "median": med, "min": mn, "max": mx,
+                    "mean": statistics.mean(samples),
+                    "stddev": statistics.stdev(samples) if len(samples) > 1 else 0.0,
+                    "samples": samples,
                 }
                 print(f"  {lang:3s}      : median={med:9.2f} ms  min={mn:9.2f} ms  max={mx:9.2f} ms", flush=True)
         summary["benchmarks"][bname] = b_entry

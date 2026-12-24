@@ -4,6 +4,14 @@ All notable changes and recorded benchmark samples for `hbench` are documented i
 
 ## [Unreleased]
 
+### Changed
+- Check runtime results against fixed reference outputs (`benchmarks/expected.json`), including single-language runs, rejecting missing or duplicate `RESULT=` lines and checking additional warmup results as well as timed results.
+- Rotate interleaved cold-process timing order by default in both runners (`--interleave`); retain consecutive sampling through `--grouped`. Record the measurement boundary, verification and additional warmup counts, and scheduling policy in JSON.
+- Calculate chart geometric-mean aggregates on workloads shared by every active language, retain individual heatmap measurements, list zero-coverage compilers as `N/A` without poisoning active aggregates, and display `N/A` without numeric ranks when no shared workload exists. Native baseline aggregates also use complete rows across all selected languages.
+- Allocate distinct `Node` instances at every depth (including leaves) with default GC enabled in Python binary-tree benchmarks (`08_binary_trees`, `20_mt_binary_trees`).
+- Require `ext-parallel` for PHP MT measurements while retaining standalone serial fallbacks. Discover `.NET` SDK roots through `dotnet --list-sdks` and report compilation setup failures cleanly.
+- Fail compile-time comparisons on output mismatches and retain raw compilation samples (`samples_ms`). Document measurement boundaries and caveats in [METHODOLOGY.md](METHODOLOGY.md).
+
 ## [0.5.0] - 2026-12-23
 
 ### Added / Changed

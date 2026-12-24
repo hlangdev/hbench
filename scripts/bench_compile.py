@@ -339,9 +339,10 @@ def measure_compile(
 
             if it == 0:
                 run_p = subprocess.run([str(iter_out)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=True)
-                for ln in run_p.stdout.splitlines():
-                    if ln.startswith("RESULT="):
-                        result_line = ln.strip()
+                results = [ln.strip() for ln in run_p.stdout.splitlines() if ln.startswith("RESULT=")]
+                if len(results) != 1 or results[0] == "RESULT=":
+                    raise RuntimeError(f"expected one nonempty RESULT= line for {lang}")
+                result_line = results[0]
             if it >= warmup:
                 samples.append(elapsed_ms)
 
@@ -361,8 +362,12 @@ def main() -> int:
     parser.add_argument("--json", dest="json_out", help="Optional JSON output path")
     args = parser.parse_args()
 
+    if args.warmup < 0 or args.runs < 1:
+        parser.error("--warmup must be >= 0 and --runs must be >= 1")
     specs = get_compile_specs(args.cc)
     langs = [x.strip().lower() for x in args.langs.split(",") if x.strip()]
+    if not langs or len(set(langs)) != len(langs):
+        parser.error("--langs must be nonempty and contain no duplicates")
     for lang in langs:
         if lang not in specs:
             print(f"error: unknown language '{lang}'", file=sys.stderr)
@@ -458,6 +463,7 @@ def main() -> int:
                     "max_ms": round(mx, 2),
                     "loc_per_sec": round(loc_s, 1),
                     "result": res,
+                    "samples_ms": samples,
                 }
                 print(
                     f"  {lang:5s} ({loc:5d} LOC) : median={med:8.2f} ms  min={mn:8.2f} ms  ({loc_s:9.0f} LOC/s)",
@@ -465,7 +471,8 @@ def main() -> int:
                 )
             unique = set(parity.values())
             if len(unique) != 1:
-                print(f"  WARNING: parity mismatch: {parity}", file=sys.stderr)
+                print(f"  ERROR: parity mismatch: {parity}", file=sys.stderr)
+                return 1
             else:
                 print(f"  parity             : OK ({next(iter(unique))})", flush=True)
             mode_rows.append((wname, row))

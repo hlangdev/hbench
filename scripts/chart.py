@@ -90,7 +90,7 @@ def load_hbench_data(json_path: Path):
     data = json.loads(json_path.read_text(encoding="utf-8"))
     raw_b = data.get("benchmarks", {})
     benches: list[str] = []
-    lang_map: dict[str, dict[str, float]] = {}
+    lang_map: dict[str, dict[str, float]] = {LANG_PRETTY.get(k, k): {} for k in data.get("compilers", {})}
 
     if isinstance(raw_b, dict):
         items = list(raw_b.items())
@@ -113,7 +113,7 @@ def load_hbench_data(json_path: Path):
                         ms = statistics.median(info["samples"])
                 elif isinstance(info, (int, float)):
                     ms = float(info)
-                if ms is not None and float(ms) > 0.0:
+                if ms is not None and math.isfinite(float(ms)) and float(ms) > 0.0:
                     label = LANG_PRETTY.get(lk, lk)
                     lang_map.setdefault(label, {})[bname] = float(ms)
 
@@ -124,18 +124,27 @@ def load_hbench_data(json_path: Path):
         for b in common_benches
     }
 
+    active_langs = [l for l in lang_map if lang_map[l]]
+    shared = [b for b in common_benches if active_langs and all(b in lang_map[l] for l in active_langs)]
     geomeans: list[tuple[str, float, str]] = []
     for lang in sorted(lang_map.keys()):
-        ratios = [
-            lang_map[lang][b] / fastest_per_b[b]
-            for b in common_benches
-            if b in lang_map[lang] and b in fastest_per_b
-        ]
-        if ratios:
+        cov = len(lang_map[lang])
+        if cov > 0 and shared:
+            ratios = [lang_map[lang][b] / fastest_per_b[b] for b in shared]
             gm = math.exp(sum(math.log(r) for r in ratios) / len(ratios))
-            geomeans.append((lang, gm, f"{len(ratios)}/{len(common_benches)} workloads"))
+            if len(shared) == len(common_benches):
+                extra = f"{cov}/{len(common_benches)} workloads"
+            else:
+                extra = f"{len(shared)} shared; {cov}/{len(common_benches)} workloads"
+        elif cov == 0:
+            gm = 0.0
+            extra = f"N/A — 0/{len(common_benches)} workloads"
+        else:
+            gm = 0.0
+            extra = "N/A — no shared workloads"
+        geomeans.append((lang, gm, extra))
 
-    geomeans.sort(key=lambda x: x[1])
+    geomeans.sort(key=lambda x: (0, x[1], x[0]) if x[1] > 0.0 else (1, 0.0, x[0]))
     ordered_langs = [l for l, _, _ in geomeans]
 
     matrix: list[list[float | None]] = []
@@ -154,6 +163,7 @@ def load_hbench_data(json_path: Path):
         "mode": str(data.get("mode") or "cold"),
         "warmup": data.get("warmup", 1),
         "runs": data.get("runs", 1),
+        "shared_workloads": len(shared),
     }
     return geomeans, common_benches, ordered_langs, matrix, meta
 
@@ -180,7 +190,7 @@ def render_geomean_svg(
     pw, ph = w - 56, len(rows) * (bar_h + gap) + 28
     plot_x = left
     plot_w = w - left - right
-    max_val = max((v for _, v, _ in rows), default=1.0)
+    max_val = max(1.0, max((v for _, v, _ in rows), default=1.0))
     hi = max_val * 1.12
     step = 10 ** math.floor(math.log10(max(hi / 5.0, 1e-6)))
     for m in (1, 2, 5, 10):
@@ -202,14 +212,20 @@ def render_geomean_svg(
         lines.append(f'<line x1="{tx:.1f}" y1="{py + 8}" x2="{tx:.1f}" y2="{py + ph - 8}" stroke="{GRID}" stroke-width="1"/>')
         lines.append(f'<text x="{tx:.1f}" y="{py + ph + 18}" fill="{MUTED}" font-family="system-ui,sans-serif" font-size="11" text-anchor="middle">{tv:g}</text>')
 
+    rank = 0
     for i, (label, val, extra) in enumerate(rows):
         y = top + i * (bar_h + gap)
-        bw = max(6.0, (val / hi) * plot_w)
-        fw = "700" if label == "H" else "400"
-        lines.append(f'<text x="44" y="{y + bar_h * 0.66:.1f}" fill="{TEXT}" font-family="system-ui,sans-serif" font-size="14" font-weight="{fw}">{i + 1:>2}. {esc(label)}</text>')
-        lines.append(f'<rect x="{plot_x}" y="{y + 3}" width="{bw:.1f}" height="{bar_h - 6}" rx="5" fill="{color_for(label)}"/>')
-        vtxt = f"{val:.3f}x  ({extra})" if extra else f"{val:.3f}x"
-        lines.append(f'<text x="{plot_x + bw + 10:.1f}" y="{y + bar_h * 0.66:.1f}" fill="{TEXT}" font-family="system-ui,sans-serif" font-size="13">{esc(vtxt)}</text>')
+        if val > 0.0:
+            rank += 1
+            bw = max(6.0, (val / hi) * plot_w)
+            lines.append(f'<text x="44" y="{y + bar_h * 0.66:.1f}" fill="{TEXT}" font-family="system-ui,sans-serif" font-size="14" font-weight="400">{rank:>2}. {esc(label)}</text>')
+            lines.append(f'<rect x="{plot_x}" y="{y + 3}" width="{bw:.1f}" height="{bar_h - 6}" rx="5" fill="{color_for(label)}"/>')
+            vtxt = f"{val:.3f}x  ({extra})" if extra else f"{val:.3f}x"
+            lines.append(f'<text x="{plot_x + bw + 10:.1f}" y="{y + bar_h * 0.66:.1f}" fill="{TEXT}" font-family="system-ui,sans-serif" font-size="13">{esc(vtxt)}</text>')
+        else:
+            lines.append(f'<text x="44" y="{y + bar_h * 0.66:.1f}" fill="{MUTED}" font-family="system-ui,sans-serif" font-size="14" font-weight="400"> —  {esc(label)}</text>')
+            vtxt = extra if extra else "N/A — no shared workloads"
+            lines.append(f'<text x="{plot_x + 4:.1f}" y="{y + bar_h * 0.66:.1f}" fill="{MUTED}" font-family="system-ui,sans-serif" font-size="13">{esc(vtxt)}</text>')
 
     if footnote:
         lines.append(f'<text x="40" y="{h - 18}" fill="{MUTED}" font-family="system-ui,sans-serif" font-size="11.5">{esc(footnote)}</text>')
@@ -312,7 +328,7 @@ def write_cairo_pngs(
     rr(ctx, px, py, pw, ph, 12)
     ctx.set_source_rgb(*hex_rgb(PANEL))
     ctx.fill()
-    hi = max((v for _, v, _ in geomeans), default=1.0) * 1.12
+    hi = max(1.0, max((v for _, v, _ in geomeans), default=1.0)) * 1.12
     plot_w = w - left - right
     step = 10 ** math.floor(math.log10(max(hi / 5.0, 1e-6)))
     for m in (1, 2, 5, 10):
@@ -335,22 +351,32 @@ def write_cairo_pngs(
         ctx.set_source_rgb(*hex_rgb(MUTED))
         ctx.move_to(tx - ext.width / 2, py + ph + 18)
         ctx.show_text(lbl)
+    rank = 0
     for i, (label, val, extra) in enumerate(geomeans):
         y = top + i * (bar_h + gap)
-        ctx.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD if label == "H" else cairo.FONT_WEIGHT_NORMAL)
-        ctx.set_font_size(14)
-        ctx.set_source_rgb(*hex_rgb(TEXT))
-        ctx.move_to(44, y + bar_h * 0.66)
-        ctx.show_text(f"{i + 1:>2}. {label}")
-        bw = max(6.0, (val / hi) * plot_w)
-        rr(ctx, left, y + 3, bw, bar_h - 6, 5)
-        ctx.set_source_rgb(*hex_rgb(color_for(label)))
-        ctx.fill()
         ctx.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
-        ctx.set_font_size(13)
-        ctx.set_source_rgb(*hex_rgb(TEXT))
-        ctx.move_to(left + bw + 10, y + bar_h * 0.66)
-        ctx.show_text(f"{val:.3f}x  ({extra})")
+        if val > 0.0:
+            rank += 1
+            ctx.set_font_size(14)
+            ctx.set_source_rgb(*hex_rgb(TEXT))
+            ctx.move_to(44, y + bar_h * 0.66)
+            ctx.show_text(f"{rank:>2}. {label}")
+            bw = max(6.0, (val / hi) * plot_w)
+            rr(ctx, left, y + 3, bw, bar_h - 6, 5)
+            ctx.set_source_rgb(*hex_rgb(color_for(label)))
+            ctx.fill()
+            ctx.set_font_size(13)
+            ctx.set_source_rgb(*hex_rgb(TEXT))
+            ctx.move_to(left + bw + 10, y + bar_h * 0.66)
+            ctx.show_text(f"{val:.3f}x  ({extra})")
+        else:
+            ctx.set_font_size(14)
+            ctx.set_source_rgb(*hex_rgb(MUTED))
+            ctx.move_to(44, y + bar_h * 0.66)
+            ctx.show_text(f" —  {label}")
+            ctx.set_font_size(13)
+            ctx.move_to(left + 4, y + bar_h * 0.66)
+            ctx.show_text(extra if extra else "N/A — no shared workloads")
     if footnote:
         ctx.set_font_size(11.5)
         ctx.set_source_rgb(*hex_rgb(MUTED))
@@ -432,12 +458,12 @@ def generate_charts(json_path: Path, out_dir: Path, title_prefix: str = "hbench"
 
     out_dir.mkdir(parents=True, exist_ok=True)
     runs_lbl = f"{meta['runs']} timed run" if meta["runs"] == 1 else f"{meta['runs']} timed runs"
-    sub_gm = f"Lower is better (1.00x = fastest on every workload)  •  {meta['warmup']} warmup, {runs_lbl}  •  {len(benches)} workloads"
+    sub_gm = f"Lower is better (1.00x = fastest on every workload)  •  {meta['warmup']} warmup, {runs_lbl}  •  {meta['shared_workloads']} shared / {len(benches)} total workloads"
     sub_hm = f"Green = fastest  •  Amber ~ 1.8x  •  Red >= 3.5x  •  {meta['warmup']} warmup, {runs_lbl}"
     foot_parts = [p for p in (meta["platform"], meta["cpu"], f"mode={meta['mode']}") if p]
     footnote = "  •  ".join(foot_parts)
 
-    gm_svg = render_geomean_svg(f"{title_prefix} — Overall Geometric Mean Slowdown vs Fastest", sub_gm, geomeans, footnote)
+    gm_svg = render_geomean_svg(f"{title_prefix} — Geometric Mean on Shared Workloads", sub_gm, geomeans, footnote)
     hm_svg = render_heatmap_svg(f"{title_prefix} — Per-Workload Slowdown vs Fastest (1.00x)", sub_hm, langs, benches, matrix, footnote)
 
     gm_path = out_dir / "hbench_geomean.svg"
@@ -462,7 +488,7 @@ def generate_charts(json_path: Path, out_dir: Path, title_prefix: str = "hbench"
     if want_png:
         ok = write_cairo_pngs(
             out_dir,
-            f"{title_prefix} — Overall Geometric Mean Slowdown vs Fastest",
+            f"{title_prefix} — Geometric Mean on Shared Workloads",
             sub_gm,
             geomeans,
             f"{title_prefix} — Per-Workload Slowdown vs Fastest (1.00x)",
