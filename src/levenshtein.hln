@@ -41,7 +41,7 @@ def get_languages() -> Array[LangInfo]
   out.push(LangInfo.new("blood", "Blood", "Blood (blood)", "blood", "Effects/Ownership AOT", 0xA31650))
   out.push(LangInfo.new("cpp", "C++", "C++ (g++)", "cpp", "C-like", 0x3B82F6))
   out.push(LangInfo.new("scala", "Scala", "Scala (scalac)", "scala", "JVM Functional/OOP", 0xDC322F))
-  out.push(LangInfo.new("py", "Python", "Python (python3)", "py", "Dynamic Scripting", 0x3776AB))
+  out.push(LangInfo.new("ocaml", "OCaml", "OCaml (ocamlopt)", "ml", "Functional/ML AOT", 0xEC6813))
   out.push(LangInfo.new("rb", "Ruby", "Ruby (ruby)", "rb", "Dynamic Scripting", 0xCC342D))
   out.push(LangInfo.new("php", "PHP", "PHP (php)", "php", "Dynamic Scripting", 0x777BB4))
   out
@@ -553,12 +553,13 @@ def strip_comments(text: String, lang_id: String) -> String
   out = Array[U8].new()
   n = text.len
   i: Usize = 0
-  hash_comments = (lang_id == "h" or lang_id == "hv" or lang_id == "metl" or lang_id == "py" or lang_id == "rb" or lang_id == "php")
+  hash_comments = (lang_id == "h" or lang_id == "hv" or lang_id == "metl" or lang_id == "rb" or lang_id == "php")
   semicolon_comments = (lang_id == "aln")
-  c_line_comments = (!semicolon_comments and lang_id != "h" and lang_id != "hv" and lang_id != "py" and lang_id != "rb")
-  c_block_comments = (!semicolon_comments and lang_id != "h" and lang_id != "hv" and lang_id != "zig" and lang_id != "metl" and lang_id != "blood" and lang_id != "py" and lang_id != "rb")
+  c_line_comments = (!semicolon_comments and lang_id != "h" and lang_id != "hv" and lang_id != "ocaml" and lang_id != "rb")
+  c_block_comments = (!semicolon_comments and lang_id != "h" and lang_id != "hv" and lang_id != "zig" and lang_id != "metl" and lang_id != "blood" and lang_id != "ocaml" and lang_id != "rb")
   nested_block = (lang_id == "rs" or lang_id == "scala")
   d_nested = (lang_id == "d")
+  ocaml_nested = (lang_id == "ocaml")
   backtick_raw = (lang_id == "go" or lang_id == "d")
 
   while i < n
@@ -629,7 +630,7 @@ def strip_comments(text: String, lang_id: String) -> String
         i += 1
         next
       end
-      if lang_id == "rs"
+      if lang_id == "rs" or lang_id == "ocaml"
         if i + 2 < n and text[i + 1] != '\\' and text[i + 2] == '\''
           out.push(text[i])
           out.push(text[i + 1])
@@ -725,6 +726,25 @@ def strip_comments(text: String, lang_id: String) -> String
           i += 2
         elsif i + 1 < n and text[i] == '+' and text[i + 1] == '/'
           depth2 -= 1
+          i += 2
+        else
+          i += 1
+        end
+      end
+      out.push(' ')
+      next
+    end
+
+    # OCaml nested block comment (* ... *)
+    if ocaml_nested and ch == '(' and nxt == '*'
+      depth3: I32 = 1
+      i += 2
+      while i < n and depth3 > 0
+        if i + 1 < n and text[i] == '(' and text[i + 1] == '*'
+          depth3 += 1
+          i += 2
+        elsif i + 1 < n and text[i] == '*' and text[i + 1] == ')'
+          depth3 -= 1
           i += 2
         else
           i += 1
@@ -875,7 +895,7 @@ def tokenize_interned(cleaned: String, lang_id: String, interner: TokenInterner)
         i += 1
         next
       end
-      if lang_id == "rs"
+      if lang_id == "rs" or lang_id == "ocaml"
         if i + 2 < n and cleaned[i + 1] != '\\' and cleaned[i + 2] == '\''
           toks.push(interner.intern(cleaned.slice(i, i + 3).to_string))
           i += 3

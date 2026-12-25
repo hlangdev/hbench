@@ -9,13 +9,39 @@ All notable changes and recorded benchmark samples for `hbench` are documented i
 - Native GUI (`hlbench gui` / `hlbench-gui`): Added `--theme <name>` CLI option and live header theme cycling across all 11 presets (`dark`, `light`, `midnight`, `warm-paper`, `high-contrast`, `cinema`, `bauhaus`, `linen`, `telemetry`, `bento`, `monochrome`), with theme-driven graph canvas background and corner radius (`src/gui.hln`, `src/main.hln`, `src/gui_main.hln`).
 
 ### Changed
+- Replaced Python (`py`, `benchmarks/*/bench.py`) with **OCaml (`ocaml`, `benchmarks/*/bench.ml`, `20/20`)** compiled via `ocamlopt -O2 -nodynlink` (staged in `build/` so `.cmi`/`.cmx`/`.o` artifacts stay out of `benchmarks/`) using OCaml 5 `Domain.spawn` for multi-threaded workloads (`16`–`20`), updating `src/runner.hln`, `src/chart.hln`, `src/levenshtein.hln` (nested `(* ... *)` comments and `'a` type-variable handling), `src/gui.hln`, `src/main.hln`, `scripts/run.py`, `scripts/chart.py`, `METHODOLOGY.md`, and test suites.
+- Auto-detect Ruby YJIT support in `src/runner.hln` and `scripts/run.py`, running `ruby --yjit --yjit-call-threshold=1` when YJIT is enabled in the installed Ruby binary (with fallback to plain `ruby` on builds without YJIT).
 - Converted all 20 H benchmarks (`benchmarks/*/bench.hln`) to pure `@[nogc]` H using `std/arena_util`, `Heap.alloc`/`Heap.free` (for binary trees), `struct MinHeap` (for Dijkstra), and OS threads (`pthread_create` / Win32 `CreateThread`), and updated both `src/runner.hln` and `scripts/run.py` to compile H workloads (cold and `--steady`) with `hlc -O3 --no-gc`.
 - Check runtime results against fixed reference outputs (`benchmarks/expected.json`), including single-language runs, rejecting missing or duplicate `RESULT=` lines and checking additional warmup results as well as timed results.
 - Rotate interleaved cold-process timing order by default in both runners (`--interleave`); retain consecutive sampling through `--grouped`. Record the measurement boundary, verification and additional warmup counts, and scheduling policy in JSON.
 - Calculate chart geometric-mean aggregates on workloads shared by every active language, retain individual heatmap measurements, list zero-coverage compilers as `N/A` without poisoning active aggregates, and display `N/A` without numeric ranks when no shared workload exists. Native baseline aggregates also use complete rows across all selected languages.
-- Allocate distinct `Node` instances at every depth (including leaves) with default GC enabled in Python binary-tree benchmarks (`08_binary_trees`, `20_mt_binary_trees`).
 - Require `ext-parallel` for PHP MT measurements while retaining standalone serial fallbacks. Discover `.NET` SDK roots through `dotnet --list-sdks` and report compilation setup failures cleanly.
 - Fail compile-time comparisons on output mismatches and retain raw compilation samples (`samples_ms`). Document measurement boundaries and caveats in [METHODOLOGY.md](METHODOLOGY.md).
+
+### Full 18-Language Interleaved Run (`hlbench`, Linux `x86_64`, 20 benchmarks)
+
+Recorded with `hlbench all --interleave --warmup 1 --runs 5 --compile-time --binary-size` (`1` warmup + `5` interleaved timed runs; `20/20` exact `RESULT=` parity across all 18 languages) on Linux `x86_64` (`AMD Ryzen 9 7950X 16-Core Processor`). Compilers: `gcc (Debian 14.2.0-19) 14.2.0`, `g++ (Debian 14.2.0-19) 14.2.0`, `zig 0.17.1`, `rustc 1.101.0 (4fe83d837 2026-12-22)`, `LDC 1.43.0`, `V 0.5.3 c5e0272`, `go1.27.5 linux/amd64`, `.NET 11.0.101`, `hlc 0.5.3` (`--no-gc`), `hvc 0.0.4`, `alien`, `metal x86_64`, `sweat 1.2.4`, `blood 0.0.22`, `scalac 3.10.1`, `ocamlopt 5.3.0`, `ruby 4.0.10 (+YJIT +PRISM)`, `PHP 8.6.0 (cli, ZTS, OPcache tracing JIT + ext-parallel)`.
+
+| Rank | Language | vs Fastest (All 20) | vs C (All 20) | vs C ST (`01`–`15`) | vs C MT (`16`–`20`) | Fastest in Row | Median Compile | Median Size |
+| ---: | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | **H (`hlc --no-gc`)** | **`1.282x`** | **`0.989x`** | `0.999x` | `0.959x` | 3 | `97.7 ms` | `26.4 KiB` |
+| 2 | C (`gcc`) | `1.296x` | `1.000x` | `1.000x` | `1.000x` | 3 | `60.2 ms` | `15.9 KiB` |
+| 3 | **HV (`hvc`)** | **`1.310x`** | `1.011x` | `0.969x` | `1.150x` | 0 | `89.8 ms` | `247.4 KiB` |
+| 4 | Zig (`zig`) | `1.312x` | `1.012x` | `1.045x` | `0.920x` | 3 | `8351.6 ms` | `3972.9 KiB` |
+| 5 | Rust (`rustc`) | `1.345x` | `1.038x` | `1.022x` | `1.089x` | 0 | `85.2 ms` | `4503.2 KiB` |
+| 6 | Blood (`blood`) | `1.350x` | `1.041x` | `1.031x` | `1.075x` | 3 | `1195.9 ms` | `112.6 KiB` |
+| 7 | C++ (`g++`) | `1.360x` | `1.050x` | `1.057x` | `1.028x` | 0 | `208.0 ms` | `16.9 KiB` |
+| 8 | D (`ldc2`) | `1.686x` | `1.301x` | `1.042x` | `2.534x` | 2 | `101.6 ms` | `627.9 KiB` |
+| 9 | V (`v -prod`) | `1.692x` | `1.306x` | `1.244x` | `1.510x` | 0 | `200.1 ms` | `792.8 KiB` |
+| 10 | Alien (`alien`) | `1.715x` | `1.323x` | `1.399x` | `1.121x` | 6 | `53.6 ms` | `91.0 KiB` |
+| 11 | Go (`go`) | `1.885x` | `1.455x` | `1.406x` | `1.613x` | 0 | `80.6 ms` | `2310.6 KiB` |
+| 12 | OCaml (`ocamlopt`) | `2.864x` | `2.210x` | `2.158x` | `2.374x` | 0 | `86.5 ms` | `1241.3 KiB` |
+| 13 | C# (`.NET`) | `3.375x` | `2.605x` | `2.215x` | `4.234x` | 0 | `358.8 ms` | `5.5 KiB` |
+| 14 | Scala (`scalac`) | `3.839x` | `2.963x` | `2.441x` | `5.294x` | 0 | `1159.7 ms` | `7.5 KiB` |
+| 15 | Sweat (`sweat`) | `3.948x` | `3.047x` | `2.694x` | `4.409x` | 0 | `6.5 ms` | `16.1 KiB` |
+| 16 | Metal (`metal`) | `4.763x` | `3.676x` | `3.522x` | `4.177x` | 0 | `1.3 ms` | `6.4 KiB` |
+| 17 | PHP (`php`) | `9.180x` | `7.084x` | `6.966x` | `7.452x` | 0 | `44.1 ms` | `3.8 KiB` |
+| 18 | Ruby (`ruby +YJIT`) | `45.503x` | `35.116x` | `36.887x` | `30.297x` | 0 | `4.7 ms` | `2.6 KiB` |
 
 ## [0.5.0] - 2026-12-23
 

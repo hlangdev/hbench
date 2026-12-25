@@ -234,7 +234,7 @@ def lang_short_code(idx: I32) -> String
   elsif idx == 14
     return "Scl"
   elsif idx == 15
-    return "Py"
+    return "ML"
   elsif idx == 16
     return "Rb"
   elsif idx == 17

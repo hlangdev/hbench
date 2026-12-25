@@ -318,10 +318,26 @@ def find_scala_cp() -> str | None:
     return None
 
 
+def has_ruby_yjit() -> bool:
+    if not shutil.which("ruby"):
+        return False
+    try:
+        proc = subprocess.run(
+            ["ruby", "--yjit", "-e", "exit(defined?(RubyVM::YJIT) && RubyVM::YJIT.enabled? ? 0 : 1)"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=10,
+        )
+        return proc.returncode == 0
+    except Exception:
+        return False
+
+
 def get_lang_specs(cc: str) -> dict[str, dict]:
     cxx = "clang++" if "clang" in cc else "g++"
     csc_dll, cs_refs = find_dotnet_csc()
     scala_cp = find_scala_cp()
+    rb_yjit = has_ruby_yjit()
     cs_tfm = "net10.0"
     cs_fw_ver = "10.0.0"
     if cs_refs:
@@ -349,6 +365,11 @@ def get_lang_specs(cc: str) -> dict[str, dict]:
         cmd.extend(f"-r:{r}" for r in cs_refs)
         cmd.append(str(src))
         return cmd
+
+    def build_ocaml(src: Path, out: Path) -> list[str]:
+        staged_ml = out.with_suffix(".ml")
+        shutil.copyfile(src, staged_ml)
+        return ["ocamlopt", "-O2", "-nodynlink", str(staged_ml), "-o", str(out)]
 
     def build_blood(src: Path, out: Path) -> list[str]:
         stage_dir = BUILD_DIR / f"blood_{src.parent.name}"
@@ -522,28 +543,23 @@ def get_lang_specs(cc: str) -> dict[str, dict]:
                 else ["scala", "run", "--jar", str(out.with_suffix(".jar")), "--main-class", "Bench"]
             ),
         },
-        "py": {
-            "label": "Python (python3)",
-            "ext": "py",
-            "tool": "python3",
-            "version_cmd": ["python3", "--version"],
-            "compile": lambda src, out: [
-                "python3",
-                "-O",
-                "-c",
-                "import py_compile, sys; py_compile.compile(sys.argv[1], cfile=sys.argv[2], doraise=True)",
-                str(src),
-                str(out.with_suffix(".pyc")),
-            ],
-            "run": lambda src, out: ["python3", "-O", str(out.with_suffix(".pyc"))],
+        "ocaml": {
+            "label": "OCaml (ocamlopt)",
+            "ext": "ml",
+            "tool": "ocamlopt",
+            "version_cmd": ["ocamlopt", "-version"],
+            "compile": build_ocaml,
+            "run": lambda src, out: [str(out)],
         },
         "rb": {
             "label": "Ruby (ruby)",
             "ext": "rb",
             "tool": "ruby",
-            "version_cmd": ["ruby", "--version"],
+            "version_cmd": ["ruby", "--yjit", "--version"] if rb_yjit else ["ruby", "--version"],
             "compile": lambda src, out: ["ruby", "-c", str(src)],
-            "run": lambda src, out: ["ruby", str(src)],
+            "run": lambda src, out: (
+                ["ruby", "--yjit", "--yjit-call-threshold=1", str(src)] if rb_yjit else ["ruby", str(src)]
+            ),
         },
         "php": {
             "label": "PHP (php)",
@@ -733,8 +749,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Run hbench cross-language benchmark suite.")
     parser.add_argument(
         "--langs",
-        default="c,cpp,zig,rs,d,v,go,cs,scala,h,hv,aln,metl,swt,blood,py,rb,php",
-        help="Comma-separated languages (c,cpp,zig,rs,d,v,go,cs,scala,h,hv,aln,metl,swt,blood,py,rb,php,fire)",
+        default="c,cpp,zig,rs,d,v,go,cs,scala,h,hv,aln,metl,swt,blood,ocaml,rb,php",
+        help="Comma-separated languages (c,cpp,zig,rs,d,v,go,cs,scala,h,hv,aln,metl,swt,blood,ocaml,rb,php,fire)",
     )
     parser.add_argument("--cc", default="gcc", help="C compiler binary (default: gcc)")
     parser.add_argument(

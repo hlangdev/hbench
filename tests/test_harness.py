@@ -187,20 +187,20 @@ class TestHbenchHarness(unittest.TestCase):
         self.assertIn("parity   : OK (RESULT=5761455:17422162)", proc.stdout)
         self.assertIn("parity   : OK (RESULT=2000000:148533203)", proc.stdout)
 
-    def test_run_py_check_only_with_cpp_scala_py_rb_php(self) -> None:
+    def test_run_py_check_only_with_cpp_scala_ocaml_rb_php(self) -> None:
         langs = ["c"]
         if shutil.which("g++"):
             langs.append("cpp")
         if shutil.which("scalac"):
             langs.append("scala")
-        if shutil.which("python3"):
-            langs.append("py")
+        if shutil.which("ocamlopt"):
+            langs.append("ocaml")
         if shutil.which("ruby"):
             langs.append("rb")
         if shutil.which("php"):
             langs.append("php")
         if len(langs) == 1:
-            self.skipTest("requires at least one of g++, scalac, python3, ruby, php in PATH")
+            self.skipTest("requires at least one of g++, scalac, ocamlopt, ruby, php in PATH")
         proc = subprocess.run(
             [
                 sys.executable,

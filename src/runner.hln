@@ -51,7 +51,7 @@ class RunOptions
     @langs.push("blood")
     @langs.push("cpp")
     @langs.push("scala")
-    @langs.push("py")
+    @langs.push("ocaml")
     @langs.push("rb")
     @langs.push("php")
     @targets = Array[String].new()
@@ -95,6 +95,16 @@ class ScalaInfo
     @found = false
     @cp = ""
   end
+end
+
+def has_ruby_yjit() -> Bool
+  match process.capture("ruby", ["--yjit", "-e", "exit(defined?(RubyVM::YJIT) && RubyVM::YJIT.enabled? ? 0 : 1)"])
+  when .ok(out)
+    return out.status == 0
+  when .err(_)
+    return false
+  end
+  false
 end
 
 def discover_bench_names(root_dir: String) -> Array[String]
@@ -263,7 +273,7 @@ def print_benchmark_list(root_dir: String) -> Void
     i += 1
   end
   puts("\nTotal: #{names.len} benchmarks (ST: 01-15, MT: 16-20)")
-  puts("Languages: c,cpp,zig,rs,d,v,go,cs,scala,h,hv,aln,metl,swt,blood,py,rb,php,fire")
+  puts("Languages: c,cpp,zig,rs,d,v,go,cs,scala,h,hv,aln,metl,swt,blood,ocaml,rb,php,fire")
 end
 
 def cxx_tool(cc: String) -> String
@@ -304,8 +314,8 @@ def lang_tool(lang: String, cc: String) -> String
     return "metal"
   elsif lang == "swt"
     return "sweat"
-  elsif lang == "py"
-    return "python3"
+  elsif lang == "ocaml"
+    return "ocamlopt"
   elsif lang == "rb"
     return "ruby"
   elsif lang == "php"
@@ -321,6 +331,8 @@ def lang_ext(lang: String) -> String
     return "hln"
   elsif lang == "hv"
     return "hlv"
+  elsif lang == "ocaml"
+    return "ml"
   end
   lang
 end
@@ -356,8 +368,8 @@ def lang_label(lang: String, cc: String) -> String
     return "Metal (metal)"
   elsif lang == "swt"
     return "Sweat (sweat)"
-  elsif lang == "py"
-    return "Python (python3)"
+  elsif lang == "ocaml"
+    return "OCaml (ocamlopt)"
   elsif lang == "rb"
     return "Ruby (ruby)"
   elsif lang == "php"
@@ -762,8 +774,6 @@ def output_bin_path(lang: String, out_bin: String) -> String
     return "#{out_bin}.dll"
   elsif lang == "scala"
     return "#{out_bin}.jar"
-  elsif lang == "py"
-    return "#{out_bin}.pyc"
   elsif lang == "rb"
     return "#{out_bin}.rb"
   elsif lang == "php"
@@ -927,12 +937,19 @@ def compile_bench_lang_timed(lang: String, cc: String, src: String, out_bin: Str
     argv.push("-d")
     argv.push("#{out_bin}.jar")
     argv.push(src)
-  elsif lang == "py"
-    argv.push("-O")
-    argv.push("-c")
-    argv.push("import py_compile, sys; py_compile.compile(sys.argv[1], cfile=sys.argv[2], doraise=True)")
-    argv.push(src)
-    argv.push("#{out_bin}.pyc")
+  elsif lang == "ocaml"
+    content_opt = fs.read_file(src)
+    if content_opt == nil
+      process.eputs("  [ocaml] cannot read #{src}")
+      return false
+    end
+    staged_ml = "#{out_bin}.ml"
+    _ = fs.write_file(staged_ml, content_opt)
+    argv.push("-O2")
+    argv.push("-nodynlink")
+    argv.push(staged_ml)
+    argv.push("-o")
+    argv.push(out_bin)
   elsif lang == "rb"
     content_opt = fs.read_file(src)
     if content_opt == nil
@@ -1045,7 +1062,7 @@ struct RunSample
   err_msg: String
 end
 
-def exec_bench_lang(lang: String, out_bin: String, sc: ScalaInfo) -> RunSample
+def exec_bench_lang(lang: String, out_bin: String, sc: ScalaInfo, rb_yjit: Bool) -> RunSample
   prog = out_bin
   argv = Array[String].new()
   if lang == "cs"
@@ -1065,12 +1082,12 @@ def exec_bench_lang(lang: String, out_bin: String, sc: ScalaInfo) -> RunSample
       argv.push("--main-class")
       argv.push("Bench")
     end
-  elsif lang == "py"
-    prog = "python3"
-    argv.push("-O")
-    argv.push("#{out_bin}.pyc")
   elsif lang == "rb"
     prog = "ruby"
+    if rb_yjit
+      argv.push("--yjit")
+      argv.push("--yjit-call-threshold=1")
+    end
     argv.push("#{out_bin}.rb")
   elsif lang == "php"
     prog = "php"
@@ -1910,6 +1927,7 @@ def run_benchmarks(opts: RunOptions) -> I32
   _ = fs.mkdir_all(build_dir)
   dn = find_dotnet_info()
   sc = find_scala_info()
+  rb_yjit = has_ruby_yjit()
 
   cpu_model = cpu_model_name()
   puts("Platform : #{env.os_name()} #{env.arch_name()}")
@@ -1924,13 +1942,23 @@ def run_benchmarks(opts: RunOptions) -> I32
     ver_arg = "--version"
     if lang == "v" or lang == "go" or lang == "zig"
       ver_arg = "version"
-    elsif lang == "scala"
+    elsif lang == "scala" or lang == "ocaml"
       ver_arg = "-version"
     elsif lang == "aln"
       ver_arg = "--help"
     end
     ver = "metal x86_64 (no --version flag)"
-    if lang != "metl"
+    if lang == "rb" and rb_yjit
+      ver = detect_version(tool, ver_arg)
+      match process.capture(tool, ["--yjit", "--version"])
+      when .ok(vout)
+        vlines = str.split(str.trim(vout.stdout), '\n')
+        if vlines.len > 0 and vlines[0].len > 0
+          ver = str.trim(vlines[0])
+        end
+      when .err(_)
+      end
+    elsif lang != "metl"
       ver = detect_version(tool, ver_arg)
     end
     compiler_vers.push(ver)
@@ -2109,7 +2137,7 @@ def run_benchmarks(opts: RunOptions) -> I32
     li = 0
     while li < opts.langs.len
       lang = opts.langs[li]
-      sample = exec_bench_lang(lang, bins[li], sc)
+      sample = exec_bench_lang(lang, bins[li], sc, rb_yjit)
       if !sample.ok
         process.eputs("  [#{lang}] RUN FAILED: #{sample.err_msg}")
         parity_ok = false
@@ -2177,7 +2205,7 @@ def run_benchmarks(opts: RunOptions) -> I32
         while li < opts.langs.len
           idx = sample_order_index(opts.langs.len, w.to_usize - 1, li)
           if ok_by_lang[idx]
-            warm = exec_bench_lang(opts.langs[idx], bins[idx], sc)
+            warm = exec_bench_lang(opts.langs[idx], bins[idx], sc, rb_yjit)
             if !warm.ok or warm.result_line != canonical
               process.eputs("  [#{opts.langs[idx]}] WARMUP FAILED")
               ok_by_lang[idx] = false
@@ -2194,7 +2222,7 @@ def run_benchmarks(opts: RunOptions) -> I32
         while pos < opts.langs.len
           li = sample_order_index(opts.langs.len, r.to_usize, pos)
           if ok_by_lang[li]
-            s = exec_bench_lang(opts.langs[li], bins[li], sc)
+            s = exec_bench_lang(opts.langs[li], bins[li], sc, rb_yjit)
             if !s.ok or s.result_line != canonical
               process.eputs("  [#{opts.langs[li]}] NONDETERMINISTIC OR FAILED: #{s.result_line} (#{s.err_msg})")
               failures += 1
@@ -2219,7 +2247,7 @@ def run_benchmarks(opts: RunOptions) -> I32
         lang = opts.langs[li]
         w: I32 = 1
         while w < opts.warmup
-          warm = exec_bench_lang(lang, bins[li], sc)
+          warm = exec_bench_lang(lang, bins[li], sc, rb_yjit)
           if !warm.ok or warm.result_line != canonical
             process.eputs("  [#{lang}] WARMUP FAILED")
             ok_by_lang[li] = false
@@ -2231,7 +2259,7 @@ def run_benchmarks(opts: RunOptions) -> I32
         if ok_by_lang[li]
           r: I32 = 0
           while r < opts.runs
-            s = exec_bench_lang(lang, bins[li], sc)
+            s = exec_bench_lang(lang, bins[li], sc, rb_yjit)
             if !s.ok or s.result_line != canonical
               process.eputs("  [#{lang}] NONDETERMINISTIC OR FAILED: #{s.result_line} (#{s.err_msg})")
               failures += 1
@@ -2456,7 +2484,7 @@ def parse_langs_csv(raw: String) -> Array[String]
 end
 
 def prompt_run_settings(reader: io.BufReader, opts: RunOptions) -> Bool
-  l_opt = read_prompt(reader, "Languages [c,cpp,zig,rs,d,v,go,cs,scala,h,hv,aln,metl,swt,blood,py,rb,php,fire]: ")
+  l_opt = read_prompt(reader, "Languages [c,cpp,zig,rs,d,v,go,cs,scala,h,hv,aln,metl,swt,blood,ocaml,rb,php,fire]: ")
   if l_opt == nil
     return false
   end

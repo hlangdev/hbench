@@ -154,9 +154,10 @@ def test_strip_comments_all_languages() -> Void
   test.assert(str.contains(scala_out, "\"// keep\""), "scala preserves comment-like string")
   test.assert(!str.contains(scala_out, "inner") and !str.contains(scala_out, "drop"), "scala strips nested block and line comments")
 
-  py_out = lev.strip_comments("s = \"# keep\" # drop\n", "py")
-  test.assert(str.contains(py_out, "\"# keep\""), "py preserves hash inside string")
-  test.assert(!str.contains(py_out, "drop"), "py strips hash comment")
+  ml_out = lev.strip_comments("let s = \"(* keep *)\" (* outer (* inner *) outer *) in 'a\n", "ocaml")
+  test.assert(str.contains(ml_out, "\"(* keep *)\""), "ocaml preserves comment-like string")
+  test.assert(str.contains(ml_out, "'a"), "ocaml preserves type variable")
+  test.assert(!str.contains(ml_out, "inner") and !str.contains(ml_out, "outer"), "ocaml strips nested comments")
 
   rb_out = lev.strip_comments("s = \"# keep\" # drop\n", "rb")
   test.assert(str.contains(rb_out, "\"# keep\""), "rb preserves hash inside string")

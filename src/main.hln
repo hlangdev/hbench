@@ -34,7 +34,7 @@ def print_usage() -> Void
   puts("  hlbench menu                       Force interactive terminal menu")
   puts("")
   puts("Run flags:")
-  puts("  --langs c,cpp,zig,rs,d,v,go,cs,scala,h,hv,aln,metl,swt,blood,py,rb,php,fire")
+  puts("  --langs c,cpp,zig,rs,d,v,go,cs,scala,h,hv,aln,metl,swt,blood,ocaml,rb,php,fire")
   puts("  --cc gcc|clang                C compiler binary (default: gcc)")
   puts("  --warmup N                    Warmup runs per binary (default: 1)")
   puts("  --runs N                      Timed runs per binary (default: 5)")

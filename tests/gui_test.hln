@@ -23,7 +23,7 @@ def test_gui_state_and_formatting() -> Void
   test.assert_eq_str(gui.lang_short_code(12), "Bld", "short code 12")
   test.assert_eq_str(gui.lang_short_code(13), "C++", "short code 13")
   test.assert_eq_str(gui.lang_short_code(14), "Scl", "short code 14")
-  test.assert_eq_str(gui.lang_short_code(15), "Py", "short code 15")
+  test.assert_eq_str(gui.lang_short_code(15), "ML", "short code 15")
   test.assert_eq_str(gui.lang_short_code(16), "Rb", "short code 16")
   test.assert_eq_str(gui.lang_short_code(17), "PHP", "short code 17")
 

@@ -60,8 +60,8 @@ Neither a five-sample median nor its p95 establishes a significant winner.
 
 ## Workload and platform differences
 
-Python tree workloads allocate a distinct node at every depth, including leaves,
-with default GC behavior. Dynamic languages (Python, Ruby, PHP) may use idiomatic
+OCaml tree workloads allocate a distinct node at every depth, including leaves,
+with default GC behavior. Dynamic languages (Ruby, PHP) may use idiomatic
 standard-library primitives where appropriate rather than penalizing interpreter
 overhead unnecessarily, while matching identical inputs, algorithms, and checksums.
 
@@ -69,8 +69,10 @@ The tree workloads compare several allocation systems: general heap allocation,
 ownership, managed objects, and Metal's static arena. They cannot isolate
 compiler arithmetic performance or compare identical memory-management policies.
 
-Parallel workloads request 16 workers. Python and Ruby use processes where fork
-is available and thread fallbacks elsewhere; these have different sharing and
+Parallel workloads request 16 workers. OCaml uses native OCaml 5 domains
+(`Domain.spawn`). Ruby runs with `--yjit --yjit-call-threshold=1` when YJIT is
+available in the installed Ruby binary, and uses processes where fork is
+available and thread fallbacks elsewhere; these have different sharing and
 startup costs from native threads. PHP measurements require ext-parallel for the
 parallel suite. Standalone PHP programs retain their serial fallback, but the
 runners reject that configuration for MT measurements. The suite does not prove
