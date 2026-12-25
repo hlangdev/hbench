@@ -1,3 +1,7 @@
+import "std/arena_util" as au
+
+extern "C" def c_puts(s: Ptr[U8]) -> I32 = "puts"
+
 const op_char: U8 = 0
 const op_range: U8 = 1
 const op_any: U8 = 2
@@ -243,6 +247,12 @@ def main() -> I32
     i += 1
   end
   r = run_nfa(hbuf.as_slice.ptr)
-  puts("RESULT=#{r.matches}:#{r.checksum}")
+  raw = StaticArray[U8, 128].zero()
+  b = au.fixed_buf_from_slice(raw.as_slice)
+  _ = b.append_str("RESULT=")
+  _ = b.append_u64(r.matches)
+  _ = b.push_byte(':')
+  _ = b.append_u64(r.checksum)
+  _ = c_puts(raw.as_slice.ptr)
   0
 end

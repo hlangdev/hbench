@@ -1,16 +1,48 @@
 # Pure-H zero-dependency SVG chart generator for hbench JSON reports.
-# Supports both `hlbench --json` and `scripts/run.py --json` outputs.
+# Supports both `hlbench --json` and `scripts/run.py --json` outputs,
+# styled using shared hlgui ThemePack presets and TOML/JSON themes.
 
 import "std/fs" as fs
 import "std/json" as json
 import "std/math" as math
 import "std/path" as path
 import "std/str" as str
+import "hlgraphics/color" as color
+import "hlgui/theme" as th
+import "hlgui/theme_io" as tio
 import "levenshtein" as lev
 
 extern "C" def c_log(x: F64) -> F64 = "log"
 extern "C" def c_pow(x: F64, y: F64) -> F64 = "pow"
 extern "C" def c_floor(x: F64) -> F64 = "floor"
+
+def chart_theme_list_help() -> String
+  th.theme_list_help()
+end
+
+def chart_validate_theme_spec(spec: String) -> String
+  if spec.len == 0
+    return ""
+  end
+  match tio.theme_resolve_spec(spec, "hbench")
+  when .ok(_)
+    return ""
+  when .err(e)
+    return e
+  end
+end
+
+def resolve_chart_pack(theme_spec: String) -> th.ThemePack
+  if theme_spec.len == 0
+    return th.theme_pack_by_index(0)
+  end
+  match tio.theme_resolve_spec(theme_spec, "hbench")
+  when .ok(pack)
+    return pack
+  when .err(_)
+    return th.theme_pack_by_index(0)
+  end
+end
 
 def lang_pretty_name(code: String) -> String
   if code == "c"
@@ -57,7 +89,7 @@ end
 
 def lang_hex_color(name: String) -> String
   if name == "H"
-    return "#f2404d"
+    return "#e11d48"
   elsif name == "HV"
     return "#3d8ff5"
   elsif name == "Blood"
@@ -134,32 +166,46 @@ def hex2_byte(v: I32) -> String
   digits.slice(hi, hi + 1).to_string + digits.slice(lo, lo + 1).to_string
 end
 
-def ratio_hex_color(ratio: F64) -> String
+def rgb_hex(c: color.Color) -> String
+  "#" + hex2_byte(c.r.to_i32) + hex2_byte(c.g.to_i32) + hex2_byte(c.b.to_i32)
+end
+
+def color_alpha_str(c: color.Color) -> String
+  lev.fmt_f2(c.a.to_f64 / 255.0)
+end
+
+def svg_font_stack(kind: I32) -> String
+  if kind == 1
+    return "Georgia,'Times New Roman',serif"
+  elsif kind == 2
+    return "'JetBrains Mono','Fira Code',ui-monospace,SFMono-Regular,Menlo,monospace"
+  end
+  "system-ui,-apple-system,'Segoe UI',sans-serif"
+end
+
+def ratio_color_for_theme(ratio: F64, t: color.Theme) -> color.Color
   r_val = ratio
   if r_val < 1.0
     r_val = 1.0
   end
-  t = c_log(r_val) / c_log(4.0)
-  if t < 0.0
-    t = 0.0
-  elsif t > 1.0
-    t = 1.0
+  u_all = c_log(r_val) / c_log(4.0)
+  if u_all < 0.0
+    u_all = 0.0
+  elsif u_all > 1.0
+    u_all = 1.0
   end
-  rf: F64 = 0.0
-  gf: F64 = 0.0
-  bf: F64 = 0.0
-  if t < 0.5
-    u = t * 2.0
-    rf = 0.14 + 0.72 * u
-    gf = 0.62 - 0.05 * u
-    bf = 0.36 - 0.22 * u
-  else
-    u = (t - 0.5) * 2.0
-    rf = 0.86 - 0.10 * u
-    gf = 0.57 - 0.38 * u
-    bf = 0.14 + 0.08 * u
+  if u_all < 0.5
+    return color.color_lerp(t.success, t.warning, (u_all * 2.0).to_f32)
   end
-  "#" + hex2_byte((rf * 255.0).to_i32) + hex2_byte((gf * 255.0).to_i32) + hex2_byte((bf * 255.0).to_i32)
+  color.color_lerp(t.warning, t.danger, ((u_all - 0.5) * 2.0).to_f32)
+end
+
+def contrast_ink_hex(c: color.Color) -> String
+  lum = c.r.to_i32 * 299 + c.g.to_i32 * 587 + c.b.to_i32 * 114
+  if lum < 142000
+    return "#f8fafc"
+  end
+  "#0b0f17"
 end
 
 def fmt_f3(v: F64) -> String
@@ -305,7 +351,6 @@ def parse_chart_dataset(json_text: String) -> ChartDataset
   end
   b_fields = b_fields_opt
 
-  # Pass 1: discover sorted benchmark names and unique pretty language names
   raw_bnames = Array[String].new()
   lang_names = Array[String].new()
   compilers_val = json.obj_get(root, "compilers")
@@ -363,7 +408,6 @@ def parse_chart_dataset(json_text: String) -> ChartDataset
   nb = raw_bnames.len
   nl = lang_names.len
 
-  # Store raw ms values in nb x nl flat array (0.0 = missing)
   raw_ms = Array[F64].new()
   total_cells = nb * nl
   ci: Usize = 0
@@ -402,7 +446,6 @@ def parse_chart_dataset(json_text: String) -> ChartDataset
     bi += 1
   end
 
-  # Fastest per benchmark
   fastest = Array[F64].new()
   ri: Usize = 0
   while ri < nb
@@ -456,7 +499,6 @@ def parse_chart_dataset(json_text: String) -> ChartDataset
     ri += 1
   end
 
-  # Compute geometric mean per language
   rows = Array[ChartRow].new()
   orig_idx = Array[Usize].new()
   lj = 0
@@ -484,7 +526,6 @@ def parse_chart_dataset(json_text: String) -> ChartDataset
     lj += 1
   end
 
-  # Sort ranked rows (geomean > 0) ascending first, then unranked (geomean == 0) alphabetically
   nr = rows.len
   i: Usize = 1
   while i < nr
@@ -523,7 +564,6 @@ def parse_chart_dataset(json_text: String) -> ChartDataset
     oi += 1
   end
 
-  # Build ordered ratio matrix (nb x nr; 0.0 = missing)
   ri = 0
   while ri < nb
     fval = fastest[ri]
@@ -543,7 +583,37 @@ def parse_chart_dataset(json_text: String) -> ChartDataset
   ds
 end
 
-def render_geomean_svg(ds: ChartDataset, title_prefix: String) -> String
+def svg_theme_defs(pack: th.ThemePack) -> String
+  t = pack.theme
+  st = pack.style
+  out = "<defs>\n"
+  out = out + "  <linearGradient id=\"bgGrad\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\">"
+  out = out + "<stop offset=\"0%\" stop-color=\"#{rgb_hex(t.bg)}\"/>"
+  out = out + "<stop offset=\"100%\" stop-color=\"#{rgb_hex(t.bg_bottom)}\"/></linearGradient>\n"
+  out = out + "  <linearGradient id=\"panelGrad\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\">"
+  out = out + "<stop offset=\"0%\" stop-color=\"#{rgb_hex(t.panel_header_bg)}\"/>"
+  out = out + "<stop offset=\"28%\" stop-color=\"#{rgb_hex(t.panel_bg)}\"/>"
+  out = out + "<stop offset=\"100%\" stop-color=\"#{rgb_hex(t.panel_bg)}\"/></linearGradient>\n"
+  out = out + "  <linearGradient id=\"accentGrad\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\">"
+  out = out + "<stop offset=\"0%\" stop-color=\"#{rgb_hex(t.accent)}\"/>"
+  out = out + "<stop offset=\"100%\" stop-color=\"#{rgb_hex(t.accent_end)}\"/></linearGradient>\n"
+  if st.shadow_blur > 0
+    std_dev = lev.fmt_f1(st.shadow_blur.to_f64 * 0.55)
+    out = out + "  <filter id=\"cardShadow\" x=\"-8%\" y=\"-8%\" width=\"116%\" height=\"120%\">"
+    out = out + "<feDropShadow dx=\"0\" dy=\"4\" stdDeviation=\"#{std_dev}\" flood-color=\"#{rgb_hex(t.shadow)}\" flood-opacity=\"#{color_alpha_str(t.shadow)}\"/>"
+    out = out + "</filter>\n"
+  end
+  out = out + "</defs>\n"
+  out
+end
+
+def render_geomean_svg_themed(ds: ChartDataset, title_prefix: String, pack: th.ThemePack) -> String
+  t = pack.theme
+  st = pack.style
+  hfont = svg_font_stack(st.heading_font)
+  bfont = svg_font_stack(st.body_font)
+  mfont = svg_font_stack(2)
+
   title = "#{title_prefix} — Geometric Mean on Shared Workloads"
   runs_lbl = "timed runs"
   if ds.runs == 1
@@ -562,21 +632,40 @@ def render_geomean_svg(ds: ChartDataset, title_prefix: String) -> String
   end
   footnote = footnote + "mode=#{ds.mode}"
 
-  w: I32 = 1280
+  w: I32 = 1320
+  card_x: I32 = 24
+  card_y: I32 = 20
+  card_w = w - 48
+  pad = st.panel_padding
+  if pad < 14
+    pad = 14
+  end
+  header_h: I32 = 76
   bar_h: I32 = 34
-  gap: I32 = 12
-  top: I32 = 110
-  bottom: I32 = 86
-  left: I32 = 230
-  right: I32 = 185
+  gap: I32 = st.item_gap + 4
+  if gap < 10
+    gap = 10
+  end
+  top = card_y + pad + header_h + 18
+  left: I32 = 236
+  right: I32 = 250
   nr = ds.rows.len.to_i32
-  h = top + nr * (bar_h + gap) + bottom
-  px: I32 = 28
-  py = top - 16
-  pw = w - 56
-  ph = nr * (bar_h + gap) + 28
+  plot_h = nr * (bar_h + gap)
+  footer_h: I32 = 44
+  card_h = pad + header_h + 18 + plot_h + 30 + footer_h
+  h = card_y * 2 + card_h
+
   plot_x = left.to_f64
   plot_w = (w - left - right).to_f64
+  cr = t.corner_radius
+  bar_rx = cr
+  if bar_rx > 6
+    bar_rx = 6
+  end
+  bw_card = st.border_width
+  if bw_card < 1
+    bw_card = 1
+  end
 
   max_v: F64 = 1.0
   i: Usize = 0
@@ -600,11 +689,55 @@ def render_geomean_svg(ds: ChartDataset, title_prefix: String) -> String
   end
 
   out = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"#{w}\" height=\"#{h}\" viewBox=\"0 0 #{w} #{h}\" role=\"img\" aria-label=\"#{xml_escape(title)}\">\n"
-  out = out + "<rect width=\"#{w}\" height=\"#{h}\" fill=\"#111319\"/>\n"
-  out = out + "<text x=\"40\" y=\"48\" fill=\"#edf0f5\" font-family=\"system-ui,sans-serif\" font-size=\"26\" font-weight=\"700\">#{xml_escape(title)}</text>\n"
-  out = out + "<text x=\"40\" y=\"74\" fill=\"#9ea8bd\" font-family=\"system-ui,sans-serif\" font-size=\"14\">#{xml_escape(subtitle)}</text>\n"
-  out = out + "<rect x=\"#{px}\" y=\"#{py}\" width=\"#{pw}\" height=\"#{ph}\" rx=\"12\" fill=\"#1a1d26\"/>\n"
+  out = out + svg_theme_defs(pack)
+  out = out + "<rect width=\"#{w}\" height=\"#{h}\" fill=\"url(#bgGrad)\"/>\n"
 
+  shadow_attr = ""
+  if st.shadow_blur > 0
+    shadow_attr = " filter=\"url(#cardShadow)\""
+  end
+  out = out + "<rect x=\"#{card_x}\" y=\"#{card_y}\" width=\"#{card_w}\" height=\"#{card_h}\" rx=\"#{cr}\" fill=\"url(#panelGrad)\" stroke=\"#{rgb_hex(t.panel_border)}\" stroke-width=\"#{bw_card}\"#{shadow_attr}/>\n"
+  if t.panel_highlight.a > 0 and bw_card <= 1
+    hl_y = card_y + 1
+    out = out + "<line x1=\"#{card_x + cr + 2}\" y1=\"#{hl_y}\" x2=\"#{card_x + card_w - cr - 2}\" y2=\"#{hl_y}\" stroke=\"#{rgb_hex(t.panel_highlight)}\" stroke-opacity=\"#{color_alpha_str(t.panel_highlight)}\" stroke-width=\"1\"/>\n"
+  end
+
+  hx = card_x + pad + 6
+  hy = card_y + pad + 6
+  title_x = hx
+  if st.show_accent_bar
+    abar_rx = 2
+    if cr == 0
+      abar_rx = 0
+    end
+    out = out + "<rect x=\"#{hx}\" y=\"#{hy + 2}\" width=\"5\" height=\"44\" rx=\"#{abar_rx}\" fill=\"url(#accentGrad)\"/>\n"
+    title_x = hx + 16
+  end
+  out = out + "<text x=\"#{title_x}\" y=\"#{hy + 22}\" fill=\"#{rgb_hex(t.text)}\" font-family=\"#{hfont}\" font-size=\"23\" font-weight=\"700\">#{xml_escape(title)}</text>\n"
+  out = out + "<text x=\"#{title_x}\" y=\"#{hy + 44}\" fill=\"#{rgb_hex(t.text_muted)}\" font-family=\"#{bfont}\" font-size=\"13\">#{xml_escape(subtitle)}</text>\n"
+
+  # Theme pill badge in header top-right (hlgui chrome)
+  badge_txt = pack.name
+  badge_w = badge_txt.len.to_i32 * 8 + 34
+  if badge_w < 84
+    badge_w = 84
+  end
+  badge_x = card_x + card_w - pad - 6 - badge_w
+  badge_y = hy + 6
+  pill_rx = cr
+  if pill_rx > 6
+    pill_rx = 6
+  end
+  out = out + "<rect x=\"#{badge_x}\" y=\"#{badge_y}\" width=\"#{badge_w}\" height=\"26\" rx=\"#{pill_rx}\" fill=\"#{rgb_hex(t.surface)}\" stroke=\"#{rgb_hex(t.panel_border)}\" stroke-width=\"1\"/>\n"
+  out = out + "<circle cx=\"#{badge_x + 14}\" cy=\"#{badge_y + 13}\" r=\"4\" fill=\"#{rgb_hex(t.accent)}\"/>\n"
+  out = out + "<text x=\"#{badge_x + 25}\" y=\"#{badge_y + 17}\" fill=\"#{rgb_hex(t.text_muted)}\" font-family=\"#{hfont}\" font-size=\"11.5\" font-weight=\"600\">#{xml_escape(badge_txt)}</text>\n"
+
+  div_y = card_y + pad + header_h
+  out = out + "<line x1=\"#{card_x + pad}\" y1=\"#{div_y}\" x2=\"#{card_x + card_w - pad}\" y2=\"#{div_y}\" stroke=\"#{rgb_hex(t.panel_border)}\" stroke-width=\"1\"/>\n"
+
+  # Vertical grid lines
+  grid_top = top - 6
+  grid_bot = top + plot_h
   tick: F64 = 0.0
   while tick <= hi
     tx = plot_x + (tick / hi) * plot_w
@@ -613,9 +746,15 @@ def render_geomean_svg(ds: ChartDataset, title_prefix: String) -> String
     if str.ends_with(lbl_s, ".0")
       lbl_s = lbl_s.slice(0, lbl_s.len - 2).to_string
     end
-    out = out + "<line x1=\"#{tx_s}\" y1=\"#{py + 8}\" x2=\"#{tx_s}\" y2=\"#{py + ph - 8}\" stroke=\"#333847\" stroke-width=\"1\"/>\n"
-    out = out + "<text x=\"#{tx_s}\" y=\"#{py + ph + 18}\" fill=\"#9ea8bd\" font-family=\"system-ui,sans-serif\" font-size=\"11\" text-anchor=\"middle\">#{xml_escape(lbl_s)}</text>\n"
+    out = out + "<line x1=\"#{tx_s}\" y1=\"#{grid_top}\" x2=\"#{tx_s}\" y2=\"#{grid_bot}\" stroke=\"#{rgb_hex(t.panel_border)}\" stroke-width=\"1\" stroke-opacity=\"0.75\"/>\n"
+    out = out + "<text x=\"#{tx_s}\" y=\"#{grid_bot + 19}\" fill=\"#{rgb_hex(t.text_muted)}\" font-family=\"#{mfont}\" font-size=\"11\" text-anchor=\"middle\">#{xml_escape(lbl_s)}x</text>\n"
     tick += step
+  end
+
+  # Subtle 1.0x reference line
+  if 1.0 <= hi
+    ref_x = lev.fmt_f1(plot_x + (1.0 / hi) * plot_w)
+    out = out + "<line x1=\"#{ref_x}\" y1=\"#{grid_top}\" x2=\"#{ref_x}\" y2=\"#{grid_bot}\" stroke=\"#{rgb_hex(t.accent)}\" stroke-width=\"1.2\" stroke-dasharray=\"4 4\" stroke-opacity=\"0.65\"/>\n"
   end
 
   rank: I32 = 0
@@ -623,8 +762,8 @@ def render_geomean_svg(ds: ChartDataset, title_prefix: String) -> String
   while i < ds.rows.len
     r = ds.rows[i]
     y = top + i.to_i32 * (bar_h + gap)
-    ty = y.to_f64 + bar_h.to_f64 * 0.66
-    ty_s = lev.fmt_f1(ty)
+    ty_s = lev.fmt_f1(y.to_f64 + bar_h.to_f64 * 0.65)
+    is_h = (r.label == "H" or r.label == "HV")
     if r.geomean > 0.0
       rank += 1
       bw = (r.geomean / hi) * plot_w
@@ -632,7 +771,8 @@ def render_geomean_svg(ds: ChartDataset, title_prefix: String) -> String
         bw = 6.0
       end
       bw_s = lev.fmt_f1(bw)
-      vx_s = lev.fmt_f1(plot_x + bw + 10.0)
+      pw_s = lev.fmt_f1(plot_w)
+      vx_s = lev.fmt_f1(plot_x + bw + 12.0)
       rank_s = "#{rank}"
       if rank < 10
         rank_s = " " + rank_s
@@ -641,33 +781,48 @@ def render_geomean_svg(ds: ChartDataset, title_prefix: String) -> String
       if ds.shared_count < r.total
         vtxt = "#{fmt_f3(r.geomean)}x  (#{ds.shared_count} shared; #{r.covered}/#{r.total} workloads)"
       end
-      out = out + "<text x=\"44\" y=\"#{ty_s}\" fill=\"#edf0f5\" font-family=\"system-ui,sans-serif\" font-size=\"14\" font-weight=\"400\">#{rank_s}. #{xml_escape(r.label)}</text>\n"
-      out = out + "<rect x=\"#{left}\" y=\"#{y + 3}\" width=\"#{bw_s}\" height=\"#{bar_h - 6}\" rx=\"5\" fill=\"#{lang_hex_color(r.label)}\"/>\n"
-      out = out + "<text x=\"#{vx_s}\" y=\"#{ty_s}\" fill=\"#edf0f5\" font-family=\"system-ui,sans-serif\" font-size=\"13\">#{xml_escape(vtxt)}</text>\n"
+      lw = "400"
+      if is_h
+        lw = "700"
+      end
+      # Recessed hlgui surface track behind each bar
+      out = out + "<rect x=\"#{left}\" y=\"#{y + 4}\" width=\"#{pw_s}\" height=\"#{bar_h - 8}\" rx=\"#{bar_rx}\" fill=\"#{rgb_hex(t.surface)}\" fill-opacity=\"0.55\"/>\n"
+      out = out + "<text x=\"#{hx}\" y=\"#{ty_s}\" fill=\"#{rgb_hex(t.text)}\" font-family=\"#{bfont}\" font-size=\"14\" font-weight=\"#{lw}\">#{rank_s}. #{xml_escape(r.label)}</text>\n"
+      out = out + "<rect x=\"#{left}\" y=\"#{y + 4}\" width=\"#{bw_s}\" height=\"#{bar_h - 8}\" rx=\"#{bar_rx}\" fill=\"#{lang_hex_color(r.label)}\"/>\n"
+      out = out + "<text x=\"#{vx_s}\" y=\"#{ty_s}\" fill=\"#{rgb_hex(t.text)}\" font-family=\"#{mfont}\" font-size=\"12.5\" font-weight=\"#{lw}\">#{xml_escape(vtxt)}</text>\n"
     else
       vx_s = lev.fmt_f1(plot_x + 4.0)
       vtxt = "N/A — no shared workloads"
       if r.covered == 0
         vtxt = "N/A — 0/#{r.total} workloads"
       end
-      out = out + "<text x=\"44\" y=\"#{ty_s}\" fill=\"#9ea8bd\" font-family=\"system-ui,sans-serif\" font-size=\"14\" font-weight=\"400\"> —  #{xml_escape(r.label)}</text>\n"
-      out = out + "<text x=\"#{vx_s}\" y=\"#{ty_s}\" fill=\"#9ea8bd\" font-family=\"system-ui,sans-serif\" font-size=\"13\">#{xml_escape(vtxt)}</text>\n"
+      out = out + "<text x=\"#{hx}\" y=\"#{ty_s}\" fill=\"#{rgb_hex(t.text_muted)}\" font-family=\"#{bfont}\" font-size=\"14\" font-weight=\"400\"> —  #{xml_escape(r.label)}</text>\n"
+      out = out + "<text x=\"#{vx_s}\" y=\"#{ty_s}\" fill=\"#{rgb_hex(t.text_muted)}\" font-family=\"#{mfont}\" font-size=\"12.5\">#{xml_escape(vtxt)}</text>\n"
     end
     i += 1
   end
 
-  out = out + "<text x=\"40\" y=\"#{h - 18}\" fill=\"#9ea8bd\" font-family=\"system-ui,sans-serif\" font-size=\"11.5\">#{xml_escape(footnote)}</text>\n"
+  fdiv_y = card_y + card_h - footer_h
+  out = out + "<line x1=\"#{card_x + pad}\" y1=\"#{fdiv_y}\" x2=\"#{card_x + card_w - pad}\" y2=\"#{fdiv_y}\" stroke=\"#{rgb_hex(t.panel_border)}\" stroke-width=\"1\"/>\n"
+  out = out + "<text x=\"#{hx}\" y=\"#{fdiv_y + 26}\" fill=\"#{rgb_hex(t.text_muted)}\" font-family=\"#{bfont}\" font-size=\"11.5\">#{xml_escape(footnote)}</text>\n"
+  out = out + "<text x=\"#{card_x + card_w - pad - 6}\" y=\"#{fdiv_y + 26}\" fill=\"#{rgb_hex(t.text_muted)}\" font-family=\"#{bfont}\" font-size=\"11.5\" text-anchor=\"end\">hbench  •  #{xml_escape(pack.name)}</text>\n"
   out = out + "</svg>\n"
   out
 end
 
-def render_heatmap_svg(ds: ChartDataset, title_prefix: String) -> String
+def render_heatmap_svg_themed(ds: ChartDataset, title_prefix: String, pack: th.ThemePack) -> String
+  t = pack.theme
+  st = pack.style
+  hfont = svg_font_stack(st.heading_font)
+  bfont = svg_font_stack(st.body_font)
+  mfont = svg_font_stack(2)
+
   title = "#{title_prefix} — Per-Workload Slowdown vs Fastest (1.00x)"
   runs_lbl = "timed runs"
   if ds.runs == 1
     runs_lbl = "timed run"
   end
-  subtitle = "Green = fastest  •  Amber ~ 1.8x  •  Red >= 3.5x  •  #{ds.warmup} warmup, #{ds.runs} #{runs_lbl}"
+  subtitle = "1.00x = fastest in row  •  scaled via theme status ramp  •  #{ds.warmup} warmup, #{ds.runs} #{runs_lbl}"
   footnote = ds.platform
   if ds.cpu.len > 0
     if footnote.len > 0
@@ -680,61 +835,142 @@ def render_heatmap_svg(ds: ChartDataset, title_prefix: String) -> String
   end
   footnote = footnote + "mode=#{ds.mode}"
 
-  cw: I32 = 92
-  ch: I32 = 28
-  left: I32 = 190
-  top: I32 = 115
-  right: I32 = 40
-  bottom: I32 = 64
+  cw: I32 = 88
+  ch: I32 = 30
+  card_x: I32 = 24
+  card_y: I32 = 20
+  pad = st.panel_padding
+  if pad < 14
+    pad = 14
+  end
+  header_h: I32 = 74
+  col_hdr_h: I32 = 34
+  footer_h: I32 = 44
+  left: I32 = card_x + pad + 186
+  right: I32 = card_x + pad + 20
   nl = ds.langs.len.to_i32
   nb = ds.benches.len.to_i32
   w = left + nl * cw + right
-  h = top + nb * ch + bottom
+  if w < 960
+    w = 960
+  end
+  card_w = w - 48
+  top = card_y + pad + header_h + col_hdr_h + 14
+  card_h = pad + header_h + col_hdr_h + 14 + nb * ch + 18 + footer_h
+  h = card_y * 2 + card_h
+
+  cr = t.corner_radius
+  cell_rx = cr
+  if cell_rx > 5
+    cell_rx = 5
+  end
+  bw_card = st.border_width
+  if bw_card < 1
+    bw_card = 1
+  end
 
   out = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"#{w}\" height=\"#{h}\" viewBox=\"0 0 #{w} #{h}\" role=\"img\" aria-label=\"#{xml_escape(title)}\">\n"
-  out = out + "<rect width=\"#{w}\" height=\"#{h}\" fill=\"#111319\"/>\n"
-  out = out + "<text x=\"36\" y=\"46\" fill=\"#edf0f5\" font-family=\"system-ui,sans-serif\" font-size=\"24\" font-weight=\"700\">#{xml_escape(title)}</text>\n"
-  out = out + "<text x=\"36\" y=\"70\" fill=\"#9ea8bd\" font-family=\"system-ui,sans-serif\" font-size=\"13\">#{xml_escape(subtitle)}</text>\n"
+  out = out + svg_theme_defs(pack)
+  out = out + "<rect width=\"#{w}\" height=\"#{h}\" fill=\"url(#bgGrad)\"/>\n"
+
+  shadow_attr = ""
+  if st.shadow_blur > 0
+    shadow_attr = " filter=\"url(#cardShadow)\""
+  end
+  out = out + "<rect x=\"#{card_x}\" y=\"#{card_y}\" width=\"#{card_w}\" height=\"#{card_h}\" rx=\"#{cr}\" fill=\"url(#panelGrad)\" stroke=\"#{rgb_hex(t.panel_border)}\" stroke-width=\"#{bw_card}\"#{shadow_attr}/>\n"
+  if t.panel_highlight.a > 0 and bw_card <= 1
+    hl_y = card_y + 1
+    out = out + "<line x1=\"#{card_x + cr + 2}\" y1=\"#{hl_y}\" x2=\"#{card_x + card_w - cr - 2}\" y2=\"#{hl_y}\" stroke=\"#{rgb_hex(t.panel_highlight)}\" stroke-opacity=\"#{color_alpha_str(t.panel_highlight)}\" stroke-width=\"1\"/>\n"
+  end
+
+  hx = card_x + pad + 6
+  hy = card_y + pad + 6
+  title_x = hx
+  if st.show_accent_bar
+    abar_rx = 2
+    if cr == 0
+      abar_rx = 0
+    end
+    out = out + "<rect x=\"#{hx}\" y=\"#{hy + 2}\" width=\"5\" height=\"42\" rx=\"#{abar_rx}\" fill=\"url(#accentGrad)\"/>\n"
+    title_x = hx + 16
+  end
+  out = out + "<text x=\"#{title_x}\" y=\"#{hy + 21}\" fill=\"#{rgb_hex(t.text)}\" font-family=\"#{hfont}\" font-size=\"22\" font-weight=\"700\">#{xml_escape(title)}</text>\n"
+  out = out + "<text x=\"#{title_x}\" y=\"#{hy + 42}\" fill=\"#{rgb_hex(t.text_muted)}\" font-family=\"#{bfont}\" font-size=\"13\">#{xml_escape(subtitle)}</text>\n"
+
+  badge_txt = pack.name
+  badge_w = badge_txt.len.to_i32 * 8 + 34
+  if badge_w < 84
+    badge_w = 84
+  end
+  badge_x = card_x + card_w - pad - 6 - badge_w
+  badge_y = hy + 5
+  pill_rx = cr
+  if pill_rx > 6
+    pill_rx = 6
+  end
+  out = out + "<rect x=\"#{badge_x}\" y=\"#{badge_y}\" width=\"#{badge_w}\" height=\"26\" rx=\"#{pill_rx}\" fill=\"#{rgb_hex(t.surface)}\" stroke=\"#{rgb_hex(t.panel_border)}\" stroke-width=\"1\"/>\n"
+  out = out + "<circle cx=\"#{badge_x + 14}\" cy=\"#{badge_y + 13}\" r=\"4\" fill=\"#{rgb_hex(t.accent)}\"/>\n"
+  out = out + "<text x=\"#{badge_x + 25}\" y=\"#{badge_y + 17}\" fill=\"#{rgb_hex(t.text_muted)}\" font-family=\"#{hfont}\" font-size=\"11.5\" font-weight=\"600\">#{xml_escape(badge_txt)}</text>\n"
+
+  div_y = card_y + pad + header_h
+  out = out + "<line x1=\"#{card_x + pad}\" y1=\"#{div_y}\" x2=\"#{card_x + card_w - pad}\" y2=\"#{div_y}\" stroke=\"#{rgb_hex(t.panel_border)}\" stroke-width=\"1\"/>\n"
 
   j: Usize = 0
   while j < ds.langs.len
     cx = left + j.to_i32 * cw + cw / 2
-    out = out + "<text x=\"#{cx}\" y=\"#{top - 12}\" fill=\"#edf0f5\" font-family=\"system-ui,sans-serif\" font-size=\"12\" font-weight=\"700\" text-anchor=\"middle\">#{xml_escape(ds.langs[j])}</text>\n"
+    out = out + "<text x=\"#{cx}\" y=\"#{top - 16}\" fill=\"#{rgb_hex(t.text)}\" font-family=\"#{hfont}\" font-size=\"12\" font-weight=\"700\" text-anchor=\"middle\">#{xml_escape(ds.langs[j])}</text>\n"
+    out = out + "<rect x=\"#{cx - 16}\" y=\"#{top - 10}\" width=\"32\" height=\"3\" rx=\"1.5\" fill=\"#{lang_hex_color(ds.langs[j])}\"/>\n"
     j += 1
   end
 
   i: Usize = 0
   while i < ds.benches.len
     ry = top + i.to_i32 * ch
-    ty_s = lev.fmt_f1(ry.to_f64 + ch.to_f64 * 0.68)
-    out = out + "<text x=\"36\" y=\"#{ty_s}\" fill=\"#edf0f5\" font-family=\"system-ui,sans-serif\" font-size=\"12\">#{xml_escape(ds.benches[i])}</text>\n"
+    ty_s = lev.fmt_f1(ry.to_f64 + ch.to_f64 * 0.66)
+    if (i & 1) == 1
+      out = out + "<rect x=\"#{card_x + pad}\" y=\"#{ry}\" width=\"#{card_w - pad * 2}\" height=\"#{ch}\" rx=\"3\" fill=\"#{rgb_hex(t.surface)}\" fill-opacity=\"0.35\"/>\n"
+    end
+    out = out + "<text x=\"#{hx}\" y=\"#{ty_s}\" fill=\"#{rgb_hex(t.text)}\" font-family=\"#{mfont}\" font-size=\"12\">#{xml_escape(ds.benches[i])}</text>\n"
     j = 0
     while j < ds.langs.len
       rx = left + j.to_i32 * cw
       cx = rx + cw / 2
       ratio = ds.matrix[i * ds.langs.len + j]
       if ratio <= 0.0
-        out = out + "<rect x=\"#{rx + 2}\" y=\"#{ry + 2}\" width=\"#{cw - 4}\" height=\"#{ch - 4}\" rx=\"4\" fill=\"#24262e\"/>\n"
-        out = out + "<text x=\"#{cx}\" y=\"#{ty_s}\" fill=\"#9ea8bd\" font-family=\"system-ui,sans-serif\" font-size=\"11.5\" text-anchor=\"middle\">—</text>\n"
+        out = out + "<rect x=\"#{rx + 2}\" y=\"#{ry + 2}\" width=\"#{cw - 4}\" height=\"#{ch - 4}\" rx=\"#{cell_rx}\" fill=\"#{rgb_hex(t.surface)}\"/>\n"
+        out = out + "<text x=\"#{cx}\" y=\"#{ty_s}\" fill=\"#{rgb_hex(t.text_muted)}\" font-family=\"#{mfont}\" font-size=\"11.5\" text-anchor=\"middle\">—</text>\n"
       else
+        cell_col = ratio_color_for_theme(ratio, t)
+        ink = contrast_ink_hex(cell_col)
         fw = "400"
         if ratio <= 1.01
           fw = "700"
         end
-        out = out + "<rect x=\"#{rx + 2}\" y=\"#{ry + 2}\" width=\"#{cw - 4}\" height=\"#{ch - 4}\" rx=\"4\" fill=\"#{ratio_hex_color(ratio)}\"/>\n"
-        out = out + "<text x=\"#{cx}\" y=\"#{ty_s}\" fill=\"#0f1217\" font-family=\"system-ui,sans-serif\" font-size=\"11.5\" font-weight=\"#{fw}\" text-anchor=\"middle\">#{lev.fmt_f2(ratio)}x</text>\n"
+        out = out + "<rect x=\"#{rx + 2}\" y=\"#{ry + 2}\" width=\"#{cw - 4}\" height=\"#{ch - 4}\" rx=\"#{cell_rx}\" fill=\"#{rgb_hex(cell_col)}\"/>\n"
+        out = out + "<text x=\"#{cx}\" y=\"#{ty_s}\" fill=\"#{ink}\" font-family=\"#{mfont}\" font-size=\"11.5\" font-weight=\"#{fw}\" text-anchor=\"middle\">#{lev.fmt_f2(ratio)}x</text>\n"
       end
       j += 1
     end
     i += 1
   end
 
-  out = out + "<text x=\"36\" y=\"#{h - 18}\" fill=\"#9ea8bd\" font-family=\"system-ui,sans-serif\" font-size=\"11.5\">#{xml_escape(footnote)}</text>\n"
+  fdiv_y = card_y + card_h - footer_h
+  out = out + "<line x1=\"#{card_x + pad}\" y1=\"#{fdiv_y}\" x2=\"#{card_x + card_w - pad}\" y2=\"#{fdiv_y}\" stroke=\"#{rgb_hex(t.panel_border)}\" stroke-width=\"1\"/>\n"
+  out = out + "<text x=\"#{hx}\" y=\"#{fdiv_y + 26}\" fill=\"#{rgb_hex(t.text_muted)}\" font-family=\"#{bfont}\" font-size=\"11.5\">#{xml_escape(footnote)}</text>\n"
+  out = out + "<text x=\"#{card_x + card_w - pad - 6}\" y=\"#{fdiv_y + 26}\" fill=\"#{rgb_hex(t.text_muted)}\" font-family=\"#{bfont}\" font-size=\"11.5\" text-anchor=\"end\">hbench  •  #{xml_escape(pack.name)}</text>\n"
   out = out + "</svg>\n"
   out
 end
 
-def write_charts_from_json(json_path: String, out_dir: String, title_prefix: String) -> I32
+def render_geomean_svg(ds: ChartDataset, title_prefix: String) -> String
+  render_geomean_svg_themed(ds, title_prefix, th.theme_pack_by_index(0))
+end
+
+def render_heatmap_svg(ds: ChartDataset, title_prefix: String) -> String
+  render_heatmap_svg_themed(ds, title_prefix, th.theme_pack_by_index(0))
+end
+
+def write_charts_from_json_themed(json_path: String, out_dir: String, title_prefix: String, theme_spec: String) -> I32
   text_opt = fs.read_file(json_path)
   if text_opt == nil
     puts("hlbench chart: cannot read '#{json_path}'")
@@ -745,6 +981,9 @@ def write_charts_from_json(json_path: String, out_dir: String, title_prefix: Str
     puts("hlbench chart: #{ds.error_msg}")
     return 1
   end
+
+  pack = resolve_chart_pack(theme_spec)
+  t = pack.theme
 
   target_dir = out_dir
   if target_dir.len == 0
@@ -759,12 +998,12 @@ def write_charts_from_json(json_path: String, out_dir: String, title_prefix: Str
   hm_path = path.join(target_dir, "hbench_heatmap.svg")
   idx_path = path.join(target_dir, "index.html")
 
-  gm_svg = render_geomean_svg(ds, title_prefix)
-  hm_svg = render_heatmap_svg(ds, title_prefix)
+  gm_svg = render_geomean_svg_themed(ds, title_prefix, pack)
+  hm_svg = render_heatmap_svg_themed(ds, title_prefix, pack)
   html = "<!doctype html><html><head><meta charset='utf-8'><title>#{xml_escape(title_prefix)} Charts</title>"
-  html = html + "<style>body{background:#111319;color:#edf0f5;font-family:system-ui,sans-serif;max-width:1320px;margin:2rem auto;padding:0 1.5rem}"
-  html = html + "img{max-width:100%;height:auto;border-radius:10px;margin:1rem 0;border:1px solid #2a2f3d}</style></head><body>"
-  html = html + "<h1>#{xml_escape(title_prefix)} Charts</h1>"
+  html = html + "<style>body{background:#{rgb_hex(t.bg)};color:#{rgb_hex(t.text)};font-family:#{svg_font_stack(pack.style.body_font)};max-width:1360px;margin:2rem auto;padding:0 1.5rem}"
+  html = html + "img{max-width:100%;height:auto;border-radius:#{t.corner_radius}px;margin:1rem 0;border:1px solid #{rgb_hex(t.panel_border)}}</style></head><body>"
+  html = html + "<h1>#{xml_escape(title_prefix)} Charts (#{xml_escape(pack.name)})</h1>"
   html = html + "<img src='hbench_geomean.svg' alt='Geometric mean chart'>"
   html = html + "<img src='hbench_heatmap.svg' alt='Per-workload heatmap'>"
   html = html + "</body></html>\n"
@@ -778,4 +1017,8 @@ def write_charts_from_json(json_path: String, out_dir: String, title_prefix: Str
   puts("wrote #{hm_path}")
   puts("wrote #{idx_path}")
   0
+end
+
+def write_charts_from_json(json_path: String, out_dir: String, title_prefix: String) -> I32
+  write_charts_from_json_themed(json_path, out_dir, title_prefix, "dark")
 end

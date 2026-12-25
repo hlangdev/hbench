@@ -243,31 +243,37 @@ class TestHbenchHarness(unittest.TestCase):
             jpath = td_path / "results.json"
             jpath.write_text(json.dumps(sample), encoding="utf-8")
 
-            # Test Python zero-dep SVG chart generator
+            # Test Python zero-dep SVG chart generator with hlgui ThemePack preset + PNG
             py_out = td_path / "py_charts"
             proc_py = subprocess.run(
-                [sys.executable, str(SCRIPTS_DIR / "chart.py"), str(jpath), "--out-dir", str(py_out), "--title", "Smoke"],
+                [sys.executable, str(SCRIPTS_DIR / "chart.py"), str(jpath), "--out-dir", str(py_out), "--title", "Smoke", "--theme", "cinema", "--png"],
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
                 check=False,
             )
             self.assertEqual(proc_py.returncode, 0, proc_py.stdout + "\n" + proc_py.stderr)
-            self.assertIn("<svg ", (py_out / "hbench_geomean.svg").read_text(encoding="utf-8"))
+            gm_py_txt = (py_out / "hbench_geomean.svg").read_text(encoding="utf-8")
+            self.assertIn("<svg ", gm_py_txt)
+            self.assertIn("#0d0e11", gm_py_txt)
+            self.assertIn("Cinema", gm_py_txt)
             self.assertIn("01_sieve", (py_out / "hbench_heatmap.svg").read_text(encoding="utf-8"))
             self.assertTrue((py_out / "index.html").is_file())
 
-            # Test pure-H built-in `hlbench chart` command
+            # Test pure-H built-in `hlbench chart` command with --theme
             h_out = td_path / "h_charts"
             proc_h = subprocess.run(
-                [str(ROOT / "build" / "hlbench"), "chart", str(jpath), "--out-dir", str(h_out), "--title", "Smoke"],
+                [str(ROOT / "build" / "hlbench"), "chart", str(jpath), "--out-dir", str(h_out), "--title", "Smoke", "--theme", "telemetry"],
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
                 check=False,
             )
             self.assertEqual(proc_h.returncode, 0, proc_h.stdout + "\n" + proc_h.stderr)
-            self.assertIn("<svg ", (h_out / "hbench_geomean.svg").read_text(encoding="utf-8"))
+            gm_h_txt = (h_out / "hbench_geomean.svg").read_text(encoding="utf-8")
+            self.assertIn("<svg ", gm_h_txt)
+            self.assertIn("#07080a", gm_h_txt)
+            self.assertIn("Telemetry", gm_h_txt)
             self.assertIn("02_nbody", (h_out / "hbench_heatmap.svg").read_text(encoding="utf-8"))
             self.assertTrue((h_out / "index.html").is_file())
 

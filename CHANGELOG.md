@@ -5,9 +5,11 @@ All notable changes and recorded benchmark samples for `hbench` are documented i
 ## [Unreleased]
 
 ### Added
+- Chart generator (`hlbench chart`, `hlbench --chart`, `scripts/chart.py`, `scripts/run.py`): Added `--theme <name|path>` supporting all 11 shared `hlgui` `ThemePack` GUI presets (`dark`, `light`, `midnight`, `warm-paper`, `high-contrast`, `cinema`, `bauhaus`, `linen`, `telemetry`, `bento`, `monochrome`) and custom `.toml`/`.json` theme files, styling both SVG and Cairo PNG outputs with matching `hlgui` card gradients, borders, shadows, accent bars, font stacks, and semantic status ramps (`src/chart.hln`, `src/main.hln`, `src/runner.hln`, `scripts/chart.py`, `scripts/run.py`).
 - Native GUI (`hlbench gui` / `hlbench-gui`): Added `--theme <name>` CLI option and live header theme cycling across all 11 presets (`dark`, `light`, `midnight`, `warm-paper`, `high-contrast`, `cinema`, `bauhaus`, `linen`, `telemetry`, `bento`, `monochrome`), with theme-driven graph canvas background and corner radius (`src/gui.hln`, `src/main.hln`, `src/gui_main.hln`).
 
 ### Changed
+- Converted all 20 H benchmarks (`benchmarks/*/bench.hln`) to pure `@[nogc]` H using `std/arena_util`, `Heap.alloc`/`Heap.free` (for binary trees), `struct MinHeap` (for Dijkstra), and OS threads (`pthread_create` / Win32 `CreateThread`), and updated both `src/runner.hln` and `scripts/run.py` to compile H workloads (cold and `--steady`) with `hlc -O3 --no-gc`.
 - Check runtime results against fixed reference outputs (`benchmarks/expected.json`), including single-language runs, rejecting missing or duplicate `RESULT=` lines and checking additional warmup results as well as timed results.
 - Rotate interleaved cold-process timing order by default in both runners (`--interleave`); retain consecutive sampling through `--grouped`. Record the measurement boundary, verification and additional warmup counts, and scheduling policy in JSON.
 - Calculate chart geometric-mean aggregates on workloads shared by every active language, retain individual heatmap measurements, list zero-coverage compilers as `N/A` without poisoning active aggregates, and display `N/A` without numeric ranks when no shared workload exists. Native baseline aggregates also use complete rows across all selected languages.

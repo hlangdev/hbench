@@ -48,3 +48,22 @@ def test_zero_coverage_compiler_does_not_poison_shared() -> Void
   test.assert(str.contains(svg, "1 shared; 2/2 workloads"), "shared count shown on bar")
   test.assert(str.contains(svg, "N/A — 0/2 workloads"), "zero-coverage label shown")
 end
+
+def test_themed_chart_presets() -> Void
+  sample = "{\"platform\":\"Linux x86_64\",\"cpu\":\"Test CPU\",\"mode\":\"cold\",\"warmup\":1,\"runs\":2,\"benchmarks\":{\"01_sieve\":{\"timings_ms\":{\"c\":{\"median\":10.0},\"h\":{\"median\":9.5}}}}}"
+  ds = chart.parse_chart_dataset(sample)
+  test.assert_eq_str(chart.chart_validate_theme_spec("cinema"), "", "cinema preset valid")
+  test.assert_eq_str(chart.chart_validate_theme_spec("telemetry"), "", "telemetry preset valid")
+  test.assert(chart.chart_validate_theme_spec("nonexistent_theme_xyz").len > 0, "invalid theme rejected")
+
+  pack_c = chart.resolve_chart_pack("cinema")
+  gm_c = chart.render_geomean_svg_themed(ds, "hbench", pack_c)
+  test.assert(str.contains(gm_c, "#0d0e11"), "cinema bg color used")
+  test.assert(str.contains(gm_c, "#e11d48"), "cinema accent color used")
+  test.assert(str.contains(gm_c, "Cinema"), "cinema badge shown")
+
+  pack_b = chart.resolve_chart_pack("bauhaus")
+  hm_b = chart.render_heatmap_svg_themed(ds, "hbench", pack_b)
+  test.assert(str.contains(hm_b, "#faf9f4"), "bauhaus bg color used")
+  test.assert(str.contains(hm_b, "Bauhaus"), "bauhaus badge shown")
+end

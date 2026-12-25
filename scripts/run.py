@@ -451,11 +451,11 @@ def get_lang_specs(cc: str) -> dict[str, dict]:
             "env": {"DOTNET_CLI_TELEMETRY_OPTOUT": "1", "DOTNET_SKIP_FIRST_TIME_EXPERIENCE": "1"},
         },
         "h": {
-            "label": "H (hlc)",
+            "label": "H (hlc --no-gc)",
             "ext": "hln",
             "tool": "hlc",
             "version_cmd": ["hlc", "--version"],
-            "compile": lambda src, out: ["hlc", "-O3", str(src), "-o", str(out)],
+            "compile": lambda src, out: ["hlc", "-O3", "--no-gc", str(src), "-o", str(out)],
             "run": lambda src, out: [str(out)],
         },
         "hv": {
@@ -617,12 +617,20 @@ def compile_steady_lang(
         )
         if count != 1:
             return False, f"cannot locate 'def main() -> I32' in {src}"
+        drv_path = BUILD_DIR / "_hbench_steady_c.c"
+        if not drv_path.is_file() or drv_path.read_text(encoding="utf-8") != STEADY_C_DRIVER:
+            drv_path.write_text(STEADY_C_DRIVER, encoding="utf-8")
         wrapped_src = BUILD_DIR / f"{bname}_h_steady.hln"
-        wrapped_src.write_text(STEADY_H_PRELUDE + replaced + STEADY_H_DRIVER, encoding="utf-8")
-        cmd = ["hlc", "-O3", str(wrapped_src), "-o", str(out_bin)]
-        proc = subprocess.run(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-        if proc.returncode != 0:
-            return False, f"COMPILE FAILED: {' '.join(cmd)}\n{proc.stdout}{proc.stderr}".strip()
+        unit_obj = BUILD_DIR / f"{bname}_h_steady_unit.o"
+        wrapped_src.write_text(replaced, encoding="utf-8")
+        cmd1 = ["hlc", "-c", "-O3", "--no-gc", str(wrapped_src), "-o", str(unit_obj)]
+        p1 = subprocess.run(cmd1, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        if p1.returncode != 0:
+            return False, f"COMPILE FAILED: {' '.join(cmd1)}\n{p1.stdout}{p1.stderr}".strip()
+        cmd2 = [cc, "-O3", "-std=c11", "-pthread", str(unit_obj), str(drv_path), "-lm", "-o", str(out_bin)]
+        p2 = subprocess.run(cmd2, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        if p2.returncode != 0:
+            return False, f"COMPILE FAILED: {' '.join(cmd2)}\n{p2.stdout}{p2.stderr}".strip()
         return True, ""
 
     if lang == "hv":
@@ -748,6 +756,7 @@ def main() -> int:
     parser.add_argument("--check-only", action="store_true", help="Compile and parity-check only")
     parser.add_argument("--json", dest="json_out", help="Write raw JSON results to file")
     parser.add_argument("--chart", dest="chart_dir", help="Generate SVG charts (and PNG if pycairo is installed) into directory")
+    parser.add_argument("--theme", default="dark", help="Chart theme preset or .toml/.json theme file (default: dark)")
     args = parser.parse_args()
 
     if args.warmup < 0:
@@ -1050,7 +1059,7 @@ def main() -> int:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         import chart as chart_mod  # noqa: PLC0415
 
-        chart_mod.generate_charts(chart_json, chart_out, want_png=True)
+        chart_mod.generate_charts(chart_json, chart_out, want_png=True, theme_spec=args.theme)
 
     return 1 if failures else 0
 

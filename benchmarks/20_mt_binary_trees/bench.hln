@@ -1,26 +1,78 @@
-import "std/thread" as thread
+import "std/arena_util" as au
+
+type OsThreadFn = @[nogc] Fn(Ptr[Void]?) -> Ptr[Void]?
+
+@[cfg(not(windows))]
+extern "C" def c_pthread_create(th: Ptr[U64], attr: Ptr[Void]?, start: OsThreadFn, arg: Ptr[Void]?) -> I32 = "pthread_create"
+@[cfg(not(windows))]
+extern "C" def c_pthread_join(th: U64, ret: Ptr[Void]?) -> I32 = "pthread_join"
+
+@[cfg(windows)]
+extern "C" def c_create_thread(sa: Ptr[Void]?, stack_sz: Usize, start: OsThreadFn, arg: Ptr[Void]?, flags: U32, tid: Ptr[U32]?) -> U64 = "CreateThread"
+@[cfg(windows)]
+extern "C" def c_wait_single(handle: U64, ms: U32) -> U32 = "WaitForSingleObject"
+@[cfg(windows)]
+extern "C" def c_close_handle(handle: U64) -> I32 = "CloseHandle"
+
+extern "C" def c_puts(s: Ptr[U8]) -> I32 = "puts"
+
+@[cfg(not(windows))]
+@[nogc]
+def os_thread_spawn(start: OsThreadFn, arg: Ptr[Void]?) -> U64
+  th: U64 = 0
+  _ = c_pthread_create(&th, nil, start, arg)
+  th
+end
+
+@[cfg(not(windows))]
+@[nogc]
+def os_thread_join(th: U64) -> Void
+  _ = c_pthread_join(th, nil)
+end
+
+@[cfg(windows)]
+@[nogc]
+def os_thread_spawn(start: OsThreadFn, arg: Ptr[Void]?) -> U64
+  c_create_thread(nil, 0, start, arg, 0, nil)
+end
+
+@[cfg(windows)]
+@[nogc]
+def os_thread_join(th: U64) -> Void
+  _ = c_wait_single(th, 0xFFFFFFFF.to_u32)
+  _ = c_close_handle(th)
+end
 
 const min_depth: I32 = 4
 const max_depth: I32 = 16
 const rounds: I32 = 2
 const num_threads: I32 = 16
 
-class Node
-  left: Node?
-  right: Node?
-
-  def initialize(@left: Node?, @right: Node?)
-  end
+struct Node
+  left: Ptr[Node]?
+  right: Ptr[Node]?
 end
 
-def make_tree(depth: I32) -> Node
+@[repr(C)]
+struct BtTask
+  sum: I64
+end
+
+@[nogc]
+def make_tree(depth: I32) -> Ptr[Node]
+  n = Heap.alloc[Node]()
   if depth > 0
-    return Node.new(make_tree(depth - 1), make_tree(depth - 1))
+    n.left = make_tree(depth - 1)
+    n.right = make_tree(depth - 1)
+  else
+    n.left = nil
+    n.right = nil
   end
-  Node.new(nil, nil)
+  n
 end
 
-def check_tree(n: Node) -> I64
+@[nogc]
+def check_tree(n: Ptr[Node]) -> I64
   l = n.left
   r = n.right
   if l == nil or r == nil
@@ -29,8 +81,26 @@ def check_tree(n: Node) -> I64
   1 + check_tree(l) + check_tree(r)
 end
 
-def spawn_bt_worker(tid: Usize, results: Ptr[I64]) -> Thread
-  thread.spawn(fn() -> Void do
+@[nogc]
+def free_tree(n: Ptr[Node]?) -> Void
+  if n == nil
+    return
+  end
+  l = n.left
+  r = n.right
+  if l != nil
+    free_tree(l)
+  end
+  if r != nil
+    free_tree(r)
+  end
+  Heap.free(n)
+end
+
+@[nogc]
+def bt_thread_entry(raw: Ptr[Void]?) -> Ptr[Void]?
+  if raw != nil
+    task = bitcast[Ptr[BtTask]](raw)
     sum: I64 = 0
     r: I32 = 0
     while r < rounds
@@ -41,43 +111,57 @@ def spawn_bt_worker(tid: Usize, results: Ptr[I64]) -> Thread
         while i < iters
           t = make_tree(depth)
           sum += check_tree(t)
+          free_tree(t)
           i += 1
         end
         depth += 2
       end
       r += 1
     end
-    results[tid] = sum
-  end)
+    task.sum = sum
+  end
+  nil
 end
 
 def main() -> I32
   stretch_depth = max_depth + 1
   stretch = make_tree(stretch_depth)
   stretch_check = check_tree(stretch)
+  free_tree(stretch)
 
   long_lived = make_tree(max_depth)
 
-  res_sl = Heap.alloc_slice[I64](num_threads.to_usize)
-  defer Heap.free_slice(res_sl)
-  res = res_sl.ptr
+  tasks_sl = Heap.alloc_slice[BtTask](num_threads.to_usize)
+  defer Heap.free_slice(tasks_sl)
+  tasks = tasks_sl.ptr
+  handles = StaticArray[U64, 16].zero()
 
-  threads = Array[Thread].new()
   t: Usize = 0
   while t < num_threads.to_usize
-    threads.push(spawn_bt_worker(t, res))
+    tasks[t] = BtTask.new(0)
+    handles[t] = os_thread_spawn(&bt_thread_entry, bitcast[Ptr[Void]](&tasks[t]))
     t += 1
   end
 
   total_check: I64 = 0
   t = 0
   while t < num_threads.to_usize
-    _ = threads[t].join()
-    total_check += res[t]
+    os_thread_join(handles[t])
+    total_check += tasks[t].sum
     t += 1
   end
 
   long_check = check_tree(long_lived)
-  puts("RESULT=#{stretch_check}:#{total_check}:#{long_check}")
+  free_tree(long_lived)
+
+  raw = StaticArray[U8, 128].zero()
+  fb = au.fixed_buf_from_slice(raw.as_slice)
+  _ = fb.append_str("RESULT=")
+  _ = fb.append_i64(stretch_check)
+  _ = fb.push_byte(':')
+  _ = fb.append_i64(total_check)
+  _ = fb.push_byte(':')
+  _ = fb.append_i64(long_check)
+  _ = c_puts(raw.as_slice.ptr)
   0
 end

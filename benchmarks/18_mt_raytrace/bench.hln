@@ -1,4 +1,56 @@
-import "std/thread" as thread
+import "std/arena_util" as au
+
+type OsThreadFn = @[nogc] Fn(Ptr[Void]?) -> Ptr[Void]?
+
+@[cfg(not(windows))]
+extern "C" def c_pthread_create(th: Ptr[U64], attr: Ptr[Void]?, start: OsThreadFn, arg: Ptr[Void]?) -> I32 = "pthread_create"
+@[cfg(not(windows))]
+extern "C" def c_pthread_join(th: U64, ret: Ptr[Void]?) -> I32 = "pthread_join"
+
+@[cfg(windows)]
+extern "C" def c_create_thread(sa: Ptr[Void]?, stack_sz: Usize, start: OsThreadFn, arg: Ptr[Void]?, flags: U32, tid: Ptr[U32]?) -> U64 = "CreateThread"
+@[cfg(windows)]
+extern "C" def c_wait_single(handle: U64, ms: U32) -> U32 = "WaitForSingleObject"
+@[cfg(windows)]
+extern "C" def c_close_handle(handle: U64) -> I32 = "CloseHandle"
+
+extern "C" def c_puts(s: Ptr[U8]) -> I32 = "puts"
+
+@[cfg(not(windows))]
+@[nogc]
+def os_thread_spawn(start: OsThreadFn, arg: Ptr[Void]?) -> U64
+  th: U64 = 0
+  _ = c_pthread_create(&th, nil, start, arg)
+  th
+end
+
+@[cfg(not(windows))]
+@[nogc]
+def os_thread_join(th: U64) -> Void
+  _ = c_pthread_join(th, nil)
+end
+
+@[cfg(windows)]
+@[nogc]
+def os_thread_spawn(start: OsThreadFn, arg: Ptr[Void]?) -> U64
+  c_create_thread(nil, 0, start, arg, 0, nil)
+end
+
+@[cfg(windows)]
+@[nogc]
+def os_thread_join(th: U64) -> Void
+  _ = c_wait_single(th, 0xFFFFFFFF.to_u32)
+  _ = c_close_handle(th)
+end
+
+@[repr(C)]
+struct RayTask
+  tid: I32
+  sp: Ptr[Sphere]
+  row_r: Ptr[F64]
+  row_g: Ptr[F64]
+  row_b: Ptr[F64]
+end
 
 extern "C" def c_sqrt(x: F64) -> F64 = "sqrt"
 extern "C" def c_floor(x: F64) -> F64 = "floor"
@@ -241,10 +293,13 @@ def ray_worker(tid: I32, sp: Ptr[Sphere], row_r: Ptr[F64], row_g: Ptr[F64], row_
   end
 end
 
-def spawn_ray_worker(tid: I32, sp: Ptr[Sphere], row_r: Ptr[F64], row_g: Ptr[F64], row_b: Ptr[F64]) -> Thread
-  thread.spawn(fn() -> Void do
-    ray_worker(tid, sp, row_r, row_g, row_b)
-  end)
+@[nogc]
+def ray_thread_entry(raw: Ptr[Void]?) -> Ptr[Void]?
+  if raw != nil
+    t = bitcast[Ptr[RayTask]](raw)
+    ray_worker(t.tid, t.sp, t.row_r, t.row_g, t.row_b)
+  end
+  nil
 end
 
 def main() -> I32
@@ -268,16 +323,22 @@ def main() -> I32
   rg = srg.ptr
   rb = srb.ptr
 
-  threads = Array[Thread].new()
+  tasks_sl = Heap.alloc_slice[RayTask](num_threads.to_usize)
+  defer Heap.free_slice(tasks_sl)
+  tasks = tasks_sl.ptr
+  handles = StaticArray[U64, 16].zero()
+
   t: I32 = 0
   while t < num_threads
-    threads.push(spawn_ray_worker(t, sp, rr, rg, rb))
+    tu = t.to_usize
+    tasks[tu] = RayTask.new(t, sp, rr, rg, rb)
+    handles[tu] = os_thread_spawn(&ray_thread_entry, bitcast[Ptr[Void]](&tasks[tu]))
     t += 1
   end
 
   ti: Usize = 0
   while ti < num_threads.to_usize
-    _ = threads[ti].join()
+    os_thread_join(handles[ti])
     ti += 1
   end
 
@@ -295,6 +356,14 @@ def main() -> I32
   qr = (sum_r * 100.0 + 0.5).to_i64
   qg = (sum_g * 100.0 + 0.5).to_i64
   qb = (sum_b * 100.0 + 0.5).to_i64
-  puts("RESULT=#{qr}:#{qg}:#{qb}")
+  raw = StaticArray[U8, 128].zero()
+  fb = au.fixed_buf_from_slice(raw.as_slice)
+  _ = fb.append_str("RESULT=")
+  _ = fb.append_i64(qr)
+  _ = fb.push_byte(':')
+  _ = fb.append_i64(qg)
+  _ = fb.push_byte(':')
+  _ = fb.append_i64(qb)
+  _ = c_puts(raw.as_slice.ptr)
   0
 end

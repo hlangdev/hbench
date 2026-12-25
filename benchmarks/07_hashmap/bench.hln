@@ -1,3 +1,7 @@
+import "std/arena_util" as au
+
+extern "C" def c_puts(s: Ptr[U8]) -> I32 = "puts"
+
 struct HmResult
   count: U64
   found: U64
@@ -193,6 +197,14 @@ end
 
 def main() -> I32
   r = run_hashmap()
-  puts("RESULT=#{r.count}:#{r.found}:#{r.vsum}")
+  raw = StaticArray[U8, 128].zero()
+  b = au.fixed_buf_from_slice(raw.as_slice)
+  _ = b.append_str("RESULT=")
+  _ = b.append_u64(r.count)
+  _ = b.push_byte(':')
+  _ = b.append_u64(r.found)
+  _ = b.push_byte(':')
+  _ = b.append_u64(r.vsum)
+  _ = c_puts(raw.as_slice.ptr)
   0
 end

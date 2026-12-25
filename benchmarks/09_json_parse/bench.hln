@@ -1,3 +1,7 @@
+import "std/arena_util" as au
+
+extern "C" def c_puts(s: Ptr[U8]) -> I32 = "puts"
+
 struct JsonResult
   obj_count: I64
   str_bytes: I64
@@ -278,6 +282,18 @@ end
 
 def main() -> I32
   r = run_json()
-  puts("RESULT=#{r.obj_count}:#{r.str_bytes}:#{r.int_sum}:#{r.dec_sum}:#{r.true_count}")
+  raw = StaticArray[U8, 128].zero()
+  b = au.fixed_buf_from_slice(raw.as_slice)
+  _ = b.append_str("RESULT=")
+  _ = b.append_i64(r.obj_count)
+  _ = b.push_byte(':')
+  _ = b.append_i64(r.str_bytes)
+  _ = b.push_byte(':')
+  _ = b.append_i64(r.int_sum)
+  _ = b.push_byte(':')
+  _ = b.append_i64(r.dec_sum)
+  _ = b.push_byte(':')
+  _ = b.append_i64(r.true_count)
+  _ = c_puts(raw.as_slice.ptr)
   0
 end

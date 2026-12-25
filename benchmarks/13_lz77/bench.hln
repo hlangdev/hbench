@@ -1,5 +1,8 @@
+import "std/arena_util" as au
+
 extern "C" def c_memcpy(dst: Ptr[U8], src: Ptr[U8], n: Usize) -> Ptr[U8] = "memcpy"
 extern "C" def c_memcmp(a: Ptr[U8], b: Ptr[U8], n: Usize) -> I32 = "memcmp"
+extern "C" def c_puts(s: Ptr[U8]) -> I32 = "puts"
 
 const corpus_len: Usize = 16777216
 const hash_size: Usize = 65536
@@ -202,6 +205,12 @@ def main() -> I32
     i += 1
   end
   r = run_lz77(pbuf.as_slice.ptr, phrase.len)
-  puts("RESULT=#{r.comp_len}:#{r.hash}")
+  raw = StaticArray[U8, 128].zero()
+  b = au.fixed_buf_from_slice(raw.as_slice)
+  _ = b.append_str("RESULT=")
+  _ = b.append_u64(r.comp_len.to_u64)
+  _ = b.push_byte(':')
+  _ = b.append_u64(r.hash)
+  _ = c_puts(raw.as_slice.ptr)
   0
 end

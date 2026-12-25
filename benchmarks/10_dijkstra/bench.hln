@@ -1,6 +1,9 @@
+import "std/arena_util" as au
+
 extern "C" def c_malloc(n: Usize) -> Ptr[U8] = "malloc"
 extern "C" def c_realloc(p: Ptr[U8], n: Usize) -> Ptr[U8] = "realloc"
 extern "C" def c_free(p: Ptr[U8]) -> Void = "free"
+extern "C" def c_puts(s: Ptr[U8]) -> I32 = "puts"
 
 const num_nodes: Usize = 200000
 const deg: Usize = 6
@@ -22,24 +25,18 @@ def splitmix64(state: Ptr[U64]) -> U64
   z ^ (z >> 31)
 end
 
-class MinHeap
+struct MinHeap
   buf: Ptr[HeapItem]
   len: Usize
   cap: Usize
 
-  def initialize()
-    @cap = 1024
-    @len = 0
-    @buf = bitcast[Ptr[HeapItem]](c_malloc(@cap * sizeof[HeapItem]()))
-  end
-
   @[nogc]
-  def clear() -> Void
+  mut def clear() -> Void
     @len = 0
   end
 
   @[nogc]
-  def push(d: U64, node: U32) -> Void
+  mut def push(d: U64, node: U32) -> Void
     if @len == @cap
       ncap = @cap * 2
       @buf = bitcast[Ptr[HeapItem]](c_realloc(bitcast[Ptr[U8]](@buf), ncap * sizeof[HeapItem]()))
@@ -60,7 +57,7 @@ class MinHeap
   end
 
   @[nogc]
-  def pop() -> HeapItem
+  mut def pop() -> HeapItem
     h = @buf
     top = h[0]
     n = @len - 1
@@ -90,9 +87,16 @@ class MinHeap
   end
 
   @[nogc]
-  def dispose() -> Void
+  mut def dispose() -> Void
     c_free(bitcast[Ptr[U8]](@buf))
   end
+end
+
+@[nogc]
+def min_heap_init() -> MinHeap
+  cap: Usize = 1024
+  buf = bitcast[Ptr[HeapItem]](c_malloc(cap * sizeof[HeapItem]()))
+  MinHeap.new(buf, 0, cap)
 end
 
 def main() -> I32
@@ -122,7 +126,7 @@ def main() -> I32
     u += 1
   end
 
-  heap = MinHeap.new()
+  heap = min_heap_init()
   checksum: U64 = 0
   max_dist: U64 = 0
 
@@ -168,7 +172,13 @@ def main() -> I32
     src += 1
   end
 
-  puts("RESULT=#{checksum} #{max_dist}")
+  raw = StaticArray[U8, 128].zero()
+  b = au.fixed_buf_from_slice(raw.as_slice)
+  _ = b.append_str("RESULT=")
+  _ = b.append_u64(checksum)
+  _ = b.push_byte(' ')
+  _ = b.append_u64(max_dist)
+  _ = c_puts(raw.as_slice.ptr)
   heap.dispose()
   c_free(bitcast[Ptr[U8]](rng))
   c_free(bitcast[Ptr[U8]](dist))

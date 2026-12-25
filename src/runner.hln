@@ -29,6 +29,7 @@ class RunOptions
   json_out: String
   csv_out: String
   chart_out: String
+  chart_theme: String
   baseline_path: String
 
   def initialize(@root_dir: String)
@@ -65,6 +66,7 @@ class RunOptions
     @json_out = ""
     @csv_out = ""
     @chart_out = ""
+    @chart_theme = "dark"
     @baseline_path = ""
   end
 end
@@ -951,6 +953,7 @@ def compile_bench_lang_timed(lang: String, cc: String, src: String, out_bin: Str
     argv.push("#{out_bin}.php")
   elsif lang == "h"
     argv.push("-O3")
+    argv.push("--no-gc")
     argv.push(src)
     argv.push("-o")
     argv.push(out_bin)
@@ -1400,14 +1403,31 @@ def compile_steady_lang(lang: String, cc: String, bname: String, src: String, bu
       process.eputs("  [h] cannot locate 'def main() -> I32' in #{src}")
       return false
     end
+    drv_path = path.join(build_dir, "_hbench_steady_c.c")
+    _ = fs.write_file(drv_path, steady_c_driver_src())
     wrapped_src = path.join(build_dir, "#{bname}_h_steady.hln")
-    _ = fs.write_file(wrapped_src, steady_h_prelude() + wrapped_opt + steady_h_driver_src())
-    argv = Array[String].new()
-    argv.push("-O3")
-    argv.push(wrapped_src)
-    argv.push("-o")
-    argv.push(out_bin)
-    return run_compile_cmd("h", "hlc", argv)
+    unit_obj = path.join(build_dir, "#{bname}_h_steady_unit.o")
+    _ = fs.write_file(wrapped_src, wrapped_opt)
+    argv1 = Array[String].new()
+    argv1.push("-c")
+    argv1.push("-O3")
+    argv1.push("--no-gc")
+    argv1.push(wrapped_src)
+    argv1.push("-o")
+    argv1.push(unit_obj)
+    if !run_compile_cmd("h", "hlc", argv1)
+      return false
+    end
+    argv2 = Array[String].new()
+    argv2.push("-O3")
+    argv2.push("-std=c11")
+    argv2.push("-pthread")
+    argv2.push(unit_obj)
+    argv2.push(drv_path)
+    argv2.push("-lm")
+    argv2.push("-o")
+    argv2.push(out_bin)
+    return run_compile_cmd("h", cc, argv2)
   elsif lang == "hv"
     raw_opt = fs.read_file(src)
     if raw_opt == nil
@@ -2393,7 +2413,7 @@ def run_benchmarks(opts: RunOptions) -> I32
           failures += 1
         end
       end
-      if (opts.json_out.len > 0 or wrote_tmp) and chart.write_charts_from_json(chart_json, opts.chart_out, "hbench") != 0
+      if (opts.json_out.len > 0 or wrote_tmp) and chart.write_charts_from_json_themed(chart_json, opts.chart_out, "hbench", opts.chart_theme) != 0
         failures += 1
       end
     end

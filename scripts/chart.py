@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Generate dark-slate SVG (and optional PNG via pycairo) charts from hbench JSON results."""
+"""Generate themed SVG (and optional PNG via pycairo) charts from hbench JSON results.
+
+Supports all 11 built-in hlgui ThemePack presets as well as custom TOML/JSON theme files.
+"""
 
 from __future__ import annotations
 
@@ -9,13 +12,9 @@ import json
 import math
 import statistics
 import sys
+import tomllib
+from dataclasses import dataclass
 from pathlib import Path
-
-BG = "#111319"
-PANEL = "#1a1d26"
-GRID = "#333847"
-TEXT = "#edf0f5"
-MUTED = "#9ea8bd"
 
 LANG_PRETTY = {
     "c": "C",
@@ -40,7 +39,7 @@ LANG_PRETTY = {
 }
 
 LANG_HEX = {
-    "H": "#f2404d",
+    "H": "#e11d48",
     "HV": "#3d8ff5",
     "Blood": "#a3144d",
     "C++": "#3b82f6",
@@ -62,28 +61,297 @@ LANG_HEX = {
 }
 
 
+@dataclass(frozen=True)
+class ThemePack:
+    name: str
+    slug: str
+    bg: str
+    bg_bottom: str
+    panel_bg: str
+    panel_header_bg: str
+    panel_border: str
+    panel_highlight: str
+    panel_highlight_alpha: float
+    text: str
+    text_muted: str
+    accent: str
+    accent_end: str
+    surface: str
+    success: str
+    warning: str
+    danger: str
+    shadow: str
+    shadow_alpha: float
+    corner_radius: int
+    border_width: int
+    panel_padding: int
+    item_gap: int
+    shadow_blur: int
+    heading_font: str  # "sans" | "serif" | "mono"
+    body_font: str     # "sans" | "serif" | "mono"
+    show_accent_bar: bool
+    is_dark: bool
+
+
+THEME_PRESETS: dict[str, ThemePack] = {
+    "dark": ThemePack(
+        name="Dark", slug="dark",
+        bg="#0b0f17", bg_bottom="#111827", panel_bg="#151d2b", panel_header_bg="#1a2436",
+        panel_border="#273449", panel_highlight="#ffffff", panel_highlight_alpha=18 / 255,
+        text="#f1f5f9", text_muted="#94a3b8", accent="#38bdf8", accent_end="#818cf8",
+        surface="#1e293b", success="#34d399", warning="#fbbf24", danger="#f87171",
+        shadow="#000000", shadow_alpha=120 / 255, corner_radius=10, border_width=1,
+        panel_padding=16, item_gap=8, shadow_blur=10, heading_font="sans", body_font="sans",
+        show_accent_bar=True, is_dark=True,
+    ),
+    "light": ThemePack(
+        name="Light", slug="light",
+        bg="#eef2f7", bg_bottom="#e2e8f0", panel_bg="#ffffff", panel_header_bg="#f8fafc",
+        panel_border="#cbd5e1", panel_highlight="#ffffff", panel_highlight_alpha=210 / 255,
+        text="#0f172a", text_muted="#475569", accent="#0284c7", accent_end="#6366f1",
+        surface="#f1f5f9", success="#059669", warning="#d97706", danger="#dc2626",
+        shadow="#0f172a", shadow_alpha=34 / 255, corner_radius=10, border_width=1,
+        panel_padding=16, item_gap=8, shadow_blur=10, heading_font="sans", body_font="sans",
+        show_accent_bar=True, is_dark=False,
+    ),
+    "midnight": ThemePack(
+        name="Midnight", slug="midnight",
+        bg="#0b0f19", bg_bottom="#0f172a", panel_bg="#151d2f", panel_header_bg="#1a243a",
+        panel_border="#26334d", panel_highlight="#ffffff", panel_highlight_alpha=20 / 255,
+        text="#f8fafc", text_muted="#94a3b8", accent="#38bdf8", accent_end="#818cf8",
+        surface="#1b263b", success="#34d399", warning="#fbbf24", danger="#fb7185",
+        shadow="#020617", shadow_alpha=135 / 255, corner_radius=10, border_width=1,
+        panel_padding=16, item_gap=8, shadow_blur=10, heading_font="sans", body_font="sans",
+        show_accent_bar=True, is_dark=True,
+    ),
+    "warm-paper": ThemePack(
+        name="Warm Paper", slug="warm-paper",
+        bg="#faf7f2", bg_bottom="#f2ece2", panel_bg="#ffffff", panel_header_bg="#fdfbf7",
+        panel_border="#e2d9cc", panel_highlight="#ffffff", panel_highlight_alpha=230 / 255,
+        text="#1f1915", text_muted="#6b6056", accent="#2e6f40", accent_end="#3d8b55",
+        surface="#f4efe6", success="#2e6f40", warning="#c87a28", danger="#c24b36",
+        shadow="#1f1915", shadow_alpha=26 / 255, corner_radius=10, border_width=1,
+        panel_padding=16, item_gap=8, shadow_blur=10, heading_font="sans", body_font="sans",
+        show_accent_bar=True, is_dark=False,
+    ),
+    "high-contrast": ThemePack(
+        name="High Contrast", slug="high-contrast",
+        bg="#000000", bg_bottom="#05070b", panel_bg="#0a0d14", panel_header_bg="#111827",
+        panel_border="#f8fafc", panel_highlight="#ffffff", panel_highlight_alpha=70 / 255,
+        text="#ffffff", text_muted="#e2e8f0", accent="#00e5ff", accent_end="#38f8ff",
+        surface="#141a26", success="#00e676", warning="#ffea00", danger="#ff5252",
+        shadow="#000000", shadow_alpha=210 / 255, corner_radius=6, border_width=2,
+        panel_padding=16, item_gap=8, shadow_blur=0, heading_font="sans", body_font="sans",
+        show_accent_bar=True, is_dark=True,
+    ),
+    "cinema": ThemePack(
+        name="Cinema", slug="cinema",
+        bg="#0d0e11", bg_bottom="#121317", panel_bg="#16171c", panel_header_bg="#1c1d22",
+        panel_border="#2a2b30", panel_highlight="#ffffff", panel_highlight_alpha=16 / 255,
+        text="#e3e2e6", text_muted="#9b9aa3", accent="#e11d48", accent_end="#2563eb",
+        surface="#1e1f24", success="#4edea3", warning="#f59e0b", danger="#ff5468",
+        shadow="#000000", shadow_alpha=165 / 255, corner_radius=12, border_width=1,
+        panel_padding=16, item_gap=8, shadow_blur=14, heading_font="sans", body_font="sans",
+        show_accent_bar=True, is_dark=True,
+    ),
+    "bauhaus": ThemePack(
+        name="Bauhaus", slug="bauhaus",
+        bg="#faf9f4", bg_bottom="#f2f1ec", panel_bg="#ffffff", panel_header_bg="#f5f4ef",
+        panel_border="#1b1c19", panel_highlight="#ffffff", panel_highlight_alpha=0.0,
+        text="#1b1c19", text_muted="#5b5b5b", accent="#e11d48", accent_end="#be0037",
+        surface="#efeee9", success="#15803d", warning="#b45309", danger="#ba1a1a",
+        shadow="#1b1c19", shadow_alpha=18 / 255, corner_radius=0, border_width=2,
+        panel_padding=16, item_gap=8, shadow_blur=0, heading_font="mono", body_font="sans",
+        show_accent_bar=False, is_dark=False,
+    ),
+    "linen": ThemePack(
+        name="Linen", slug="linen",
+        bg="#faf2ed", bg_bottom="#f4ece7", panel_bg="#fffbf8", panel_header_bg="#f7efea",
+        panel_border="#ddd2c9", panel_highlight="#ffffff", panel_highlight_alpha=210 / 255,
+        text="#1e1b18", text_muted="#6e5d55", accent="#dc2626", accent_end="#b70011",
+        surface="#efe7e1", success="#00714e", warning="#d97706", danger="#ba1a1a",
+        shadow="#1e1b18", shadow_alpha=28 / 255, corner_radius=10, border_width=1,
+        panel_padding=18, item_gap=10, shadow_blur=8, heading_font="serif", body_font="sans",
+        show_accent_bar=True, is_dark=False,
+    ),
+    "telemetry": ThemePack(
+        name="Telemetry", slug="telemetry",
+        bg="#07080a", bg_bottom="#0d0e11", panel_bg="#121316", panel_header_bg="#1a1c1f",
+        panel_border="#2a353a", panel_highlight="#00e5ff", panel_highlight_alpha=22 / 255,
+        text="#e3e2e6", text_muted="#849396", accent="#00e5ff", accent_end="#00b8d4",
+        surface="#1a1c1f", success="#34d399", warning="#fec931", danger="#ff5165",
+        shadow="#000000", shadow_alpha=180 / 255, corner_radius=4, border_width=1,
+        panel_padding=12, item_gap=6, shadow_blur=4, heading_font="mono", body_font="mono",
+        show_accent_bar=True, is_dark=True,
+    ),
+    "bento": ThemePack(
+        name="Bento", slug="bento",
+        bg="#0d0e13", bg_bottom="#121318", panel_bg="#181920", panel_header_bg="#1f2028",
+        panel_border="#2e303a", panel_highlight="#ffffff", panel_highlight_alpha=26 / 255,
+        text="#f3f2f8", text_muted="#94a1a8", accent="#e11d74", accent_end="#06b6d4",
+        surface="#23252f", success="#14b8a6", warning="#fbbf24", danger="#f43f5e",
+        shadow="#04060c", shadow_alpha=150 / 255, corner_radius=14, border_width=1,
+        panel_padding=18, item_gap=10, shadow_blur=14, heading_font="sans", body_font="sans",
+        show_accent_bar=True, is_dark=True,
+    ),
+    "monochrome": ThemePack(
+        name="Monochrome", slug="monochrome",
+        bg="#0e0e0f", bg_bottom="#131314", panel_bg="#171718", panel_header_bg="#1e1e20",
+        panel_border="#2c2c2e", panel_highlight="#ffffff", panel_highlight_alpha=14 / 255,
+        text="#e8e6e7", text_muted="#8e8e94", accent="#e11d48", accent_end="#be0037",
+        surface="#1f1f21", success="#74d8bd", warning="#d4a359", danger="#e11d48",
+        shadow="#000000", shadow_alpha=170 / 255, corner_radius=4, border_width=1,
+        panel_padding=16, item_gap=8, shadow_blur=4, heading_font="mono", body_font="sans",
+        show_accent_bar=False, is_dark=True,
+    ),
+}
+
+THEME_ALIASES = {
+    "slate": "dark",
+    "warm_paper": "warm-paper",
+    "paper": "warm-paper",
+    "warm": "warm-paper",
+    "high_contrast": "high-contrast",
+    "hc": "high-contrast",
+    "contrast": "high-contrast",
+    "grading": "cinema",
+    "cinema-grading": "cinema",
+    "swiss": "bauhaus",
+    "neo-swiss": "bauhaus",
+    "neo_swiss": "bauhaus",
+    "espresso": "linen",
+    "warm-linen": "linen",
+    "warm_linen": "linen",
+    "aerospace": "telemetry",
+    "f1": "telemetry",
+    "jewel": "bento",
+    "bento-jewel": "bento",
+    "mono": "monochrome",
+    "leica": "monochrome",
+}
+
+
+def parse_hex_rgba(raw: str) -> tuple[str, float] | None:
+    s = raw.strip().lstrip("#")
+    if len(s) == 6:
+        try:
+            int(s, 16)
+            return f"#{s.lower()}", 1.0
+        except ValueError:
+            return None
+    if len(s) == 8:
+        try:
+            int(s, 16)
+            return f"#{s[:6].lower()}", int(s[6:8], 16) / 255.0
+        except ValueError:
+            return None
+    return None
+
+
+def resolve_theme(spec: str | None) -> ThemePack:
+    if not spec or not spec.strip():
+        return THEME_PRESETS["dark"]
+    key = spec.strip().lower()
+    key = THEME_ALIASES.get(key, key)
+    if key in THEME_PRESETS:
+        return THEME_PRESETS[key]
+    fpath = Path(spec)
+    if fpath.is_file():
+        raw_txt = fpath.read_text(encoding="utf-8")
+        if fpath.suffix.lower() == ".json" or raw_txt.lstrip().startswith("{"):
+            doc = json.loads(raw_txt)
+        else:
+            doc = tomllib.loads(raw_txt)
+        base_name = str(doc.get("base", "dark")).strip().lower()
+        base = THEME_PRESETS.get(THEME_ALIASES.get(base_name, base_name), THEME_PRESETS["dark"])
+        vals = dict(base.__dict__)
+        if doc.get("name"):
+            vals["name"] = str(doc["name"]).strip()
+            vals["slug"] = str(doc.get("slug") or vals["name"].lower().replace(" ", "-"))
+        colors_src = {k: v for k, v in doc.items() if isinstance(v, str)}
+        if isinstance(doc.get("colors"), dict):
+            colors_src.update(doc["colors"])
+        for ck in (
+            "bg", "bg_bottom", "panel_bg", "panel_header_bg", "panel_border",
+            "text", "text_muted", "accent", "accent_end", "surface",
+            "success", "warning", "danger",
+        ):
+            if ck in colors_src:
+                parsed = parse_hex_rgba(str(colors_src[ck]))
+                if parsed:
+                    vals[ck] = parsed[0]
+        for ak, a_field in (("panel_highlight", "panel_highlight_alpha"), ("shadow", "shadow_alpha")):
+            if ak in colors_src:
+                parsed = parse_hex_rgba(str(colors_src[ak]))
+                if parsed:
+                    vals[ak] = parsed[0]
+                    vals[a_field] = parsed[1]
+        style_src = dict(doc)
+        if isinstance(doc.get("style"), dict):
+            style_src.update(doc["style"])
+        for ik in ("corner_radius", "border_width", "panel_padding", "item_gap", "shadow_blur"):
+            if isinstance(style_src.get(ik), int):
+                vals[ik] = int(style_src[ik])
+        for bk in ("show_accent_bar", "is_dark"):
+            if isinstance(style_src.get(bk), bool):
+                vals[bk] = bool(style_src[bk])
+        if isinstance(style_src.get("font"), str) and style_src["font"].lower() in ("sans", "serif", "mono"):
+            vals["heading_font"] = style_src["font"].lower()
+            vals["body_font"] = style_src["font"].lower()
+        for fk in ("heading_font", "body_font"):
+            if isinstance(style_src.get(fk), str) and style_src[fk].lower() in ("sans", "serif", "mono"):
+                vals[fk] = style_src[fk].lower()
+        return ThemePack(**vals)
+    valid = "|".join(THEME_PRESETS.keys())
+    raise ValueError(f"unknown theme '{spec}' (expected {valid} or a .toml/.json theme file)")
+
+
 def hex_rgb(color: str) -> tuple[float, float, float]:
     c = color.lstrip("#")
     return (int(c[0:2], 16) / 255.0, int(c[2:4], 16) / 255.0, int(c[4:6], 16) / 255.0)
+
+
+def lerp_hex(a: str, b: str, t: float) -> str:
+    t = min(1.0, max(0.0, t))
+    ra, ga, ba = hex_rgb(a)
+    rb, gb, bb = hex_rgb(b)
+    r = int(round((ra + (rb - ra) * t) * 255.0))
+    g = int(round((ga + (gb - ga) * t) * 255.0))
+    bl = int(round((ba + (bb - ba) * t) * 255.0))
+    return f"#{max(0, min(255, r)):02x}{max(0, min(255, g)):02x}{max(0, min(255, bl)):02x}"
+
+
+def contrast_ink(color: str) -> str:
+    r, g, b = hex_rgb(color)
+    lum = r * 299.0 + g * 587.0 + b * 114.0
+    return "#f8fafc" if lum < 142.0 else "#0b0f17"
+
+
+def svg_font_stack(kind: str) -> str:
+    if kind == "serif":
+        return "Georgia,'Times New Roman',serif"
+    if kind == "mono":
+        return "'JetBrains Mono','Fira Code',ui-monospace,SFMono-Regular,Menlo,monospace"
+    return "system-ui,-apple-system,'Segoe UI',sans-serif"
+
+
+def cairo_font_family(kind: str) -> str:
+    if kind == "serif":
+        return "Serif"
+    if kind == "mono":
+        return "Monospace"
+    return "Sans"
 
 
 def color_for(name: str) -> str:
     return LANG_HEX.get(name, "#73b3e6")
 
 
-def ratio_color(ratio: float) -> str:
+def ratio_color(ratio: float, theme: ThemePack) -> str:
     t = min(1.0, max(0.0, math.log(max(ratio, 1.0)) / math.log(4.0)))
     if t < 0.5:
-        u = t * 2.0
-        r = 0.14 + 0.72 * u
-        g = 0.62 - 0.05 * u
-        b = 0.36 - 0.22 * u
-    else:
-        u = (t - 0.5) * 2.0
-        r = 0.86 - 0.10 * u
-        g = 0.57 - 0.38 * u
-        b = 0.14 + 0.08 * u
-    return f"#{int(r * 255):02x}{int(g * 255):02x}{int(b * 255):02x}"
+        return lerp_hex(theme.success, theme.warning, t * 2.0)
+    return lerp_hex(theme.warning, theme.danger, (t - 0.5) * 2.0)
 
 
 def load_hbench_data(json_path: Path):
@@ -172,24 +440,56 @@ def esc(s: str) -> str:
     return html.escape(s, quote=True)
 
 
+def svg_defs(theme: ThemePack) -> list[str]:
+    out = [
+        "<defs>",
+        f'  <linearGradient id="bgGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="{theme.bg}"/><stop offset="100%" stop-color="{theme.bg_bottom}"/></linearGradient>',
+        f'  <linearGradient id="panelGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="{theme.panel_header_bg}"/><stop offset="28%" stop-color="{theme.panel_bg}"/><stop offset="100%" stop-color="{theme.panel_bg}"/></linearGradient>',
+        f'  <linearGradient id="accentGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="{theme.accent}"/><stop offset="100%" stop-color="{theme.accent_end}"/></linearGradient>',
+    ]
+    if theme.shadow_blur > 0:
+        out.append(
+            f'  <filter id="cardShadow" x="-8%" y="-8%" width="116%" height="120%">'
+            f'<feDropShadow dx="0" dy="4" stdDeviation="{theme.shadow_blur * 0.55:.1f}" '
+            f'flood-color="{theme.shadow}" flood-opacity="{theme.shadow_alpha:.2f}"/></filter>'
+        )
+    out.append("</defs>")
+    return out
+
+
 def render_geomean_svg(
     title: str,
     subtitle: str,
     rows: list[tuple[str, float, str]],
     footnote: str,
+    theme: ThemePack | None = None,
 ) -> str:
-    w = 1280
+    theme = theme or THEME_PRESETS["dark"]
+    hfont = svg_font_stack(theme.heading_font)
+    bfont = svg_font_stack(theme.body_font)
+    mfont = svg_font_stack("mono")
+
+    w = 1320
+    card_x, card_y = 24, 20
+    card_w = w - 48
+    pad = max(14, theme.panel_padding)
+    header_h = 76
     bar_h = 34
-    gap = 12
-    top = 110
-    bottom = 86
-    left = 230
-    right = 185
-    h = top + len(rows) * (bar_h + gap) + bottom
-    px, py = 28, top - 16
-    pw, ph = w - 56, len(rows) * (bar_h + gap) + 28
+    gap = max(10, theme.item_gap + 4)
+    top = card_y + pad + header_h + 18
+    left = 236
+    right = 250
+    plot_h = len(rows) * (bar_h + gap)
+    footer_h = 44
+    card_h = pad + header_h + 18 + plot_h + 30 + footer_h
+    h = card_y * 2 + card_h
+
     plot_x = left
     plot_w = w - left - right
+    cr = theme.corner_radius
+    bar_rx = min(6, cr)
+    bw_card = max(1, theme.border_width)
+
     max_val = max(1.0, max((v for _, v, _ in rows), default=1.0))
     hi = max_val * 1.12
     step = 10 ** math.floor(math.log10(max(hi / 5.0, 1e-6)))
@@ -201,34 +501,73 @@ def render_geomean_svg(
 
     lines = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" role="img" aria-label="{esc(title)}">',
-        f'<rect width="{w}" height="{h}" fill="{BG}"/>',
-        f'<text x="40" y="48" fill="{TEXT}" font-family="system-ui,sans-serif" font-size="26" font-weight="700">{esc(title)}</text>',
-        f'<text x="40" y="74" fill="{MUTED}" font-family="system-ui,sans-serif" font-size="14">{esc(subtitle)}</text>',
-        f'<rect x="{px}" y="{py}" width="{pw}" height="{ph}" rx="12" fill="{PANEL}"/>',
+        *svg_defs(theme),
+        f'<rect width="{w}" height="{h}" fill="url(#bgGrad)"/>',
     ]
+    sh = ' filter="url(#cardShadow)"' if theme.shadow_blur > 0 else ""
+    lines.append(
+        f'<rect x="{card_x}" y="{card_y}" width="{card_w}" height="{card_h}" rx="{cr}" '
+        f'fill="url(#panelGrad)" stroke="{theme.panel_border}" stroke-width="{bw_card}"{sh}/>'
+    )
+    if theme.panel_highlight_alpha > 0 and bw_card <= 1:
+        lines.append(
+            f'<line x1="{card_x + cr + 2}" y1="{card_y + 1}" x2="{card_x + card_w - cr - 2}" y2="{card_y + 1}" '
+            f'stroke="{theme.panel_highlight}" stroke-opacity="{theme.panel_highlight_alpha:.2f}" stroke-width="1"/>'
+        )
 
+    hx, hy = card_x + pad + 6, card_y + pad + 6
+    title_x = hx
+    if theme.show_accent_bar:
+        abar_rx = 0 if cr == 0 else 2
+        lines.append(f'<rect x="{hx}" y="{hy + 2}" width="5" height="44" rx="{abar_rx}" fill="url(#accentGrad)"/>')
+        title_x = hx + 16
+    lines.append(f'<text x="{title_x}" y="{hy + 22}" fill="{theme.text}" font-family="{hfont}" font-size="23" font-weight="700">{esc(title)}</text>')
+    lines.append(f'<text x="{title_x}" y="{hy + 44}" fill="{theme.text_muted}" font-family="{bfont}" font-size="13">{esc(subtitle)}</text>')
+
+    badge_w = max(84, len(theme.name) * 8 + 34)
+    badge_x = card_x + card_w - pad - 6 - badge_w
+    badge_y = hy + 6
+    pill_rx = min(6, cr)
+    lines.append(f'<rect x="{badge_x}" y="{badge_y}" width="{badge_w}" height="26" rx="{pill_rx}" fill="{theme.surface}" stroke="{theme.panel_border}" stroke-width="1"/>')
+    lines.append(f'<circle cx="{badge_x + 14}" cy="{badge_y + 13}" r="4" fill="{theme.accent}"/>')
+    lines.append(f'<text x="{badge_x + 25}" y="{badge_y + 17}" fill="{theme.text_muted}" font-family="{hfont}" font-size="11.5" font-weight="600">{esc(theme.name)}</text>')
+
+    div_y = card_y + pad + header_h
+    lines.append(f'<line x1="{card_x + pad}" y1="{div_y}" x2="{card_x + card_w - pad}" y2="{div_y}" stroke="{theme.panel_border}" stroke-width="1"/>')
+
+    grid_top, grid_bot = top - 6, top + plot_h
     for tv in ticks:
         tx = plot_x + (tv / hi) * plot_w
-        lines.append(f'<line x1="{tx:.1f}" y1="{py + 8}" x2="{tx:.1f}" y2="{py + ph - 8}" stroke="{GRID}" stroke-width="1"/>')
-        lines.append(f'<text x="{tx:.1f}" y="{py + ph + 18}" fill="{MUTED}" font-family="system-ui,sans-serif" font-size="11" text-anchor="middle">{tv:g}</text>')
+        lines.append(f'<line x1="{tx:.1f}" y1="{grid_top}" x2="{tx:.1f}" y2="{grid_bot}" stroke="{theme.panel_border}" stroke-width="1" stroke-opacity="0.75"/>')
+        lines.append(f'<text x="{tx:.1f}" y="{grid_bot + 19}" fill="{theme.text_muted}" font-family="{mfont}" font-size="11" text-anchor="middle">{tv:g}x</text>')
+    if 1.0 <= hi:
+        ref_x = plot_x + (1.0 / hi) * plot_w
+        lines.append(f'<line x1="{ref_x:.1f}" y1="{grid_top}" x2="{ref_x:.1f}" y2="{grid_bot}" stroke="{theme.accent}" stroke-width="1.2" stroke-dasharray="4 4" stroke-opacity="0.65"/>')
 
     rank = 0
     for i, (label, val, extra) in enumerate(rows):
         y = top + i * (bar_h + gap)
+        ty = y + bar_h * 0.65
+        is_h = label in ("H", "HV")
+        lw = "700" if is_h else "400"
         if val > 0.0:
             rank += 1
             bw = max(6.0, (val / hi) * plot_w)
-            lines.append(f'<text x="44" y="{y + bar_h * 0.66:.1f}" fill="{TEXT}" font-family="system-ui,sans-serif" font-size="14" font-weight="400">{rank:>2}. {esc(label)}</text>')
-            lines.append(f'<rect x="{plot_x}" y="{y + 3}" width="{bw:.1f}" height="{bar_h - 6}" rx="5" fill="{color_for(label)}"/>')
+            lines.append(f'<rect x="{plot_x}" y="{y + 4}" width="{plot_w:.1f}" height="{bar_h - 8}" rx="{bar_rx}" fill="{theme.surface}" fill-opacity="0.55"/>')
+            lines.append(f'<text x="{hx}" y="{ty:.1f}" fill="{theme.text}" font-family="{bfont}" font-size="14" font-weight="{lw}">{rank:>2}. {esc(label)}</text>')
+            lines.append(f'<rect x="{plot_x}" y="{y + 4}" width="{bw:.1f}" height="{bar_h - 8}" rx="{bar_rx}" fill="{color_for(label)}"/>')
             vtxt = f"{val:.3f}x  ({extra})" if extra else f"{val:.3f}x"
-            lines.append(f'<text x="{plot_x + bw + 10:.1f}" y="{y + bar_h * 0.66:.1f}" fill="{TEXT}" font-family="system-ui,sans-serif" font-size="13">{esc(vtxt)}</text>')
+            lines.append(f'<text x="{plot_x + bw + 12:.1f}" y="{ty:.1f}" fill="{theme.text}" font-family="{mfont}" font-size="12.5" font-weight="{lw}">{esc(vtxt)}</text>')
         else:
-            lines.append(f'<text x="44" y="{y + bar_h * 0.66:.1f}" fill="{MUTED}" font-family="system-ui,sans-serif" font-size="14" font-weight="400"> —  {esc(label)}</text>')
+            lines.append(f'<text x="{hx}" y="{ty:.1f}" fill="{theme.text_muted}" font-family="{bfont}" font-size="14" font-weight="400"> —  {esc(label)}</text>')
             vtxt = extra if extra else "N/A — no shared workloads"
-            lines.append(f'<text x="{plot_x + 4:.1f}" y="{y + bar_h * 0.66:.1f}" fill="{MUTED}" font-family="system-ui,sans-serif" font-size="13">{esc(vtxt)}</text>')
+            lines.append(f'<text x="{plot_x + 4:.1f}" y="{ty:.1f}" fill="{theme.text_muted}" font-family="{mfont}" font-size="12.5">{esc(vtxt)}</text>')
 
+    fdiv_y = card_y + card_h - footer_h
+    lines.append(f'<line x1="{card_x + pad}" y1="{fdiv_y}" x2="{card_x + card_w - pad}" y2="{fdiv_y}" stroke="{theme.panel_border}" stroke-width="1"/>')
     if footnote:
-        lines.append(f'<text x="40" y="{h - 18}" fill="{MUTED}" font-family="system-ui,sans-serif" font-size="11.5">{esc(footnote)}</text>')
+        lines.append(f'<text x="{hx}" y="{fdiv_y + 26}" fill="{theme.text_muted}" font-family="{bfont}" font-size="11.5">{esc(footnote)}</text>')
+    lines.append(f'<text x="{card_x + card_w - pad - 6}" y="{fdiv_y + 26}" fill="{theme.text_muted}" font-family="{bfont}" font-size="11.5" text-anchor="end">hbench  •  {esc(theme.name)}</text>')
     lines.append("</svg>\n")
     return "\n".join(lines)
 
@@ -240,43 +579,96 @@ def render_heatmap_svg(
     benches: list[str],
     matrix: list[list[float | None]],
     footnote: str,
+    theme: ThemePack | None = None,
 ) -> str:
-    cw = 92
-    ch = 28
-    left = 190
-    top = 115
-    right = 40
-    bottom = 64
-    w = left + len(langs) * cw + right
-    h = top + len(benches) * ch + bottom
+    theme = theme or THEME_PRESETS["dark"]
+    hfont = svg_font_stack(theme.heading_font)
+    bfont = svg_font_stack(theme.body_font)
+    mfont = svg_font_stack("mono")
+
+    cw, ch = 88, 30
+    card_x, card_y = 24, 20
+    pad = max(14, theme.panel_padding)
+    header_h = 74
+    col_hdr_h = 34
+    footer_h = 44
+    left = card_x + pad + 186
+    right = card_x + pad + 20
+    w = max(960, left + len(langs) * cw + right)
+    card_w = w - 48
+    top = card_y + pad + header_h + col_hdr_h + 14
+    card_h = pad + header_h + col_hdr_h + 14 + len(benches) * ch + 18 + footer_h
+    h = card_y * 2 + card_h
+
+    cr = theme.corner_radius
+    cell_rx = min(5, cr)
+    bw_card = max(1, theme.border_width)
 
     lines = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" role="img" aria-label="{esc(title)}">',
-        f'<rect width="{w}" height="{h}" fill="{BG}"/>',
-        f'<text x="36" y="46" fill="{TEXT}" font-family="system-ui,sans-serif" font-size="24" font-weight="700">{esc(title)}</text>',
-        f'<text x="36" y="70" fill="{MUTED}" font-family="system-ui,sans-serif" font-size="13">{esc(subtitle)}</text>',
+        *svg_defs(theme),
+        f'<rect width="{w}" height="{h}" fill="url(#bgGrad)"/>',
     ]
+    sh = ' filter="url(#cardShadow)"' if theme.shadow_blur > 0 else ""
+    lines.append(
+        f'<rect x="{card_x}" y="{card_y}" width="{card_w}" height="{card_h}" rx="{cr}" '
+        f'fill="url(#panelGrad)" stroke="{theme.panel_border}" stroke-width="{bw_card}"{sh}/>'
+    )
+    if theme.panel_highlight_alpha > 0 and bw_card <= 1:
+        lines.append(
+            f'<line x1="{card_x + cr + 2}" y1="{card_y + 1}" x2="{card_x + card_w - cr - 2}" y2="{card_y + 1}" '
+            f'stroke="{theme.panel_highlight}" stroke-opacity="{theme.panel_highlight_alpha:.2f}" stroke-width="1"/>'
+        )
+
+    hx, hy = card_x + pad + 6, card_y + pad + 6
+    title_x = hx
+    if theme.show_accent_bar:
+        abar_rx = 0 if cr == 0 else 2
+        lines.append(f'<rect x="{hx}" y="{hy + 2}" width="5" height="42" rx="{abar_rx}" fill="url(#accentGrad)"/>')
+        title_x = hx + 16
+    lines.append(f'<text x="{title_x}" y="{hy + 21}" fill="{theme.text}" font-family="{hfont}" font-size="22" font-weight="700">{esc(title)}</text>')
+    lines.append(f'<text x="{title_x}" y="{hy + 42}" fill="{theme.text_muted}" font-family="{bfont}" font-size="13">{esc(subtitle)}</text>')
+
+    badge_w = max(84, len(theme.name) * 8 + 34)
+    badge_x = card_x + card_w - pad - 6 - badge_w
+    badge_y = hy + 5
+    pill_rx = min(6, cr)
+    lines.append(f'<rect x="{badge_x}" y="{badge_y}" width="{badge_w}" height="26" rx="{pill_rx}" fill="{theme.surface}" stroke="{theme.panel_border}" stroke-width="1"/>')
+    lines.append(f'<circle cx="{badge_x + 14}" cy="{badge_y + 13}" r="4" fill="{theme.accent}"/>')
+    lines.append(f'<text x="{badge_x + 25}" y="{badge_y + 17}" fill="{theme.text_muted}" font-family="{hfont}" font-size="11.5" font-weight="600">{esc(theme.name)}</text>')
+
+    div_y = card_y + pad + header_h
+    lines.append(f'<line x1="{card_x + pad}" y1="{div_y}" x2="{card_x + card_w - pad}" y2="{div_y}" stroke="{theme.panel_border}" stroke-width="1"/>')
 
     for j, lg in enumerate(langs):
         cx = left + j * cw + cw / 2
-        lines.append(f'<text x="{cx:.1f}" y="{top - 12}" fill="{TEXT}" font-family="system-ui,sans-serif" font-size="12" font-weight="700" text-anchor="middle">{esc(lg)}</text>')
+        lines.append(f'<text x="{cx:.1f}" y="{top - 16}" fill="{theme.text}" font-family="{hfont}" font-size="12" font-weight="700" text-anchor="middle">{esc(lg)}</text>')
+        lines.append(f'<rect x="{cx - 16:.1f}" y="{top - 10}" width="32" height="3" rx="1.5" fill="{color_for(lg)}"/>')
 
     for i, bn in enumerate(benches):
         ry = top + i * ch
-        lines.append(f'<text x="36" y="{ry + ch * 0.68:.1f}" fill="{TEXT}" font-family="system-ui,sans-serif" font-size="12">{esc(bn)}</text>')
+        ty = ry + ch * 0.66
+        if i % 2 == 1:
+            lines.append(f'<rect x="{card_x + pad}" y="{ry}" width="{card_w - pad * 2}" height="{ch}" rx="3" fill="{theme.surface}" fill-opacity="0.35"/>')
+        lines.append(f'<text x="{hx}" y="{ty:.1f}" fill="{theme.text}" font-family="{mfont}" font-size="12">{esc(bn)}</text>')
         for j in range(len(langs)):
             rx = left + j * cw
             ratio = matrix[i][j]
             if ratio is None:
-                lines.append(f'<rect x="{rx + 2}" y="{ry + 2}" width="{cw - 4}" height="{ch - 4}" rx="4" fill="#24262e"/>')
-                lines.append(f'<text x="{rx + cw / 2:.1f}" y="{ry + ch * 0.68:.1f}" fill="{MUTED}" font-family="system-ui,sans-serif" font-size="11.5" text-anchor="middle">—</text>')
+                lines.append(f'<rect x="{rx + 2}" y="{ry + 2}" width="{cw - 4}" height="{ch - 4}" rx="{cell_rx}" fill="{theme.surface}"/>')
+                lines.append(f'<text x="{rx + cw / 2:.1f}" y="{ty:.1f}" fill="{theme.text_muted}" font-family="{mfont}" font-size="11.5" text-anchor="middle">—</text>')
                 continue
+            ccol = ratio_color(ratio, theme)
+            ink = contrast_ink(ccol)
             fw = "700" if ratio <= 1.01 else "400"
-            lines.append(f'<rect x="{rx + 2}" y="{ry + 2}" width="{cw - 4}" height="{ch - 4}" rx="4" fill="{ratio_color(ratio)}"/>')
-            lines.append(f'<text x="{rx + cw / 2:.1f}" y="{ry + ch * 0.68:.1f}" fill="#0f1217" font-family="system-ui,sans-serif" font-size="11.5" font-weight="{fw}" text-anchor="middle">{ratio:.2f}x</text>')
+            lines.append(f'<rect x="{rx + 2}" y="{ry + 2}" width="{cw - 4}" height="{ch - 4}" rx="{cell_rx}" fill="{ccol}"/>')
+            lines.append(f'<text x="{rx + cw / 2:.1f}" y="{ty:.1f}" fill="{ink}" font-family="{mfont}" font-size="11.5" font-weight="{fw}" text-anchor="middle">{ratio:.2f}x</text>')
 
+    fdiv_y = card_y + card_h - footer_h
+    lines.append(f'<line x1="{card_x + pad}" y1="{fdiv_y}" x2="{card_x + card_w - pad}" y2="{fdiv_y}" stroke="{theme.panel_border}" stroke-width="1"/>')
     if footnote:
-        lines.append(f'<text x="36" y="{h - 18}" fill="{MUTED}" font-family="system-ui,sans-serif" font-size="11.5">{esc(footnote)}</text>')
+        lines.append(f'<text x="{hx}" y="{fdiv_y + 26}" fill="{theme.text_muted}" font-family="{bfont}" font-size="11.5">{esc(footnote)}</text>')
+    lines.append(f'<text x="{card_x + card_w - pad - 6}" y="{fdiv_y + 26}" fill="{theme.text_muted}" font-family="{bfont}" font-size="11.5" text-anchor="end">hbench  •  {esc(theme.name)}</text>')
     lines.append("</svg>\n")
     return "\n".join(lines)
 
@@ -292,14 +684,23 @@ def write_cairo_pngs(
     benches: list[str],
     matrix: list[list[float | None]],
     footnote: str,
+    theme: ThemePack | None = None,
 ) -> bool:
     try:
         import cairo  # type: ignore
     except ImportError:
         return False
 
+    theme = theme or THEME_PRESETS["dark"]
+    hf = cairo_font_family(theme.heading_font)
+    bf = cairo_font_family(theme.body_font)
+    mf = "Monospace"
+
     def rr(ctx, x, y, w, h, r):
-        r = min(r, w / 2.0, h / 2.0)
+        r = min(float(r), w / 2.0, h / 2.0)
+        if r <= 0.0:
+            ctx.rectangle(x, y, w, h)
+            return
         ctx.new_sub_path()
         ctx.arc(x + w - r, y + r, r, -math.pi / 2, 0)
         ctx.arc(x + w - r, y + h - r, r, 0, math.pi / 2)
@@ -307,27 +708,113 @@ def write_cairo_pngs(
         ctx.arc(x + r, y + r, r, math.pi, 3 * math.pi / 2)
         ctx.close_path()
 
+    def draw_card_chrome(ctx, w, h, card_x, card_y, card_w, card_h, pad, header_h, title, subtitle, title_size):
+        bg_pat = cairo.LinearGradient(0, 0, 0, h)
+        bg_pat.add_color_stop_rgb(0.0, *hex_rgb(theme.bg))
+        bg_pat.add_color_stop_rgb(1.0, *hex_rgb(theme.bg_bottom))
+        ctx.set_source(bg_pat)
+        ctx.paint()
+
+        cr = theme.corner_radius
+        if theme.shadow_blur > 0:
+            sr, sg, sb = hex_rgb(theme.shadow)
+            steps = max(3, theme.shadow_blur // 2)
+            for s in range(steps, 0, -1):
+                spread = s * 1.4
+                alpha = (theme.shadow_alpha / (steps + 1)) * (1.0 - (s - 1) / (steps + 1.5))
+                rr(ctx, card_x - spread * 0.5, card_y + 4 - spread * 0.3, card_w + spread, card_h + spread, cr + spread * 0.4)
+                ctx.set_source_rgba(sr, sg, sb, alpha)
+                ctx.fill()
+
+        p_pat = cairo.LinearGradient(0, card_y, 0, card_y + card_h)
+        p_pat.add_color_stop_rgb(0.0, *hex_rgb(theme.panel_header_bg))
+        p_pat.add_color_stop_rgb(0.28, *hex_rgb(theme.panel_bg))
+        p_pat.add_color_stop_rgb(1.0, *hex_rgb(theme.panel_bg))
+        rr(ctx, card_x, card_y, card_w, card_h, cr)
+        ctx.set_source(p_pat)
+        ctx.fill_preserve()
+        ctx.set_source_rgb(*hex_rgb(theme.panel_border))
+        ctx.set_line_width(max(1.0, float(theme.border_width)))
+        ctx.stroke()
+
+        if theme.panel_highlight_alpha > 0 and theme.border_width <= 1:
+            hr, hg, hb = hex_rgb(theme.panel_highlight)
+            ctx.set_source_rgba(hr, hg, hb, theme.panel_highlight_alpha)
+            ctx.set_line_width(1.0)
+            ctx.move_to(card_x + cr + 2, card_y + 1.5)
+            ctx.line_to(card_x + card_w - cr - 2, card_y + 1.5)
+            ctx.stroke()
+
+        hx, hy = card_x + pad + 6, card_y + pad + 6
+        title_x = hx
+        if theme.show_accent_bar:
+            a_pat = cairo.LinearGradient(0, hy + 2, 0, hy + 46)
+            a_pat.add_color_stop_rgb(0.0, *hex_rgb(theme.accent))
+            a_pat.add_color_stop_rgb(1.0, *hex_rgb(theme.accent_end))
+            rr(ctx, hx, hy + 2, 5, 44, 0 if cr == 0 else 2.5)
+            ctx.set_source(a_pat)
+            ctx.fill()
+            title_x = hx + 16
+
+        ctx.select_font_face(hf, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+        ctx.set_font_size(title_size)
+        ctx.set_source_rgb(*hex_rgb(theme.text))
+        ctx.move_to(title_x, hy + 22)
+        ctx.show_text(title)
+
+        ctx.select_font_face(bf, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+        ctx.set_font_size(13)
+        ctx.set_source_rgb(*hex_rgb(theme.text_muted))
+        ctx.move_to(title_x, hy + 44)
+        ctx.show_text(subtitle)
+
+        # Theme pill badge
+        ctx.select_font_face(hf, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+        ctx.set_font_size(11.5)
+        bext = ctx.text_extents(theme.name)
+        badge_w = max(84.0, bext.width + 38.0)
+        badge_x = card_x + card_w - pad - 6 - badge_w
+        badge_y = hy + 6
+        rr(ctx, badge_x, badge_y, badge_w, 26, min(6, cr))
+        ctx.set_source_rgb(*hex_rgb(theme.surface))
+        ctx.fill_preserve()
+        ctx.set_source_rgb(*hex_rgb(theme.panel_border))
+        ctx.set_line_width(1.0)
+        ctx.stroke()
+        ctx.arc(badge_x + 14, badge_y + 13, 4.0, 0, 2 * math.pi)
+        ctx.set_source_rgb(*hex_rgb(theme.accent))
+        ctx.fill()
+        ctx.set_source_rgb(*hex_rgb(theme.text_muted))
+        ctx.move_to(badge_x + 25, badge_y + 17)
+        ctx.show_text(theme.name)
+
+        div_y = card_y + pad + header_h
+        ctx.set_source_rgb(*hex_rgb(theme.panel_border))
+        ctx.set_line_width(1.0)
+        ctx.move_to(card_x + pad, div_y)
+        ctx.line_to(card_x + card_w - pad, div_y)
+        ctx.stroke()
+        return hx
+
     # Geomean PNG
-    w, bar_h, gap, top, bottom, left, right = 1280, 34, 12, 110, 86, 230, 185
-    h = top + len(geomeans) * (bar_h + gap) + bottom
+    w = 1320
+    card_x, card_y = 24, 20
+    card_w = w - 48
+    pad = max(14, theme.panel_padding)
+    header_h = 76
+    bar_h = 34
+    gap = max(10, theme.item_gap + 4)
+    top = card_y + pad + header_h + 18
+    left, right = 236, 250
+    plot_h = len(geomeans) * (bar_h + gap)
+    footer_h = 44
+    card_h = pad + header_h + 18 + plot_h + 30 + footer_h
+    h = card_y * 2 + card_h
+
     surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h)
     ctx = cairo.Context(surf)
-    ctx.set_source_rgb(*hex_rgb(BG))
-    ctx.paint()
-    ctx.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
-    ctx.set_font_size(26)
-    ctx.set_source_rgb(*hex_rgb(TEXT))
-    ctx.move_to(40, 48)
-    ctx.show_text(title_gm)
-    ctx.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
-    ctx.set_font_size(14)
-    ctx.set_source_rgb(*hex_rgb(MUTED))
-    ctx.move_to(40, 74)
-    ctx.show_text(sub_gm)
-    px, py, pw, ph = 28, top - 16, w - 56, len(geomeans) * (bar_h + gap) + 28
-    rr(ctx, px, py, pw, ph, 12)
-    ctx.set_source_rgb(*hex_rgb(PANEL))
-    ctx.fill()
+    hx = draw_card_chrome(ctx, w, h, card_x, card_y, card_w, card_h, pad, header_h, title_gm, sub_gm, 23)
+
     hi = max(1.0, max((v for _, v, _ in geomeans), default=1.0)) * 1.12
     plot_w = w - left - right
     step = 10 ** math.floor(math.log10(max(hi / 5.0, 1e-6)))
@@ -335,136 +822,208 @@ def write_cairo_pngs(
         if hi / (step * m) <= 7:
             step *= m
             break
+
+    grid_top, grid_bot = top - 6, top + plot_h
+    pr, pg, pb = hex_rgb(theme.panel_border)
     ctx.set_line_width(1.0)
+    ctx.select_font_face(mf, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
     ctx.set_font_size(11)
     for i in range(0, int(hi / step) + 2):
         tv = i * step
         if tv > hi:
             break
         tx = left + (tv / hi) * plot_w
-        ctx.set_source_rgb(*hex_rgb(GRID))
-        ctx.move_to(tx, py + 8)
-        ctx.line_to(tx, py + ph - 8)
+        ctx.set_source_rgba(pr, pg, pb, 0.75)
+        ctx.move_to(tx, grid_top)
+        ctx.line_to(tx, grid_bot)
         ctx.stroke()
-        lbl = f"{tv:g}"
+        lbl = f"{tv:g}x"
         ext = ctx.text_extents(lbl)
-        ctx.set_source_rgb(*hex_rgb(MUTED))
-        ctx.move_to(tx - ext.width / 2, py + ph + 18)
+        ctx.set_source_rgb(*hex_rgb(theme.text_muted))
+        ctx.move_to(tx - ext.width / 2, grid_bot + 19)
         ctx.show_text(lbl)
+
+    if 1.0 <= hi:
+        ref_x = left + (1.0 / hi) * plot_w
+        ar, ag, ab = hex_rgb(theme.accent)
+        ctx.save()
+        ctx.set_dash([4.0, 4.0])
+        ctx.set_line_width(1.2)
+        ctx.set_source_rgba(ar, ag, ab, 0.65)
+        ctx.move_to(ref_x, grid_top)
+        ctx.line_to(ref_x, grid_bot)
+        ctx.stroke()
+        ctx.restore()
+
+    bar_rx = min(6, theme.corner_radius)
+    sr, sg, sb = hex_rgb(theme.surface)
     rank = 0
     for i, (label, val, extra) in enumerate(geomeans):
         y = top + i * (bar_h + gap)
-        ctx.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+        ty = y + bar_h * 0.65
+        is_h = label in ("H", "HV")
+        wt = cairo.FONT_WEIGHT_BOLD if is_h else cairo.FONT_WEIGHT_NORMAL
         if val > 0.0:
             rank += 1
+            rr(ctx, left, y + 4, plot_w, bar_h - 8, bar_rx)
+            ctx.set_source_rgba(sr, sg, sb, 0.55)
+            ctx.fill()
+
+            ctx.select_font_face(bf, cairo.FONT_SLANT_NORMAL, wt)
             ctx.set_font_size(14)
-            ctx.set_source_rgb(*hex_rgb(TEXT))
-            ctx.move_to(44, y + bar_h * 0.66)
+            ctx.set_source_rgb(*hex_rgb(theme.text))
+            ctx.move_to(hx, ty)
             ctx.show_text(f"{rank:>2}. {label}")
+
             bw = max(6.0, (val / hi) * plot_w)
-            rr(ctx, left, y + 3, bw, bar_h - 6, 5)
+            rr(ctx, left, y + 4, bw, bar_h - 8, bar_rx)
             ctx.set_source_rgb(*hex_rgb(color_for(label)))
             ctx.fill()
-            ctx.set_font_size(13)
-            ctx.set_source_rgb(*hex_rgb(TEXT))
-            ctx.move_to(left + bw + 10, y + bar_h * 0.66)
-            ctx.show_text(f"{val:.3f}x  ({extra})")
+
+            ctx.select_font_face(mf, cairo.FONT_SLANT_NORMAL, wt)
+            ctx.set_font_size(12.5)
+            ctx.set_source_rgb(*hex_rgb(theme.text))
+            ctx.move_to(left + bw + 12, ty)
+            ctx.show_text(f"{val:.3f}x  ({extra})" if extra else f"{val:.3f}x")
         else:
+            ctx.select_font_face(bf, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
             ctx.set_font_size(14)
-            ctx.set_source_rgb(*hex_rgb(MUTED))
-            ctx.move_to(44, y + bar_h * 0.66)
+            ctx.set_source_rgb(*hex_rgb(theme.text_muted))
+            ctx.move_to(hx, ty)
             ctx.show_text(f" —  {label}")
-            ctx.set_font_size(13)
-            ctx.move_to(left + 4, y + bar_h * 0.66)
+            ctx.select_font_face(mf, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+            ctx.set_font_size(12.5)
+            ctx.move_to(left + 4, ty)
             ctx.show_text(extra if extra else "N/A — no shared workloads")
+
+    fdiv_y = card_y + card_h - footer_h
+    ctx.set_source_rgb(*hex_rgb(theme.panel_border))
+    ctx.set_line_width(1.0)
+    ctx.move_to(card_x + pad, fdiv_y)
+    ctx.line_to(card_x + card_w - pad, fdiv_y)
+    ctx.stroke()
+    ctx.select_font_face(bf, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+    ctx.set_font_size(11.5)
+    ctx.set_source_rgb(*hex_rgb(theme.text_muted))
     if footnote:
-        ctx.set_font_size(11.5)
-        ctx.set_source_rgb(*hex_rgb(MUTED))
-        ctx.move_to(40, h - 18)
+        ctx.move_to(hx, fdiv_y + 26)
         ctx.show_text(footnote)
+    rfoot = f"hbench  •  {theme.name}"
+    rext = ctx.text_extents(rfoot)
+    ctx.move_to(card_x + card_w - pad - 6 - rext.width, fdiv_y + 26)
+    ctx.show_text(rfoot)
+
     surf.write_to_png(str(out_dir / "hbench_geomean.png"))
     surf.finish()
 
     # Heatmap PNG
-    cw, ch, left, top, right, bottom = 92, 28, 190, 115, 40, 64
-    hw = left + len(langs) * cw + right
-    hh = top + len(benches) * ch + bottom
+    cw, ch = 88, 30
+    header_h = 74
+    col_hdr_h = 34
+    left = card_x + pad + 186
+    right = card_x + pad + 20
+    hw = max(960, left + len(langs) * cw + right)
+    hcard_w = hw - 48
+    top = card_y + pad + header_h + col_hdr_h + 14
+    hcard_h = pad + header_h + col_hdr_h + 14 + len(benches) * ch + 18 + footer_h
+    hh = card_y * 2 + hcard_h
+    cell_rx = min(5, theme.corner_radius)
+
     surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, hw, hh)
     ctx = cairo.Context(surf)
-    ctx.set_source_rgb(*hex_rgb(BG))
-    ctx.paint()
-    ctx.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
-    ctx.set_font_size(24)
-    ctx.set_source_rgb(*hex_rgb(TEXT))
-    ctx.move_to(36, 46)
-    ctx.show_text(title_hm)
-    ctx.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
-    ctx.set_font_size(13)
-    ctx.set_source_rgb(*hex_rgb(MUTED))
-    ctx.move_to(36, 70)
-    ctx.show_text(sub_hm)
-    ctx.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+    hx = draw_card_chrome(ctx, hw, hh, card_x, card_y, hcard_w, hcard_h, pad, header_h, title_hm, sub_hm, 22)
+
+    ctx.select_font_face(hf, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
     ctx.set_font_size(12)
     for j, lg in enumerate(langs):
         cx = left + j * cw + cw / 2
         ext = ctx.text_extents(lg)
-        ctx.set_source_rgb(*hex_rgb(TEXT))
-        ctx.move_to(cx - ext.width / 2, top - 12)
+        ctx.set_source_rgb(*hex_rgb(theme.text))
+        ctx.move_to(cx - ext.width / 2, top - 16)
         ctx.show_text(lg)
+        rr(ctx, cx - 16, top - 10, 32, 3, 1.5)
+        ctx.set_source_rgb(*hex_rgb(color_for(lg)))
+        ctx.fill()
+
     for i, bn in enumerate(benches):
         ry = top + i * ch
-        ctx.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+        ty = ry + ch * 0.66
+        if i % 2 == 1:
+            rr(ctx, card_x + pad, ry, hcard_w - pad * 2, ch, 3)
+            ctx.set_source_rgba(sr, sg, sb, 0.35)
+            ctx.fill()
+        ctx.select_font_face(mf, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
         ctx.set_font_size(12)
-        ctx.set_source_rgb(*hex_rgb(TEXT))
-        ctx.move_to(36, ry + ch * 0.68)
+        ctx.set_source_rgb(*hex_rgb(theme.text))
+        ctx.move_to(hx, ty)
         ctx.show_text(bn)
         for j in range(len(langs)):
             rx = left + j * cw
             ratio = matrix[i][j]
             if ratio is None:
-                rr(ctx, rx + 2, ry + 2, cw - 4, ch - 4, 4)
-                ctx.set_source_rgb(*hex_rgb("#24262e"))
+                rr(ctx, rx + 2, ry + 2, cw - 4, ch - 4, cell_rx)
+                ctx.set_source_rgb(*hex_rgb(theme.surface))
                 ctx.fill()
                 ext = ctx.text_extents("—")
-                ctx.set_source_rgb(*hex_rgb(MUTED))
-                ctx.move_to(rx + cw / 2 - ext.width / 2, ry + ch * 0.68)
+                ctx.set_source_rgb(*hex_rgb(theme.text_muted))
+                ctx.move_to(rx + cw / 2 - ext.width / 2, ty)
                 ctx.show_text("—")
                 continue
-            rr(ctx, rx + 2, ry + 2, cw - 4, ch - 4, 4)
-            ctx.set_source_rgb(*hex_rgb(ratio_color(ratio)))
+            ccol = ratio_color(ratio, theme)
+            rr(ctx, rx + 2, ry + 2, cw - 4, ch - 4, cell_rx)
+            ctx.set_source_rgb(*hex_rgb(ccol))
             ctx.fill()
             txt = f"{ratio:.2f}x"
-            ctx.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD if ratio <= 1.01 else cairo.FONT_WEIGHT_NORMAL)
+            ctx.select_font_face(mf, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD if ratio <= 1.01 else cairo.FONT_WEIGHT_NORMAL)
             ctx.set_font_size(11.5)
-            ctx.set_source_rgb(*hex_rgb("#0f1217"))
+            ctx.set_source_rgb(*hex_rgb(contrast_ink(ccol)))
             ext = ctx.text_extents(txt)
-            ctx.move_to(rx + cw / 2 - ext.width / 2, ry + ch * 0.68)
+            ctx.move_to(rx + cw / 2 - ext.width / 2, ty)
             ctx.show_text(txt)
+
+    fdiv_y = card_y + hcard_h - footer_h
+    ctx.set_source_rgb(*hex_rgb(theme.panel_border))
+    ctx.set_line_width(1.0)
+    ctx.move_to(card_x + pad, fdiv_y)
+    ctx.line_to(card_x + hcard_w - pad, fdiv_y)
+    ctx.stroke()
+    ctx.select_font_face(bf, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+    ctx.set_font_size(11.5)
+    ctx.set_source_rgb(*hex_rgb(theme.text_muted))
     if footnote:
-        ctx.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
-        ctx.set_font_size(11.5)
-        ctx.set_source_rgb(*hex_rgb(MUTED))
-        ctx.move_to(36, hh - 18)
+        ctx.move_to(hx, fdiv_y + 26)
         ctx.show_text(footnote)
+    rfoot = f"hbench  •  {theme.name}"
+    rext = ctx.text_extents(rfoot)
+    ctx.move_to(card_x + hcard_w - pad - 6 - rext.width, fdiv_y + 26)
+    ctx.show_text(rfoot)
+
     surf.write_to_png(str(out_dir / "hbench_heatmap.png"))
     surf.finish()
     return True
 
 
-def generate_charts(json_path: Path, out_dir: Path, title_prefix: str = "hbench", want_png: bool = False) -> list[Path]:
+def generate_charts(
+    json_path: Path,
+    out_dir: Path,
+    title_prefix: str = "hbench",
+    want_png: bool = False,
+    theme_spec: str = "dark",
+) -> list[Path]:
     geomeans, benches, langs, matrix, meta = load_hbench_data(json_path)
     if not geomeans or not benches:
         raise ValueError(f"no benchmark timings found in {json_path}")
 
+    theme = resolve_theme(theme_spec)
     out_dir.mkdir(parents=True, exist_ok=True)
     runs_lbl = f"{meta['runs']} timed run" if meta["runs"] == 1 else f"{meta['runs']} timed runs"
     sub_gm = f"Lower is better (1.00x = fastest on every workload)  •  {meta['warmup']} warmup, {runs_lbl}  •  {meta['shared_workloads']} shared / {len(benches)} total workloads"
-    sub_hm = f"Green = fastest  •  Amber ~ 1.8x  •  Red >= 3.5x  •  {meta['warmup']} warmup, {runs_lbl}"
+    sub_hm = f"1.00x = fastest in row  •  scaled via theme status ramp  •  {meta['warmup']} warmup, {runs_lbl}"
     foot_parts = [p for p in (meta["platform"], meta["cpu"], f"mode={meta['mode']}") if p]
     footnote = "  •  ".join(foot_parts)
 
-    gm_svg = render_geomean_svg(f"{title_prefix} — Geometric Mean on Shared Workloads", sub_gm, geomeans, footnote)
-    hm_svg = render_heatmap_svg(f"{title_prefix} — Per-Workload Slowdown vs Fastest (1.00x)", sub_hm, langs, benches, matrix, footnote)
+    gm_svg = render_geomean_svg(f"{title_prefix} — Geometric Mean on Shared Workloads", sub_gm, geomeans, footnote, theme)
+    hm_svg = render_heatmap_svg(f"{title_prefix} — Per-Workload Slowdown vs Fastest (1.00x)", sub_hm, langs, benches, matrix, footnote, theme)
 
     gm_path = out_dir / "hbench_geomean.svg"
     hm_path = out_dir / "hbench_heatmap.svg"
@@ -474,9 +1033,9 @@ def generate_charts(json_path: Path, out_dir: Path, title_prefix: str = "hbench"
     idx_path.write_text(
         "<!doctype html><html><head><meta charset='utf-8'>"
         f"<title>{esc(title_prefix)} Charts</title>"
-        "<style>body{background:#111319;color:#edf0f5;font-family:system-ui,sans-serif;max-width:1320px;margin:2rem auto;padding:0 1.5rem}"
-        "img{max-width:100%;height:auto;border-radius:10px;margin:1rem 0;border:1px solid #2a2f3d}</style></head><body>"
-        f"<h1>{esc(title_prefix)} Charts</h1>"
+        f"<style>body{{background:{theme.bg};color:{theme.text};font-family:{svg_font_stack(theme.body_font)};max-width:1360px;margin:2rem auto;padding:0 1.5rem}}"
+        f"img{{max-width:100%;height:auto;border-radius:{theme.corner_radius}px;margin:1rem 0;border:1px solid {theme.panel_border}}}</style></head><body>"
+        f"<h1>{esc(title_prefix)} Charts ({esc(theme.name)})</h1>"
         f"<p>{esc(footnote)}</p>"
         "<img src='hbench_geomean.svg' alt='Geometric mean chart'>"
         "<img src='hbench_heatmap.svg' alt='Per-workload heatmap'>"
@@ -497,6 +1056,7 @@ def generate_charts(json_path: Path, out_dir: Path, title_prefix: str = "hbench"
             benches,
             matrix,
             footnote,
+            theme,
         )
         if not ok:
             print("warning: pycairo not installed; wrote SVG charts only", file=sys.stderr)
@@ -506,15 +1066,20 @@ def generate_charts(json_path: Path, out_dir: Path, title_prefix: str = "hbench"
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Generate SVG (and optional PNG) charts from hbench JSON results.")
+    parser = argparse.ArgumentParser(description="Generate themed SVG (and optional PNG) charts from hbench JSON results.")
     parser.add_argument("json_path", type=Path, help="Path to hbench JSON output (from scripts/run.py or hlbench --json)")
     parser.add_argument("--out-dir", type=Path, default=None, help="Output directory (default: same directory as json_path)")
     parser.add_argument("--title", default="hbench", help="Chart title prefix (default: hbench)")
+    parser.add_argument(
+        "--theme",
+        default="dark",
+        help=f"Theme preset ({'|'.join(THEME_PRESETS.keys())}) or .toml/.json theme file (default: dark)",
+    )
     parser.add_argument("--png", action="store_true", help="Also emit PNG files when pycairo is installed")
     args = parser.parse_args()
 
     out_dir = args.out_dir if args.out_dir is not None else args.json_path.resolve().parent
-    written = generate_charts(args.json_path, out_dir, args.title, args.png)
+    written = generate_charts(args.json_path, out_dir, args.title, args.png, args.theme)
     for p in written:
         print(f"wrote {p}")
     return 0

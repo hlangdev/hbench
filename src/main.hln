@@ -29,8 +29,8 @@ def print_usage() -> Void
   puts("                                     Print cross-language Levenshtein distance table")
   puts("  hlbench gui [--light] [--headless [ppm]] [--backend auto|wayland|x11]")
   puts("                                     Launch native H desktop Levenshtein graph GUI")
-  puts("  hlbench chart <results.json> [--out-dir <dir>] [--title <text>]")
-  puts("                                     Generate SVG geomean and heatmap charts from JSON")
+  puts("  hlbench chart <results.json> [--out-dir <dir>] [--title <text>] [--theme <name>]")
+  puts("                                     Generate themed SVG geomean and heatmap charts from JSON")
   puts("  hlbench menu                       Force interactive terminal menu")
   puts("")
   puts("Run flags:")
@@ -47,6 +47,7 @@ def print_usage() -> Void
   puts("  --json <path>                 Export detailed stats and samples to JSON")
   puts("  --csv <path>                  Export summary statistics to CSV")
   puts("  --chart <dir>                 Generate SVG geomean/heatmap charts into <dir>")
+  puts("  --theme <name>                Chart theme preset or .toml/.json file (default: dark)")
   puts("  --baseline <old.json>         Show % delta vs a prior --json report")
   puts("  --check-only                  Compile and parity-check without timing")
   puts("  --dir <path>                  Override hbench repository root")
@@ -89,6 +90,14 @@ def parse_run_args(argv: Array[String], start_idx: Usize, opts: runner.RunOption
     elsif arg == "--chart" and i + 1 < argv.len
       i += 1
       opts.chart_out = argv[i]
+    elsif arg == "--theme" and i + 1 < argv.len
+      i += 1
+      err_t = chart.chart_validate_theme_spec(argv[i])
+      if err_t.len > 0
+        process.eputs("hlbench: #{err_t}")
+        return 2
+      end
+      opts.chart_theme = argv[i]
     elsif arg == "--baseline" and i + 1 < argv.len
       i += 1
       opts.baseline_path = argv[i]
@@ -395,11 +404,13 @@ def run_chart_cmd(argv: Array[String], start_idx: Usize) -> I32
   json_path = ""
   out_dir = ""
   title = "hbench"
+  theme_spec = "dark"
   i = start_idx
   while i < argv.len
     arg = argv[i]
     if arg == "-h" or arg == "--help"
-      puts("Usage: hlbench chart <results.json> [--out-dir <dir>] [--title <text>]")
+      puts("Usage: hlbench chart <results.json> [--out-dir <dir>] [--title <text>] [--theme <name>]")
+      puts("Themes: #{chart.chart_theme_list_help()}")
       return 0
     elsif arg == "--out-dir" and i + 1 < argv.len
       i += 1
@@ -407,6 +418,14 @@ def run_chart_cmd(argv: Array[String], start_idx: Usize) -> I32
     elsif arg == "--title" and i + 1 < argv.len
       i += 1
       title = argv[i]
+    elsif arg == "--theme" and i + 1 < argv.len
+      i += 1
+      err_t = chart.chart_validate_theme_spec(argv[i])
+      if err_t.len > 0
+        process.eputs("hlbench chart: #{err_t}")
+        return 2
+      end
+      theme_spec = argv[i]
     elsif str.starts_with(arg, "-")
       process.eputs("hlbench chart: unknown option '#{arg}'")
       return 2
@@ -422,7 +441,7 @@ def run_chart_cmd(argv: Array[String], start_idx: Usize) -> I32
     process.eputs("hlbench chart: missing <results.json> path")
     return 2
   end
-  chart.write_charts_from_json(json_path, out_dir, title)
+  chart.write_charts_from_json_themed(json_path, out_dir, title, theme_spec)
 end
 
 def main() -> I32

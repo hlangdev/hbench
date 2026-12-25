@@ -1,4 +1,6 @@
-import "std/hex" as hex
+import "std/arena_util" as au
+
+extern "C" def c_puts(s: Ptr[U8]) -> I32 = "puts"
 
 const flag_chunk_start: U32 = 1
 const flag_chunk_end: U32 = 2
@@ -269,6 +271,11 @@ end
 
 def main() -> I32
   d = run_blake3()
-  puts("RESULT=#{hex.encode(d.as_slice)}")
+  with_arena(256) do |a|
+    b = au.arena_buf_init(a, 128)
+    b.append_str("RESULT=")
+    b.append_hex(d.as_slice)
+    _ = c_puts(b.cstr())
+  end
   0
 end

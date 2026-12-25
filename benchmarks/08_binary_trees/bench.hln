@@ -1,25 +1,49 @@
-class Node
-  left: Node?
-  right: Node?
+import "std/arena_util" as au
 
-  def initialize(@left: Node?, @right: Node?)
-  end
+extern "C" def c_puts(s: Ptr[U8]) -> I32 = "puts"
+
+struct Node
+  left: Ptr[Node]?
+  right: Ptr[Node]?
 end
 
-def make_tree(depth: I32) -> Node
+@[nogc]
+def make_tree(depth: I32) -> Ptr[Node]
+  n = Heap.alloc[Node]()
   if depth > 0
-    return Node.new(make_tree(depth - 1), make_tree(depth - 1))
+    n.left = make_tree(depth - 1)
+    n.right = make_tree(depth - 1)
+  else
+    n.left = nil
+    n.right = nil
   end
-  Node.new(nil, nil)
+  n
 end
 
-def check_tree(n: Node) -> I64
+@[nogc]
+def check_tree(n: Ptr[Node]) -> I64
   l = n.left
   r = n.right
   if l == nil or r == nil
     return 1
   end
   1 + check_tree(l) + check_tree(r)
+end
+
+@[nogc]
+def free_tree(n: Ptr[Node]?) -> Void
+  if n == nil
+    return
+  end
+  l = n.left
+  r = n.right
+  if l != nil
+    free_tree(l)
+  end
+  if r != nil
+    free_tree(r)
+  end
+  Heap.free(n)
 end
 
 def main() -> I32
@@ -29,6 +53,7 @@ def main() -> I32
 
   stretch = make_tree(stretch_depth)
   stretch_check = check_tree(stretch)
+  free_tree(stretch)
 
   long_lived = make_tree(max_depth)
 
@@ -41,6 +66,7 @@ def main() -> I32
     while i < iterations
       t = make_tree(depth)
       check += check_tree(t)
+      free_tree(t)
       i += 1
     end
     total_check += check
@@ -48,6 +74,16 @@ def main() -> I32
   end
 
   long_check = check_tree(long_lived)
-  puts("RESULT=#{stretch_check}:#{total_check}:#{long_check}")
+  free_tree(long_lived)
+
+  raw = StaticArray[U8, 128].zero()
+  b = au.fixed_buf_from_slice(raw.as_slice)
+  _ = b.append_str("RESULT=")
+  _ = b.append_i64(stretch_check)
+  _ = b.push_byte(':')
+  _ = b.append_i64(total_check)
+  _ = b.push_byte(':')
+  _ = b.append_i64(long_check)
+  _ = c_puts(raw.as_slice.ptr)
   0
 end
