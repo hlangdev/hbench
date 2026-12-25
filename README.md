@@ -21,7 +21,7 @@ The repository also includes the native `hlbench` CLI and `hlbench-gui` desktop 
 | `benchmarks/05_quicksort` | Iterative Hoare quicksort + insertion cutoff (`u64`) | Branch prediction, indirect swaps, partitioning |
 | `benchmarks/06_sha256` | Pure-language streaming SHA-256 over `128 MiB` | 32-bit rotates, unrolled compression loops, endian loads |
 | `benchmarks/07_hashmap` | Open-addressing linear-probing hash table churn | Random memory access, hashing, probing, tombstones |
-| `benchmarks/08_binary_trees` | Heap-allocated binary tree churn (`depth 4..16`) | Allocator and GC throughput (GC in H/HV/Alien/D/V/Go/C#/Scala/Python/Ruby/PHP, manual/RAII in C/C++/Zig/Rust/Blood, static arena in Metal, `Box` nodes in Sweat) |
+| `benchmarks/08_binary_trees` | Heap-allocated binary tree churn (`depth 4..16`) | Allocator and GC throughput (GC/RC in HV/Alien/D/V/Go/C#/Scala/Python/Ruby/PHP, manual/RAII in C/C++/Zig/Rust/Blood/H `--no-gc`, static arena in Metal, `Box` nodes in Sweat) |
 | `benchmarks/09_json_parse` | Recursive-descent JSON parser over synthetic records | Byte scanning, string/number parsing, recursion |
 | `benchmarks/10_dijkstra` | Sparse directed graph shortest paths (`200k` nodes) | Binary min-heap, irregular graph traversal, dynamic buffers |
 | `benchmarks/11_fft` | In-place radix-2 Cooley-Tukey 1D FFT (`N = 262,144`, `12` passes) | Complex `f64` butterfly loops, bit-reversal, `sin`/`cos` |
@@ -86,9 +86,13 @@ python3 scripts/run.py --steady --langs c,h,hv,aln --warmup 2 --runs 10
 # Run a subset of benchmarks or languages (including optional fire for 01..05)
 python3 scripts/run.py --only 01_sieve --langs c,h,blood,metl,swt,fire
 
-# Native hlbench prints mean/sd/p95/ratio/Geomean and adds extra run/export flags
-hlbench all --interleave --compile-time --binary-size --json run.json --csv run.csv
+# Native hlbench prints mean/sd/p95/ratio/Geomean (interleaved by default; use --grouped for consecutive runs)
+hlbench all --compile-time --binary-size --json run.json --csv run.csv --chart charts/ --theme cinema
 hlbench all --no-rebuild --baseline run.json
+
+# Generate themed SVG charts from a saved JSON report, or launch the GUI with a preset theme
+hlbench chart run.json --out-dir charts/ --theme dark
+hlbench gui --theme dark
 ```
 
 ## Fairness & Measurement Notes
@@ -104,7 +108,7 @@ hlbench all --no-rebuild --baseline run.json
   - **Go:** `go build`
   - **C#:** Roslyn `csc.dll -optimize+` executed via `dotnet`
   - **Scala:** `scalac -d <out>.jar` executed via `java -cp` (or `scala run --jar`)
-  - **H:** `hlc -O3`
+  - **H:** `hlc -O3 --no-gc`
   - **HV:** `hvc build`
   - **Alien:** `alien --file bench.aln -O2 --out-elf <out>` (zero-libc native ELF64; emits AVX2/FMA3 by default on x86-64)
   - **Metal:** `metal build <src> --io [--workers] --opt -o <out>` (`--workers` enabled for `_mt_` benchmarks)
@@ -114,8 +118,8 @@ hlbench all --no-rebuild --baseline run.json
   - **Ruby:** `ruby` (`ruby -c` checked; `Process.fork` workers for `16`–`20` with `Thread` fallback)
   - **PHP:** `php -d opcache.enable_cli=1 -d opcache.jit=tracing -d opcache.jit_buffer_size=64M -d memory_limit=-1` (`php -l` checked; `ext-parallel` workers for `16`–`20` with fallback)
   - **Fire:** `fire build <src> -o <out>` (optional; `01`–`05` only)
-- Default timings measure full process wall-clock duration, so **C# (.NET)**, **Scala (JVM)**, **Python**, **Ruby**, and **PHP** include runtime/VM startup and any JIT compilation on each invocation. `--steady` runs in-process warmup and timed iterations using `CLOCK_MONOTONIC` (currently supported for C, H, HV, and Alien). Native `hlbench` additionally supports `--interleave`, `--no-rebuild`, `--compile-time`, `--binary-size`, `--csv`, and `--baseline`, reporting sample mean, sample stddev (`sd`), `p95`, ratio vs the first selected language, Linux `/proc/cpuinfo` CPU model, and a `Geomean` summary row; `scripts/run.py` reports median/min/max and supports `--json`.
-- In `08_binary_trees` and `20_mt_binary_trees`, C, C++, and Zig manually/RAII allocate and free nodes, Rust and Blood use `Box` ownership, Metal uses a static arena with a free list and explicit stack, Sweat allocates `Box` tree nodes, and H, HV, Alien, D, V, Go, C#, Scala, Python, Ruby, and PHP rely on garbage collection / reference counting. Interpret those two workloads accordingly rather than as identical memory management.
+- Default timings measure full process wall-clock duration and check every run against fixed reference outputs in `benchmarks/expected.json`, so **C# (.NET)**, **Scala (JVM)**, **Python**, **Ruby**, and **PHP** include runtime/VM startup and any JIT compilation on each invocation. Both runners rotate languages in interleaved order by default (`--interleave`; pass `--grouped` to run each language consecutively). `--steady` runs in-process warmup and timed iterations using `CLOCK_MONOTONIC` (currently supported for C, H, HV, and Alien). Native `hlbench` additionally supports `--no-rebuild`, `--compile-time`, `--binary-size`, `--csv`, `--baseline`, and `--chart <dir>` / `hlbench chart` with `--theme <name|path>` (shared `hlgui` presets or custom `.toml`/`.json` themes), reporting sample mean, sample stddev (`sd`), `p95`, ratio vs the first selected language, Linux `/proc/cpuinfo` CPU model, and a `Geomean` summary row; `scripts/run.py` reports median/min/max and supports `--json`, `--chart`, and `--theme`. See [METHODOLOGY.md](METHODOLOGY.md) for measurement boundaries and caveats.
+- In `08_binary_trees` and `20_mt_binary_trees`, C, C++, Zig, and H (`@[nogc]` `Heap.alloc`/`Heap.free` under `--no-gc`) manually/RAII allocate and free nodes, Rust and Blood use `Box` ownership, Metal uses a static arena with a free list and explicit stack, Sweat allocates `Box` tree nodes, and HV, Alien, D, V, Go, C#, Scala, Python, Ruby, and PHP rely on garbage collection / reference counting. Interpret those two workloads accordingly rather than as identical memory management.
 - These are synthetic microbenchmarks intended to inspect single-threaded and multi-threaded compiler and runtime behavior; real application performance varies by workload, hardware, and toolchain version. Recorded sample tables and version history live in [CHANGELOG.md](CHANGELOG.md).
 
 ## License
