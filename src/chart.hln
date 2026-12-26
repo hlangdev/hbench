@@ -34,12 +34,20 @@ end
 
 def resolve_chart_pack(theme_spec: String) -> th.ThemePack
   if theme_spec.len == 0
+    di = th.theme_index_from_name("h-obsidian")
+    if di >= 0
+      return th.theme_pack_by_index(di)
+    end
     return th.theme_pack_by_index(0)
   end
   match tio.theme_resolve_spec(theme_spec, "hbench")
   when .ok(pack)
     return pack
   when .err(_)
+    di = th.theme_index_from_name("h-obsidian")
+    if di >= 0
+      return th.theme_pack_by_index(di)
+    end
     return th.theme_pack_by_index(0)
   end
 end
@@ -89,9 +97,9 @@ end
 
 def lang_hex_color(name: String) -> String
   if name == "H"
-    return "#e11d48"
+    return "#ea4335"
   elsif name == "HV"
-    return "#3d8ff5"
+    return "#1a73e8"
   elsif name == "Blood"
     return "#a3144d"
   elsif name == "C++"

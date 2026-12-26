@@ -123,9 +123,16 @@ class GuiState
       end
     end
     if ti < 0
-      ti = 0
-      if !cfg.dark_mode
-        ti = 1
+      if cfg.dark_mode
+        ti = theme_index_from_name("h-obsidian")
+        if ti < 0
+          ti = 0
+        end
+      else
+        ti = theme_index_from_name("h-daylight")
+        if ti < 0
+          ti = 1
+        end
       end
     end
     @theme_idx = ti % @themes.len.to_i32
