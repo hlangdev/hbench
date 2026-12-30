@@ -95,12 +95,12 @@ class GuiState
   should_quit: Bool
   anim_active: Bool
   dirty: Bool
-  nx: StaticArray[F64, 20]
-  ny: StaticArray[F64, 20]
-  vx: StaticArray[F64, 20]
-  vy: StaticArray[F64, 20]
-  tx: StaticArray[F64, 20]
-  ty: StaticArray[F64, 20]
+  nx: StaticArray[F64, 21]
+  ny: StaticArray[F64, 21]
+  vx: StaticArray[F64, 21]
+  vy: StaticArray[F64, 21]
+  tx: StaticArray[F64, 21]
+  ty: StaticArray[F64, 21]
   graph_w: I32
   graph_h: I32
   layout_initialized: Bool
@@ -166,12 +166,12 @@ class GuiState
     @should_quit = false
     @anim_active = false
     @dirty = true
-    @nx = StaticArray[F64, 20].zero()
-    @ny = StaticArray[F64, 20].zero()
-    @vx = StaticArray[F64, 20].zero()
-    @vy = StaticArray[F64, 20].zero()
-    @tx = StaticArray[F64, 20].zero()
-    @ty = StaticArray[F64, 20].zero()
+    @nx = StaticArray[F64, 21].zero()
+    @ny = StaticArray[F64, 21].zero()
+    @vx = StaticArray[F64, 21].zero()
+    @vy = StaticArray[F64, 21].zero()
+    @tx = StaticArray[F64, 21].zero()
+    @ty = StaticArray[F64, 21].zero()
     @graph_w = 748
     @graph_h = 560
     @layout_initialized = false
@@ -250,6 +250,8 @@ def lang_short_code(idx: I32) -> String
     return "Fire"
   elsif idx == 19
     return "Koru"
+  elsif idx == 20
+    return "Kujo"
   end
   "Aln"
 end
@@ -296,8 +298,8 @@ def compute_layout_targets(st: GuiState) -> Void
     c_mx = st.view.mds.x[cidx]
     c_my = st.view.mds.y[cidx]
 
-    other_idx = StaticArray[Usize, 19].zero()
-    other_ang = StaticArray[F64, 19].zero()
+    other_idx = StaticArray[Usize, 20].zero()
+    other_ang = StaticArray[F64, 20].zero()
     cnt: Usize = 0
     i: Usize = 0
     while i < n
@@ -1330,8 +1332,8 @@ def render_inspector_tab(u: Ui, st: GuiState) -> Void
   u.muted_label("Ranked neighbors from #{fl.name} (click row to compare):")
 
   # Sort the 8 neighbors by distance ascending
-  peer_idx = StaticArray[Usize, 19].zero()
-  peer_d = StaticArray[F64, 19].zero()
+  peer_idx = StaticArray[Usize, 20].zero()
+  peer_d = StaticArray[F64, 20].zero()
   pc: Usize = 0
   j: Usize = 0
   while j < n
@@ -1490,8 +1492,8 @@ def render_matrix_tab(u: Ui, st: GuiState) -> Void
   end
 
   # Sort languages by size ascending
-  ord = StaticArray[Usize, 20].zero()
-  vals = StaticArray[I32, 20].zero()
+  ord = StaticArray[Usize, 21].zero()
+  vals = StaticArray[I32, 21].zero()
   max_v: I32 = 1
   k: Usize = 0
   while k < n
