@@ -1,0 +1,75 @@
+// Multithreaded dense matrix multiply, 1024x1024 f64, 16 workers.
+// Worker t computes rows 64t .. 64t+63 of C = A * B in i-k-j order.
+import core::convert;
+import core::result;
+import core::simd;
+import std::string;
+import std::sync::jobs;
+import std::vec;
+
+// Rows r0 .. r0+rows-1 of A * B, row after row.
+fn mul_rows(a : &Vec<f64>, b : &Vec<f64>, r0 : i32, rows : i32) -> Vec<f64> {
+  let n : i32 = 1024;
+  let mut c = Vec<f64>::with_capacity(rows * n);
+  for _i in 0..rows * n {
+    c.push(0.0f64);
+  }
+  for ii in 0..rows {
+    let ai = (r0 + ii) * n;
+    let ci = ii * n;
+    for k in 0..n {
+      let aik = a[ai + k];
+      let av : <4 x f64> = splat(aik);
+      let bk = k * n;
+      let mut j : i32 = 0;
+      while j < n {
+        c.set_lanes4(ci + j, c.lanes4(ci + j) + av * b.lanes4(bk + j));
+        j += 4;
+      }
+    }
+  }
+  return c;
+}
+
+fn round_scaled(v : f64) -> i64 {
+  if v < 0.0 {
+    return (v * 1000000.0 - 0.5) as i64;
+  }
+  return (v * 1000000.0 + 0.5) as i64;
+}
+
+fn main() -> i32 {
+  let n : i32 = 1024;
+  let threads : i32 = 16;
+  let mut a = Vec<f64>::with_capacity(n * n);
+  let mut b = Vec<f64>::with_capacity(n * n);
+  for i in 0..n {
+    for j in 0..n {
+      a.push((f64::from((i * 131 + j * 17) % 1024) - 512.0) / 512.0);
+      b.push((f64::from((i * 37 + j * 97) % 1024) - 512.0) / 512.0);
+    }
+  }
+  let rows_per = n / threads;
+  let mut starts = Vec<i32>::new();
+  for t in 0..threads {
+    starts.push(t * rows_per);
+  }
+  let result : Result<Vec<Vec<f64>>, RunJobsError> = run_jobs(&starts, 16i64, | r0 : &i32 | -> Vec<f64> {
+    mul_rows(&a, &b, *r0, rows_per)
+  });
+  let parts = result.unwrap();
+  let block = rows_per * n;
+  let mut trace = 0.0f64;
+  for i in 0..n {
+    let idx = i * n + i;
+    trace += parts.get_ref(idx / block)[idx % block];
+  }
+  let mut sample = 0.0f64;
+  let mut idx : i32 = 0;
+  while idx < n * n {
+    sample += parts.get_ref(idx / block)[idx % block];
+    idx += 7;
+  }
+  println!("RESULT={}:{}", round_scaled(trace), round_scaled(sample));
+  return 0;
+}
