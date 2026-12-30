@@ -1,0 +1,83 @@
+// Multithreaded Mandelbrot set, 4096x4096 pixels, 256 iterations, 16 workers.
+// Worker t renders rows t, t+16, t+32, ... into its own bit-packed rows.
+import core::convert;
+import core::result;
+import std::string;
+import std::sync::jobs;
+import std::vec;
+
+struct Part {
+  inside : u64,
+  iters : u64,
+  hash : u64,
+  rows : Vec<u8>,
+}
+
+fn render(tid : i32) -> Part {
+  let width : i32 = 4096;
+  let height : i32 = 4096;
+  let threads : i32 = 16;
+  let row_bytes = width >> 3;
+  let inv_w = 2.0f64 / f64::from(width);
+  let inv_h = 2.0f64 / f64::from(height);
+  let mut rows = Vec<u8>::with_capacity(row_bytes * (height / threads));
+  let mut inside : u64 = 0u64;
+  let mut total : u64 = 0u64;
+  let mut xh : u64 = 0u64;
+  let mut y = tid;
+  while y < height {
+    let ci = f64::from(y) * inv_h - 1.0;
+    let mut acc : u8 = 0u8;
+    let mut rh : u64 = 14695981039346656037u64 ^ (((y as u64) + 1u64) * 0x9E3779B97F4A7C15u64);
+    for x in 0..width {
+      let cr = f64::from(x) * inv_w - 1.5;
+      let mut zr = 0.0f64;
+      let mut zi = 0.0f64;
+      let mut it : i32 = 0;
+      while it < 256 {
+        let zr2 = zr * zr;
+        let zi2 = zi * zi;
+        if zr2 + zi2 > 4.0 {
+          break;
+        }
+        zi = 2.0 * zr * zi + ci;
+        zr = zr2 - zi2 + cr;
+        it += 1;
+      }
+      total += it as u64;
+      acc = acc << 1u8;
+      if it == 256 {
+        acc = acc | 1u8;
+        inside += 1u64;
+      }
+      if (x & 7) == 7 {
+        rows.push(acc);
+        rh = (rh ^ u64::from(acc)) * 1099511628211u64;
+        acc = 0u8;
+      }
+    }
+    xh = xh ^ rh;
+    y += threads;
+  }
+  return Part { inside : inside, iters : total, hash : xh, rows : rows };
+}
+
+fn main() -> i32 {
+  let mut tids = Vec<i32>::new();
+  for t in 0..16 {
+    tids.push(t);
+  }
+  let result : Result<Vec<Part>, RunJobsError> = run_jobs(&tids, 16i64, | t : &i32 | -> Part { render(*t) });
+  let parts = result.unwrap();
+  let mut inside : u64 = 0u64;
+  let mut iters : u64 = 0u64;
+  let mut hash : u64 = 0u64;
+  for i in 0..parts.len() {
+    let p = parts.get_ref(i);
+    inside += p.inside;
+    iters += p.iters;
+    hash = hash ^ p.hash;
+  }
+  println!("RESULT={}:{}:{}", inside, iters, hash);
+  return 0;
+}
