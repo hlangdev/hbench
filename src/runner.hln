@@ -275,7 +275,7 @@ def print_benchmark_list(root_dir: String) -> Void
     i += 1
   end
   puts("\nTotal: #{names.len} benchmarks (ST: 01-15, MT: 16-20)")
-  puts("Languages: c,cpp,zig,rs,d,v,go,cs,scala,h,hv,aln,metl,swt,blood,ocaml,rb,php,fire")
+  puts("Languages: c,cpp,zig,rs,d,v,go,cs,scala,h,hv,aln,metl,swt,blood,ocaml,rb,php,fire,koru,kujo")
 end
 
 def cxx_tool(cc: String) -> String
@@ -318,6 +318,8 @@ def lang_tool(lang: String, cc: String) -> String
     return "sweat"
   elsif lang == "ocaml"
     return "ocamlopt"
+  elsif lang == "kujo"
+    return "kujo"
   elsif lang == "rb"
     return "ruby"
   elsif lang == "php"
@@ -376,6 +378,8 @@ def lang_label(lang: String, cc: String) -> String
     return "Sweat (sweat)"
   elsif lang == "ocaml"
     return "OCaml (ocamlopt)"
+  elsif lang == "kujo"
+    return "Kujo (kujo)"
   elsif lang == "rb"
     return "Ruby (ruby)"
   elsif lang == "php"
@@ -782,6 +786,8 @@ def output_bin_path(lang: String, out_bin: String) -> String
     return "#{out_bin}.dll"
   elsif lang == "scala"
     return "#{out_bin}.jar"
+  elsif lang == "kujo"
+    return "#{out_bin}.kujo"
   elsif lang == "rb"
     return "#{out_bin}.rb"
   elsif lang == "php"
@@ -958,6 +964,15 @@ def compile_bench_lang_timed(lang: String, cc: String, src: String, out_bin: Str
     argv.push(staged_ml)
     argv.push("-o")
     argv.push(out_bin)
+  elsif lang == "kujo"
+    content_opt = fs.read_file(src)
+    if content_opt == nil
+      process.eputs("  [kujo] cannot read #{src}")
+      return false
+    end
+    _ = fs.write_file("#{out_bin}.kujo", content_opt)
+    argv.push("check")
+    argv.push("#{out_bin}.kujo")
   elsif lang == "rb"
     content_opt = fs.read_file(src)
     if content_opt == nil
@@ -1103,6 +1118,10 @@ def exec_bench_lang(lang: String, out_bin: String, sc: ScalaInfo, rb_yjit: Bool)
       argv.push("--main-class")
       argv.push("Bench")
     end
+  elsif lang == "kujo"
+    prog = "kujo"
+    argv.push("run")
+    argv.push("#{out_bin}.kujo")
   elsif lang == "rb"
     prog = "ruby"
     if rb_yjit

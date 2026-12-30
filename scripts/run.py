@@ -573,6 +573,14 @@ def get_lang_specs(cc: str) -> dict[str, dict]:
             "compile": build_ocaml,
             "run": lambda src, out: [str(out)],
         },
+        "kujo": {
+            "label": "Kujo (kujo)",
+            "ext": "kujo",
+            "tool": "kujo",
+            "version_cmd": ["kujo", "--version"],
+            "compile": lambda src, out: ["kujo", "check", str(src)],
+            "run": lambda src, out: ["kujo", "run", str(src)],
+        },
         "rb": {
             "label": "Ruby (ruby)",
             "ext": "rb",
@@ -772,7 +780,7 @@ def main() -> int:
     parser.add_argument(
         "--langs",
         default="c,cpp,zig,rs,d,v,go,cs,scala,h,hv,aln,metl,swt,blood,ocaml,rb,php,fire",
-        help="Comma-separated languages (c,cpp,zig,rs,d,v,go,cs,scala,h,hv,aln,metl,swt,blood,ocaml,rb,php,fire)",
+        help="Comma-separated languages (c,cpp,zig,rs,d,v,go,cs,scala,h,hv,aln,metl,swt,blood,ocaml,rb,php,fire,koru,kujo)",
     )
     parser.add_argument("--cc", default="gcc", help="C compiler binary (default: gcc)")
     parser.add_argument(

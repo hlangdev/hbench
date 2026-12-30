@@ -21,6 +21,19 @@ import run as bench_run  # noqa: E402
 
 
 class TestHbenchHarness(unittest.TestCase):
+    def test_kujo_cold_runner(self):
+        spec = bench_run.get_lang_specs("gcc")["kujo"]
+        self.assertEqual(spec["tool"], "kujo")
+        self.assertEqual(spec["version_cmd"], ["kujo", "--version"])
+        self.assertEqual(spec["ext"], "kujo")
+        self.assertEqual(spec["compile"]("bench.kujo", "out"), ["kujo", "check", "bench.kujo"])
+        self.assertEqual(spec["run"]("bench.kujo", "out"), ["kujo", "run", "bench.kujo"])
+        self.assertNotIn("kujo", bench_run.STEADY_LANGS)
+        self.assertEqual(bench_chart.LANG_PRETTY["kujo"], "Kujo")
+        self.assertEqual(list(bench_chart.LANG_HEX.values()).count(bench_chart.LANG_HEX["Kujo"]), 1)
+        for directory in bench_run.discover_benchmarks([]):
+            self.assertTrue((directory / "bench.kujo").is_file(), directory.name)
+
     def test_balanced_sample_order(self):
         langs = ["c", "h", "rs"]
         orders = [bench_run.sample_order(langs, r) for r in range(6)]
