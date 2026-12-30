@@ -549,6 +549,9 @@ class TestHbenchHarness(unittest.TestCase):
             xdg_data = tpath / "xdg_data"
             env = os.environ.copy()
             env["XDG_DATA_HOME"] = str(xdg_data)
+            if sys.platform == "darwin":
+                # Keep the installer away from the user's Applications folder.
+                env["HOME"] = str(tpath)
 
             proc = subprocess.run(
                 [
@@ -571,21 +574,33 @@ class TestHbenchHarness(unittest.TestCase):
             self.assertTrue((prefix / "bin" / "hlbench-gui").is_file())
             self.assertTrue((prefix / "share" / "hbench" / "benchmarks" / "01_sieve" / "bench.hln").is_file())
 
-            desktop_file = xdg_data / "applications" / "hlbench-gui.desktop"
-            icon_file = xdg_data / "icons" / "hicolor" / "scalable" / "apps" / "hbench.svg"
-            self.assertTrue(desktop_file.is_file())
-            self.assertTrue(icon_file.is_file())
-            desktop_txt = desktop_file.read_text(encoding="utf-8")
-            self.assertIn(f"Exec={prefix / 'bin' / 'hlbench-gui'}", desktop_txt)
-            self.assertIn(f"TryExec={prefix / 'bin' / 'hlbench-gui'}", desktop_txt)
+            installed = prefix / "share" / "hbench" / "benchmarks"
+            for directory in bench_run.discover_benchmarks([]):
+                self.assertTrue((installed / directory.name / "bench.kujo").is_file(), directory.name)
 
-            if shutil.which("desktop-file-validate"):
-                subprocess.run(
-                    ["desktop-file-validate", str(desktop_file)],
-                    check=True,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                )
+            if sys.platform == "darwin":
+                bundle = tpath / "Applications" / "hlbench-gui.app" / "Contents"
+                launcher = bundle / "MacOS" / "hlbench-gui"
+                self.assertTrue(os.access(launcher, os.X_OK))
+                self.assertIn(str(prefix / "bin" / "hlbench-gui"), launcher.read_text())
+                self.assertTrue((bundle / "Resources" / "hbench.svg").is_file())
+                self.assertTrue((bundle / "Info.plist").is_file())
+            else:
+                desktop_file = xdg_data / "applications" / "hlbench-gui.desktop"
+                icon_file = xdg_data / "icons" / "hicolor" / "scalable" / "apps" / "hbench.svg"
+                self.assertTrue(desktop_file.is_file())
+                self.assertTrue(icon_file.is_file())
+                desktop_txt = desktop_file.read_text(encoding="utf-8")
+                self.assertIn(f"Exec={prefix / 'bin' / 'hlbench-gui'}", desktop_txt)
+                self.assertIn(f"TryExec={prefix / 'bin' / 'hlbench-gui'}", desktop_txt)
+
+                if shutil.which("desktop-file-validate"):
+                    subprocess.run(
+                        ["desktop-file-validate", str(desktop_file)],
+                        check=True,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE,
+                    )
 
             # Verify installed binary finds share/hbench/benchmarks from an unrelated cwd
             outside_env = env.copy()
