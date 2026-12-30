@@ -1,5 +1,6 @@
 // Iterative quicksort (median of three, Hoare partition, insertion sort below 17 elements)
 // of 2,000,000 SplitMix64 values.
+import core::cmp;
 import core::convert;
 import std::string;
 import std::vec;
@@ -44,21 +45,18 @@ fn quicksort(a : *mut u64, n : i64) -> void {
           break;
         }
         let mid = lo + ((hi - lo) >> 1);
-        if a[mid] < a[lo] {
-          let t = a[lo];
-          a[lo] = a[mid];
-          a[mid] = t;
-        }
-        if a[hi] < a[lo] {
-          let t = a[lo];
-          a[lo] = a[hi];
-          a[hi] = t;
-        }
-        if a[hi] < a[mid] {
-          let t = a[mid];
-          a[mid] = a[hi];
-          a[hi] = t;
-        }
+        // The three compare-and-swaps of the reference, as min and max: a swap of two equal
+        // values changes nothing, so the results are the same.
+        let x0 = a[lo];
+        let y0 = a[mid];
+        let z0 = a[hi];
+        let x1 = x0.min(y0);
+        let y1 = x0.max(y0);
+        let x2 = x1.min(z0);
+        let z2 = x1.max(z0);
+        a[lo] = x2;
+        a[mid] = y1.min(z2);
+        a[hi] = y1.max(z2);
         let pivot = a[mid];
 
         let mut i = lo;
