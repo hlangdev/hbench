@@ -1,4 +1,5 @@
 // N-body simulation of 5 bodies, 20,000,000 steps of dt = 0.01, then the total energy.
+import core::simd;
 import std::string;
 import std::vec;
 
@@ -14,36 +15,176 @@ struct Body {
 
 impl Copy for Body {}
 
-fn advance(bodies : &mut Vec<Body>, n : i32, dt : f64) -> void {
-  for i in 0..n {
-    let mut bi = bodies[i];
-    for j in i + 1..n {
-      let mut bj = bodies[j];
-      let dx = bi.x - bj.x;
-      let dy = bi.y - bj.y;
-      let dz = bi.z - bj.z;
-      let dist2 = dx * dx + dy * dy + dz * dz;
-      let dist = dist2.sqrt();
-      let mag = dt / (dist2 * dist);
-      let mj = bj.mass * mag;
-      let mi = bi.mass * mag;
-      bi.vx -= dx * mj;
-      bi.vy -= dy * mj;
-      bi.vz -= dz * mj;
-      bj.vx += dx * mi;
-      bj.vy += dy * mi;
-      bj.vz += dz * mi;
-      bodies[j] = bj;
-    }
-    bodies[i] = bi;
+fn v4(a : f64, b : f64, c : f64, d : f64) -> <4 x f64> {
+  let mut v : <4 x f64> = splat(a);
+  v[1] = b;
+  v[2] = c;
+  v[3] = d;
+  return v;
+}
+
+// Runs `steps` steps. The positions do not change while the velocities are updated, so the
+// distance terms of the 10 pairs are computed first, 4 pairs per vector (the last 2 lanes are
+// padding), then the velocities are updated pair by pair in the same order as the reference loop.
+fn simulate(bodies : &mut Vec<Body>, steps : i64, dt : f64) -> void {
+  let b0 = bodies[0];
+  let b1 = bodies[1];
+  let b2 = bodies[2];
+  let b3 = bodies[3];
+  let b4 = bodies[4];
+  let mut x0 = b0.x;
+  let mut y0 = b0.y;
+  let mut z0 = b0.z;
+  let mut vx0 = b0.vx;
+  let mut vy0 = b0.vy;
+  let mut vz0 = b0.vz;
+  let m0 = b0.mass;
+  let mut x1 = b1.x;
+  let mut y1 = b1.y;
+  let mut z1 = b1.z;
+  let mut vx1 = b1.vx;
+  let mut vy1 = b1.vy;
+  let mut vz1 = b1.vz;
+  let m1 = b1.mass;
+  let mut x2 = b2.x;
+  let mut y2 = b2.y;
+  let mut z2 = b2.z;
+  let mut vx2 = b2.vx;
+  let mut vy2 = b2.vy;
+  let mut vz2 = b2.vz;
+  let m2 = b2.mass;
+  let mut x3 = b3.x;
+  let mut y3 = b3.y;
+  let mut z3 = b3.z;
+  let mut vx3 = b3.vx;
+  let mut vy3 = b3.vy;
+  let mut vz3 = b3.vz;
+  let m3 = b3.mass;
+  let mut x4 = b4.x;
+  let mut y4 = b4.y;
+  let mut z4 = b4.z;
+  let mut vx4 = b4.vx;
+  let mut vy4 = b4.vy;
+  let mut vz4 = b4.vz;
+  let m4 = b4.mass;
+  let dtv : <4 x f64> = splat(dt);
+  for _s in 0..steps {
+    let dx0 = v4(x0 - x1, x0 - x2, x0 - x3, x0 - x4);
+    let dx1 = v4(x1 - x2, x1 - x3, x1 - x4, x2 - x3);
+    let dx2 = v4(x2 - x4, x3 - x4, 1.0, 1.0);
+    let dy0 = v4(y0 - y1, y0 - y2, y0 - y3, y0 - y4);
+    let dy1 = v4(y1 - y2, y1 - y3, y1 - y4, y2 - y3);
+    let dy2 = v4(y2 - y4, y3 - y4, 0.0, 0.0);
+    let dz0 = v4(z0 - z1, z0 - z2, z0 - z3, z0 - z4);
+    let dz1 = v4(z1 - z2, z1 - z3, z1 - z4, z2 - z3);
+    let dz2 = v4(z2 - z4, z3 - z4, 0.0, 0.0);
+    let d20 = dx0 * dx0 + dy0 * dy0 + dz0 * dz0;
+    let mag0 = dtv / (d20 * d20.sqrt());
+    let d21 = dx1 * dx1 + dy1 * dy1 + dz1 * dz1;
+    let mag1 = dtv / (d21 * d21.sqrt());
+    let d22 = dx2 * dx2 + dy2 * dy2 + dz2 * dz2;
+    let mag2 = dtv / (d22 * d22.sqrt());
+    let mj0 = m1 * mag0[0];
+    let mi0 = m0 * mag0[0];
+    vx0 -= dx0[0] * mj0;
+    vy0 -= dy0[0] * mj0;
+    vz0 -= dz0[0] * mj0;
+    vx1 += dx0[0] * mi0;
+    vy1 += dy0[0] * mi0;
+    vz1 += dz0[0] * mi0;
+    let mj1 = m2 * mag0[1];
+    let mi1 = m0 * mag0[1];
+    vx0 -= dx0[1] * mj1;
+    vy0 -= dy0[1] * mj1;
+    vz0 -= dz0[1] * mj1;
+    vx2 += dx0[1] * mi1;
+    vy2 += dy0[1] * mi1;
+    vz2 += dz0[1] * mi1;
+    let mj2 = m3 * mag0[2];
+    let mi2 = m0 * mag0[2];
+    vx0 -= dx0[2] * mj2;
+    vy0 -= dy0[2] * mj2;
+    vz0 -= dz0[2] * mj2;
+    vx3 += dx0[2] * mi2;
+    vy3 += dy0[2] * mi2;
+    vz3 += dz0[2] * mi2;
+    let mj3 = m4 * mag0[3];
+    let mi3 = m0 * mag0[3];
+    vx0 -= dx0[3] * mj3;
+    vy0 -= dy0[3] * mj3;
+    vz0 -= dz0[3] * mj3;
+    vx4 += dx0[3] * mi3;
+    vy4 += dy0[3] * mi3;
+    vz4 += dz0[3] * mi3;
+    let mj4 = m2 * mag1[0];
+    let mi4 = m1 * mag1[0];
+    vx1 -= dx1[0] * mj4;
+    vy1 -= dy1[0] * mj4;
+    vz1 -= dz1[0] * mj4;
+    vx2 += dx1[0] * mi4;
+    vy2 += dy1[0] * mi4;
+    vz2 += dz1[0] * mi4;
+    let mj5 = m3 * mag1[1];
+    let mi5 = m1 * mag1[1];
+    vx1 -= dx1[1] * mj5;
+    vy1 -= dy1[1] * mj5;
+    vz1 -= dz1[1] * mj5;
+    vx3 += dx1[1] * mi5;
+    vy3 += dy1[1] * mi5;
+    vz3 += dz1[1] * mi5;
+    let mj6 = m4 * mag1[2];
+    let mi6 = m1 * mag1[2];
+    vx1 -= dx1[2] * mj6;
+    vy1 -= dy1[2] * mj6;
+    vz1 -= dz1[2] * mj6;
+    vx4 += dx1[2] * mi6;
+    vy4 += dy1[2] * mi6;
+    vz4 += dz1[2] * mi6;
+    let mj7 = m3 * mag1[3];
+    let mi7 = m2 * mag1[3];
+    vx2 -= dx1[3] * mj7;
+    vy2 -= dy1[3] * mj7;
+    vz2 -= dz1[3] * mj7;
+    vx3 += dx1[3] * mi7;
+    vy3 += dy1[3] * mi7;
+    vz3 += dz1[3] * mi7;
+    let mj8 = m4 * mag2[0];
+    let mi8 = m2 * mag2[0];
+    vx2 -= dx2[0] * mj8;
+    vy2 -= dy2[0] * mj8;
+    vz2 -= dz2[0] * mj8;
+    vx4 += dx2[0] * mi8;
+    vy4 += dy2[0] * mi8;
+    vz4 += dz2[0] * mi8;
+    let mj9 = m4 * mag2[1];
+    let mi9 = m3 * mag2[1];
+    vx3 -= dx2[1] * mj9;
+    vy3 -= dy2[1] * mj9;
+    vz3 -= dz2[1] * mj9;
+    vx4 += dx2[1] * mi9;
+    vy4 += dy2[1] * mi9;
+    vz4 += dz2[1] * mi9;
+    x0 += vx0 * dt;
+    y0 += vy0 * dt;
+    z0 += vz0 * dt;
+    x1 += vx1 * dt;
+    y1 += vy1 * dt;
+    z1 += vz1 * dt;
+    x2 += vx2 * dt;
+    y2 += vy2 * dt;
+    z2 += vz2 * dt;
+    x3 += vx3 * dt;
+    y3 += vy3 * dt;
+    z3 += vz3 * dt;
+    x4 += vx4 * dt;
+    y4 += vy4 * dt;
+    z4 += vz4 * dt;
   }
-  for i in 0..n {
-    let mut b = bodies[i];
-    b.x += b.vx * dt;
-    b.y += b.vy * dt;
-    b.z += b.vz * dt;
-    bodies[i] = b;
-  }
+  bodies[0] = Body { x : x0, y : y0, z : z0, vx : vx0, vy : vy0, vz : vz0, mass : m0 };
+  bodies[1] = Body { x : x1, y : y1, z : z1, vx : vx1, vy : vy1, vz : vz1, mass : m1 };
+  bodies[2] = Body { x : x2, y : y2, z : z2, vx : vx2, vy : vy2, vz : vz2, mass : m2 };
+  bodies[3] = Body { x : x3, y : y3, z : z3, vx : vx3, vy : vy3, vz : vz3, mass : m3 };
+  bodies[4] = Body { x : x4, y : y4, z : z4, vx : vx4, vy : vy4, vz : vz4, mass : m4 };
 }
 
 fn energy(bodies : &Vec<Body>, n : i32) -> f64 {
@@ -108,9 +249,7 @@ fn main() -> i32 {
   sun.vz = -pz / solar;
   bs[0] = sun;
 
-  for _step in 0..20000000i64 {
-    advance(&mut bs, 5, 0.01);
-  }
+  simulate(&mut bs, 20000000i64, 0.01);
 
   let e = energy(&bs, 5);
   let mut r : f64 = 0.5;
