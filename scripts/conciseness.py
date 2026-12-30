@@ -41,6 +41,7 @@ COMMENT_STYLE: dict[str, dict] = {
     "blood": {"line": ["//"], "block": [("/*", "*/")], "nested": True},
     "ocaml": {"line": [],     "block": [("(*", "*)")], "nested": True},
     "rb":    {"line": ["#"],  "block": [], "nested": False},
+    "kujo":  {"line": ["//", "#"], "block": [("/*", "*/")], "nested": False},
     "php":   {"line": ["//", "#"], "block": [("/*", "*/")], "nested": False},
     "fire":  {"line": ["--"], "block": [], "nested": False},
     "koru":  {"line": ["//"], "block": [], "nested": False},

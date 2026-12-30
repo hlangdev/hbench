@@ -4,7 +4,7 @@ All notable changes and recorded benchmark samples for `hbench` are documented i
 
 ## [Unreleased]
 
-- Added opt-in Kujo ports for all 20 workloads, cold-process support in both runners, chart and website metadata, and a 21-language source comparison. See [Kujo setup and verification](METHODOLOGY.md#kujo). Published measurements are unchanged.
+- Added opt-in Kujo ports for all 20 workloads and the log report, cold-process support in both runners, chart and website metadata, and a 21-language source comparison. See [Kujo setup and verification](METHODOLOGY.md#kujo). Published measurements are unchanged. The memory runner now accepts a per-process `--timeout` in seconds (default 180).
 
 ## [0.6.1] - 2026-12-29
 

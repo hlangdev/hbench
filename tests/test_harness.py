@@ -34,6 +34,13 @@ class TestHbenchHarness(unittest.TestCase):
         for directory in bench_run.discover_benchmarks([]):
             self.assertTrue((directory / "bench.kujo").is_file(), directory.name)
 
+    @unittest.skipUnless(shutil.which("kujo"), "requires kujo in PATH")
+    def test_kujo_log_report(self):
+        task = ROOT / "conciseness" / "01_log_report"
+        cmd = ["kujo", "run", str(task / "prog.kujo")]
+        result = subprocess.check_output(cmd, input=(task / "input.csv").read_bytes(), cwd=ROOT)
+        self.assertEqual(result.strip(), (task / "expected.txt").read_bytes().strip())
+
     def test_balanced_sample_order(self):
         langs = ["c", "h", "rs"]
         orders = [bench_run.sample_order(langs, r) for r in range(6)]
@@ -630,6 +637,9 @@ class TestHbenchHarness(unittest.TestCase):
         sys.path.insert(0, str(SCRIPTS_DIR))
         import conciseness as conc
 
+        kujo_sample = 'let s := "# keep" # drop\n/* drop */ // drop\n'
+        self.assertEqual(conc.strip_comments(kujo_sample, "kujo").strip(), 'let s := "# keep"')
+
         # Comment stripping must preserve string literals containing comment tokens
         c_sample = '/* block */\nint x = 1; // trailing\nconst char *s = "a // b # c";\n\n'
         stripped = conc.strip_comments(c_sample, "c")
@@ -658,6 +668,8 @@ class TestHbenchHarness(unittest.TestCase):
                 "01_sieve",
                 "--runs",
                 "1",
+                "--timeout",
+                "180",
                 "--no-rebuild",
             ],
             cwd=ROOT,

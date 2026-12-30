@@ -1,0 +1,72 @@
+func valid(fields) {
+    if len(fields) != 7 { return false }
+    for i in [0, 4, 5, 6] {
+        if !regex_match(fields[i], "^[0-9]+$") { return false }
+    }
+    let status := to_int(fields[4])
+    return fields[1] != "" && fields[2] != "" && fields[3] != "" && status >= 100 && status <= 599
+}
+
+func compare(a, b) {
+    if a.errors != b.errors { return b.errors - a.errors }
+    if a.p95 != b.p95 { return b.p95 - a.p95 }
+    if a.name < b.name { return -1 }
+    if a.name > b.name { return 1 }
+    return 0
+}
+
+mut groups := {}
+mut matched := 0
+mut filtered := 0
+mut malformed := 0
+mut header_seen := false
+for raw in split(read_stdin(8388608), "\n") {
+    let line := trim(raw)
+    if line == "" || starts_with(line, "#") { continue }
+    if !header_seen && line == "ts,env,service,path,status,latency_ms,bytes" {
+        header_seen = true
+        continue
+    }
+    let fields := split(line, ",")
+    if !valid(fields) {
+        malformed += 1
+        continue
+    }
+    if fields[1] != "prod" || fields[3] == "/health" {
+        filtered += 1
+        continue
+    }
+    matched += 1
+    let name := fields[2]
+    if has_key(groups, name) == 0 {
+        groups[name] = {"errors": 0, "bytes": 0, "times": []}
+    }
+    mut group := groups[name]
+    if to_int(fields[4]) >= 500 { group.errors += 1 }
+    group.bytes += to_int(fields[6])
+    group.times = push(group.times, to_int(fields[5]))
+    groups[name] = group
+}
+
+mut services := []
+for name in keys(groups) {
+    let group := groups[name]
+    let times := sort(group.times)
+    let count := len(times)
+    let p95 := times[(95 * count + 99) / 100 - 1]
+    services = push(services, {
+        "name": name, "errors": group.errors, "bytes": group.bytes, "count": count,
+        "min": times[0], "avg": sum(times) / count, "p95": p95, "max": times[count - 1]
+    })
+}
+
+# Keep the field order required by the report format.
+mut rows := []
+for s in sort_by(services, compare) {
+    let name := to_json(s.name)
+    mut row := "{\"service\":${name},\"count\":${s.count},\"errors\":${s.errors},\"bytes\":${s.bytes},"
+    row += "\"min_ms\":${s.min},\"avg_ms\":${s.avg},\"p95_ms\":${s.p95},\"max_ms\":${s.max}}"
+    rows = push(rows, row)
+}
+let body := join(rows, ",")
+print("RESULT={\"matched\":${matched},\"filtered\":${filtered},\"malformed\":${malformed},\"services\":[${body}]}")

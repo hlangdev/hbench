@@ -103,11 +103,15 @@ def main() -> int:
     ap.add_argument("--langs", default=None, help="Comma-separated language IDs (default: all 20)")
     ap.add_argument("--only", default=None, help="Comma-separated workload IDs (default: all 20)")
     ap.add_argument("--runs", type=int, default=3, help="Measured runs per (language, workload) cell (default: 3)")
+    ap.add_argument("--timeout", type=int, default=180, help="Seconds per measured process (default: 180)")
     ap.add_argument("--cc", default="gcc", help="C compiler (default: gcc)")
     ap.add_argument("--no-rebuild", action="store_true", help="Reuse existing compiled binaries in build/")
     ap.add_argument("--json", type=Path, default=None, help="Write JSON snapshot to this path")
     args = ap.parse_args()
 
+    if args.timeout < 1:
+        print("--timeout must be >= 1", file=sys.stderr)
+        return 2
     if args.runs < 1:
         print("--runs must be >= 1", file=sys.stderr)
         return 2
@@ -150,7 +154,7 @@ def main() -> int:
 
             need_build = not args.no_rebuild
             if args.no_rebuild:
-                if lid in ("rb", "php"):
+                if lid in ("rb", "php", "kujo"):
                     need_build = False
                 elif lid == "cs":
                     need_build = not out_bin.with_suffix(".dll").is_file()
@@ -173,7 +177,7 @@ def main() -> int:
             order = bench_run.sample_order(langs, r_idx)
             for lid in order:
                 cmd, env = run_cmds[lid]
-                rc, stdout, stderr, rss_kib = run_measure_rss_kib(probe, cmd, env)
+                rc, stdout, stderr, rss_kib = run_measure_rss_kib(probe, cmd, env, timeout_s=args.timeout)
                 lines = [ln.strip() for ln in stdout.splitlines() if ln.strip()]
                 actual = lines[-1] if len(lines) == 1 else ""
                 if rc != 0 or actual != expected:

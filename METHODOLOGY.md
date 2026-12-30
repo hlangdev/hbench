@@ -205,10 +205,14 @@ on a supported host such as Linux x86-64, then select it explicitly.
 npm install --global @kujolang/kujo-runtime@1.11.0
 kujo --version
 python3 scripts/run.py --langs kujo --check-only
+python3 scripts/conciseness.py --langs kujo --check-only
+python3 scripts/memory_bench.py --langs kujo --runs 1 --only 01_sieve --timeout 14400
 ```
 
-Allow several hours for a full VM run. To check one workload, append
-`--only 08_binary_trees`. Both runners validate the source with `kujo check`
+Allow several hours for a full VM run. The memory runner's `--timeout`
+sets a per-process limit in seconds (default 180). Increase it for long VM
+workloads. To check one workload with `run.py`, append `--only 08_binary_trees`.
+Both runners validate the source with `kujo check`
 and launch a fresh `kujo run` process for each invocation. This includes
 startup and bytecode compilation in the measured time. The native runner's
 compile-time field measures the check step, and its size field counts only
