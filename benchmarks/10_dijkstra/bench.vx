@@ -1,0 +1,128 @@
+// Dijkstra shortest paths with a binary min-heap on a random graph of 200,000 nodes with 6 out
+// edges each (SplitMix64 weights and targets), from sources 0, 1 and 2.
+import core::convert;
+import core::option;
+import std::string;
+import std::vec;
+
+const NUM_NODES : i32 = 200000;
+const DEG : i32 = 6;
+const NUM_EDGES : i32 = 1200000;
+const INF_DIST : u64 = 0x3fffffffffffffffu64;
+
+fn splitmix64(state : &mut u64) -> u64 {
+  *state = *state + 0x9e3779b97f4a7c15u64;
+  let mut z = *state;
+  z = (z ^ (z >> 30u64)) * 0xbf58476d1ce4e5b9u64;
+  z = (z ^ (z >> 27u64)) * 0x94d049bb133111ebu64;
+  return z ^ (z >> 31u64);
+}
+
+struct HeapItem {
+  dist : u64,
+  node : u32,
+}
+
+impl Copy for HeapItem {}
+
+fn heap_push(h : &mut Vec<HeapItem>, dist : u64, node : u32) -> void {
+  let mut i = h.len();
+  h.push(HeapItem { dist : dist, node : node });
+  while i > 0 {
+    let p = (i - 1) >> 1;
+    let hp = h[p];
+    if hp.dist <= dist {
+      break;
+    }
+    h[i] = hp;
+    i = p;
+  }
+  h[i] = HeapItem { dist : dist, node : node };
+}
+
+fn heap_pop(h : &mut Vec<HeapItem>) -> HeapItem {
+  let top = h[0];
+  let last = h.pop().unwrap();
+  let n = h.len();
+  if n > 0 {
+    let mut i = 0;
+    loop {
+      let l = (i << 1) + 1;
+      if l >= n {
+        break;
+      }
+      let r = l + 1;
+      let mut c = l;
+      if r < n && h[r].dist < h[l].dist {
+        c = r;
+      }
+      let hc = h[c];
+      if last.dist <= hc.dist {
+        break;
+      }
+      h[i] = hc;
+      i = c;
+    }
+    h[i] = last;
+  }
+  return top;
+}
+
+fn main() -> i32 {
+  let mut to = Vec<u32>::with_capacity(NUM_EDGES);
+  let mut wt = Vec<u32>::with_capacity(NUM_EDGES);
+  let mut dist = Vec<u64>::with_capacity(NUM_NODES);
+  let mut rng : u64 = 0x123456789abcdef0u64;
+  for u in 0..NUM_NODES {
+    if u + 1 < NUM_NODES {
+      to.push((u + 1) as u32);
+    } else {
+      to.push(0u32);
+    }
+    wt.push(((splitmix64(&mut rng) % 997u64) + 1u64) as u32);
+    for _k in 1..DEG {
+      let r1 = splitmix64(&mut rng);
+      let r2 = splitmix64(&mut rng);
+      to.push((r1 % (NUM_NODES as u64)) as u32);
+      wt.push(((r2 % 997u64) + 1u64) as u32);
+    }
+    dist.push(INF_DIST);
+  }
+
+  let mut heap = Vec<HeapItem>::with_capacity(1024);
+  let mut checksum : u64 = 0u64;
+  let mut max_dist : u64 = 0u64;
+  for src in 0..3 {
+    for i in 0..NUM_NODES {
+      dist[i] = INF_DIST;
+    }
+    heap.clear();
+    dist[src] = 0u64;
+    heap_push(&mut heap, 0u64, src as u32);
+    while heap.len() > 0 {
+      let cur = heap_pop(&mut heap);
+      let cn = cur.node as i32;
+      if cur.dist > dist[cn] {
+        continue;
+      }
+      let base = cn * DEG;
+      for k in 0..DEG {
+        let v = to[base + k] as i32;
+        let nd = cur.dist + u64::from(wt[base + k]);
+        if nd < dist[v] {
+          dist[v] = nd;
+          heap_push(&mut heap, nd, v as u32);
+        }
+      }
+    }
+    for i in 0..NUM_NODES {
+      let d = dist[i];
+      checksum = checksum + d;
+      if d > max_dist {
+        max_dist = d;
+      }
+    }
+  }
+  println!("RESULT={} {}", checksum, max_dist);
+  return 0;
+}
