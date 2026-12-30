@@ -1,94 +1,100 @@
 // Iterative quicksort (median of three, Hoare partition, insertion sort below 17 elements)
 // of 2,000,000 SplitMix64 values.
-import core::slice;
+import core::convert;
 import std::string;
 import std::vec;
 
-fn insertion_sort(a : &mut SliceMut<u64>, lo : i32, hi : i32) -> void {
-  for i in lo + 1..hi + 1 {
-    let key = a[i];
-    let mut j = i;
-    while j > lo && a[j - 1] > key {
-      a[j] = a[j - 1];
-      j -= 1;
+// `a` points at the values of the array; every index used is within it.
+fn insertion_sort(a : *mut u64, lo : i64, hi : i64) -> void {
+  unsafe {
+    for i in lo + 1..hi + 1 {
+      let key = a[i];
+      let mut j = i;
+      while j > lo && a[j - 1] > key {
+        a[j] = a[j - 1];
+        j -= 1;
+      }
+      a[j] = key;
     }
-    a[j] = key;
   }
 }
 
-fn quicksort(a : &mut SliceMut<u64>) -> void {
-  let n = a.len();
-  if n <= 1 {
-    return;
-  }
-  let mut stack_lo : Tensor<i32, [128]> = Tensor<i32, [128]>::new();
-  let mut stack_hi : Tensor<i32, [128]> = Tensor<i32, [128]>::new();
-  let mut sp = 0;
-  stack_lo[sp] = 0;
-  stack_hi[sp] = n - 1;
-  sp += 1;
+// Sorts the `n` values at `a`. The indices are i64 and the values are read through the pointer,
+// so the scanning loops have no range checks or sign extensions.
+fn quicksort(a : *mut u64, n : i64) -> void {
+  unsafe {
+    if n <= 1 {
+      return;
+    }
+    let mut stack_lo : Tensor<i64, [128]> = Tensor<i64, [128]>::new();
+    let mut stack_hi : Tensor<i64, [128]> = Tensor<i64, [128]>::new();
+    let mut sp = 0;
+    stack_lo[sp] = 0i64;
+    stack_hi[sp] = n - 1;
+    sp += 1;
 
-  while sp > 0 {
-    sp -= 1;
-    let mut lo = stack_lo[sp];
-    let mut hi = stack_hi[sp];
+    while sp > 0 {
+      sp -= 1;
+      let mut lo = stack_lo[sp];
+      let mut hi = stack_hi[sp];
 
-    while hi > lo {
-      if hi - lo <= 16 {
-        insertion_sort(a, lo, hi);
-        break;
-      }
-      let mid = lo + ((hi - lo) >> 1);
-      if a[mid] < a[lo] {
-        let t = a[lo];
-        a[lo] = a[mid];
-        a[mid] = t;
-      }
-      if a[hi] < a[lo] {
-        let t = a[lo];
-        a[lo] = a[hi];
-        a[hi] = t;
-      }
-      if a[hi] < a[mid] {
-        let t = a[mid];
-        a[mid] = a[hi];
-        a[hi] = t;
-      }
-      let pivot = a[mid];
-
-      let mut i = lo;
-      let mut j = hi;
-      loop {
-        while a[i] < pivot {
-          i += 1;
-        }
-        while a[j] > pivot {
-          j -= 1;
-        }
-        if i >= j {
+      while hi > lo {
+        if hi - lo <= 16 {
+          insertion_sort(a, lo, hi);
           break;
         }
-        let t = a[i];
-        a[i] = a[j];
-        a[j] = t;
-        i += 1;
-        j -= 1;
-      }
+        let mid = lo + ((hi - lo) >> 1);
+        if a[mid] < a[lo] {
+          let t = a[lo];
+          a[lo] = a[mid];
+          a[mid] = t;
+        }
+        if a[hi] < a[lo] {
+          let t = a[lo];
+          a[lo] = a[hi];
+          a[hi] = t;
+        }
+        if a[hi] < a[mid] {
+          let t = a[mid];
+          a[mid] = a[hi];
+          a[hi] = t;
+        }
+        let pivot = a[mid];
 
-      if j - lo < hi - (j + 1) {
-        if j + 1 < hi {
-          stack_lo[sp] = j + 1;
-          stack_hi[sp] = hi;
-          sp += 1;
+        let mut i = lo;
+        let mut j = hi;
+        loop {
+          while a[i] < pivot {
+            i += 1;
+          }
+          while a[j] > pivot {
+            j -= 1;
+          }
+          if i >= j {
+            break;
+          }
+          let t = a[i];
+          a[i] = a[j];
+          a[j] = t;
+          i += 1;
+          j -= 1;
         }
-        hi = j;
-      } else {
-        if lo < j {
-          stack_lo[sp] = lo;
-          stack_hi[sp] = j;
-          sp += 1;
+
+        if j - lo < hi - (j + 1) {
+          if j + 1 < hi {
+            stack_lo[sp] = j + 1;
+            stack_hi[sp] = hi;
+            sp += 1;
+          }
+          hi = j;
+        } else {
+          if lo < j {
+            stack_lo[sp] = lo;
+            stack_hi[sp] = j;
+            sp += 1;
+          }
+          lo = j + 1;
         }
-        lo = j + 1;
       }
     }
   }
@@ -106,8 +112,7 @@ fn main() -> i32 {
     a.push(z ^ (z >> 31u64));
   }
 
-  let mut sl = a.slice_mut(0, n);
-  quicksort(&mut sl);
+  quicksort(a.as_mut_ptr(), i64::from(n));
 
   let mut ok = 1;
   for i in 1..n {
