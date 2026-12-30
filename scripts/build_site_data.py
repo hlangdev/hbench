@@ -38,6 +38,7 @@ LANG_META = {
     "swt": {"name": "Sweat", "ext": "swt", "tier": "Native AOT", "flags": "sweat build --release", "memory": "Ownership / Box", "note": "Self-hosted compiler with bounds checks enabled."},
     "blood": {"name": "Blood", "ext": "blood", "tier": "Native AOT", "flags": "blood build --release --opt 3", "memory": "Ownership / Box", "note": "Bounds/ownership checks enabled; std.tasks.PoolTasks for parallel workloads."},
     "ocaml": {"name": "OCaml", "ext": "ml", "tier": "Native AOT", "flags": "ocamlopt -O2 -nodynlink", "memory": "GC (OCaml 5 domains)", "note": "Allocates distinct tree nodes at every depth; Domain.spawn for parallel workloads."},
+    "kujo": {"name": "Kujo", "ext": "kujo", "tier": "Scripting", "flags": "kujo run", "memory": "Reference counting", "note": "Cold VM startup included. Compile time measures kujo check, size is script only. MT uses parallel_map with 16 workers."},
     "rb": {"name": "Ruby", "ext": "rb", "tier": "Scripting", "flags": "ruby --yjit --yjit-call-threshold=1", "memory": "GC (+YJIT)", "note": "Startup and YJIT included; Process.fork workers for MT; size is script only."},
     "php": {"name": "PHP", "ext": "php", "tier": "Scripting", "flags": "php -d opcache.jit=tracing (ZTS + ext-parallel)", "memory": "Refcount + cycle GC", "note": "Tracing JIT + ext-parallel for MT; size is script only."},
     "fire": {"name": "Fire", "ext": "fire", "tier": "Native AOT", "flags": "fire build --fast", "memory": "Index-arena ByteBuf", "note": "Flat index arenas on binary trees; parFor thread pool caps below 16 threads."},

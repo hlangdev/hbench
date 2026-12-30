@@ -107,3 +107,8 @@ with or endorsed by them.
     - Owner: Koru Language authors (`korulang/koru`)
     - Source: https://github.com/korulang/koru/blob/main/visual/avatar.svg
     - Usage: Official Koru language avatar used for nominative identification.
+
+21. Kujo (`site/public/logos/kujo.svg`)
+    - Owner: Kujolang
+    - Source: https://kujolang.ai/assets/images/kujo-logomark.svg
+    - Usage: Official Kujo logomark used for nominative identification. No separate logo license asserted.

@@ -195,3 +195,27 @@ kept separate from performance timings:
   execution speed. H compiles with standard `hlc -O2` (idiomatic stdlib) for the
   conciseness suite, whereas all speed and memory benchmarks continue to use
   `hlc -O3 --no-gc`.
+
+## Kujo
+
+Install the [MIT-licensed Kujo runtime](https://github.com/kujolang/kujo/tree/v1.11.0)
+on a supported host such as Linux x86-64, then select it explicitly.
+
+```sh
+npm install --global @kujolang/kujo-runtime@1.11.0
+kujo --version
+python3 scripts/run.py --langs kujo --check-only
+```
+
+Allow several hours for a full VM run. To check one workload, append
+`--only 08_binary_trees`. Both runners validate the source with `kujo check`
+and launch a fresh `kujo run` process for each invocation. This includes
+startup and bytecode compilation in the measured time. The native runner's
+compile-time field measures the check step, and its size field counts only
+the staged script. No experimental JIT flags or steady sessions are used.
+
+Kujo uses reference-counted arrays and byte buffers. Tree nodes are pairs
+of child references. Bitwise workloads use signed 64-bit words, explicit
+wrapping arithmetic and masks for logical shifts. Parallel workloads submit
+16 workers to `parallel_map`, wait with `promise_wait`, and reduce the results
+in the reference order. For parallel BLAKE3 the 16 workers split 64 tasks.
