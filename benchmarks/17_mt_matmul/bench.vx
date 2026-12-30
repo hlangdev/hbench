@@ -7,26 +7,51 @@ import std::string;
 import std::sync::jobs;
 import std::vec;
 
-// Rows r0 .. r0+rows-1 of A * B, row after row.
-fn mul_rows(a : &Vec<f64>, b : &Vec<f64>, r0 : i32, rows : i32) -> Vec<f64> {
+// Rows r0 .. r0+rows-1 of A * B, row after row. B and the result are stored as vectors of 8
+// values, which start on 64-byte lines, so no load or store crosses two lines.
+fn mul_rows(a : &Vec<f64>, b : &Vec<<8 x f64>>, r0 : i32, rows : i32) -> Vec<<8 x f64>> {
   let n : i32 = 1024;
+  let nv : i32 = n / 8;
   // All-zero bytes are 0.0, a valid f64.
-  let mut c = unsafe { Vec<f64>::zeroed(rows * n) };
+  let mut c = unsafe { Vec<<8 x f64>>::zeroed(rows * nv) };
   for ii in 0..rows {
     let ai = (r0 + ii) * n;
-    let ci = ii * n;
+    let mut crow = c.slice_mut(ii * nv, ii * nv + nv);
     for k in 0..n {
-      let aik = a[ai + k];
-      let av : <8 x f64> = splat(aik);
-      let bk = b.slice(k * n, k * n + n);
-      let mut j : i32 = 0;
-      while j < n {
-        c.set_lanes8(ci + j, c.lanes8(ci + j) + av * bk.lanes8(j));
-        j += 8;
+      let av : <8 x f64> = splat(a[ai + k]);
+      let bk = b.slice(k * nv, k * nv + nv);
+      for j in 0..nv {
+        crow[j] = crow[j] + av * bk[j];
       }
     }
   }
   return c;
+}
+
+// Lane k of v.
+fn lane(v : <8 x f64>, k : i32) -> f64 {
+  if k == 0 {
+    return v[0];
+  }
+  if k == 1 {
+    return v[1];
+  }
+  if k == 2 {
+    return v[2];
+  }
+  if k == 3 {
+    return v[3];
+  }
+  if k == 4 {
+    return v[4];
+  }
+  if k == 5 {
+    return v[5];
+  }
+  if k == 6 {
+    return v[6];
+  }
+  return v[7];
 }
 
 fn round_scaled(v : f64) -> i64 {
@@ -41,13 +66,25 @@ fn main() -> i32 {
   let threads : i32 = 16;
   // All-zero bytes are 0.0, a valid f64.
   let mut a = unsafe { Vec<f64>::zeroed(n * n) };
-  let mut b = unsafe { Vec<f64>::zeroed(n * n) };
+  let mut b = unsafe { Vec<<8 x f64>>::zeroed(n * n / 8) };
   for i in 0..n {
     let mut ra = a.slice_mut(i * n, i * n + n);
-    let mut rb = b.slice_mut(i * n, i * n + n);
     for j in 0..n {
       ra[j] = (f64::from((i * 131 + j * 17) % 1024) - 512.0) / 512.0;
-      rb[j] = (f64::from((i * 37 + j * 97) % 1024) - 512.0) / 512.0;
+    }
+    let mut rb = b.slice_mut(i * n / 8, i * n / 8 + n / 8);
+    for jv in 0..n / 8 {
+      let mut v : <8 x f64> = splat(0.0f64);
+      let j = jv * 8;
+      v[0] = (f64::from((i * 37 + j * 97) % 1024) - 512.0) / 512.0;
+      v[1] = (f64::from((i * 37 + (j + 1) * 97) % 1024) - 512.0) / 512.0;
+      v[2] = (f64::from((i * 37 + (j + 2) * 97) % 1024) - 512.0) / 512.0;
+      v[3] = (f64::from((i * 37 + (j + 3) * 97) % 1024) - 512.0) / 512.0;
+      v[4] = (f64::from((i * 37 + (j + 4) * 97) % 1024) - 512.0) / 512.0;
+      v[5] = (f64::from((i * 37 + (j + 5) * 97) % 1024) - 512.0) / 512.0;
+      v[6] = (f64::from((i * 37 + (j + 6) * 97) % 1024) - 512.0) / 512.0;
+      v[7] = (f64::from((i * 37 + (j + 7) * 97) % 1024) - 512.0) / 512.0;
+      rb[jv] = v;
     }
   }
   let rows_per = n / threads;
@@ -55,7 +92,7 @@ fn main() -> i32 {
   for t in 0..threads {
     starts.push(t * rows_per);
   }
-  let result : Result<Vec<Vec<f64>>, RunJobsError> = run_jobs(&starts, 16i64, | r0 : &i32 | -> Vec<f64> {
+  let result : Result<Vec<Vec<<8 x f64>>>, RunJobsError> = run_jobs(&starts, 16i64, | r0 : &i32 | -> Vec<<8 x f64>> {
     mul_rows(&a, &b, *r0, rows_per)
   });
   let parts = result.unwrap();
@@ -63,12 +100,14 @@ fn main() -> i32 {
   let mut trace = 0.0f64;
   for i in 0..n {
     let idx = i * n + i;
-    trace += parts.get_ref(idx / block)[idx % block];
+    let at = idx % block;
+    trace += lane(parts.get_ref(idx / block)[at / 8], at % 8);
   }
   let mut sample = 0.0f64;
   let mut idx : i32 = 0;
   while idx < n * n {
-    sample += parts.get_ref(idx / block)[idx % block];
+    let at = idx % block;
+    sample += lane(parts.get_ref(idx / block)[at / 8], at % 8);
     idx += 7;
   }
   println!("RESULT={}:{}", round_scaled(trace), round_scaled(sample));
