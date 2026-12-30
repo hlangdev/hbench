@@ -1,269 +1,68 @@
-use std.caps (Console, with_real_console)
-use std.io (println)
-use std.rt (to_int, to_u8, to_usize, zeroed_bytes)
+use std.io (BufReader, println)
+use std.math (clamp_usize)
 
 struct Acc {
-  name: String
-  errors: Int
-  bytes: Int
-  lats: List[Int]
+  errors: Int = 0
+  bytes: U64 = 0
+  lats: List[U64] = []
 }
 
+@derive(Json)
 struct Row {
   service: String
-  count: Int
+  count: USize
   errors: Int
-  bytes: Int
-  min_ms: Int
-  avg_ms: Int
-  p95_ms: Int
-  max_ms: Int
-}
-
-fn is_ws(c: U8) -> Bool {
-  c == 32u8 || c == 9u8 || c == 13u8 || c == 10u8
-}
-
-fn slice_eq_str(ref buf: Bytes, start: USize, end: USize, target: String) -> Bool {
-  let n = end - start
-  let tb = target.as_bytes()
-  if n != tb.len() {
-    return false
-  }
-  var i = 0usize
-  while i < n {
-    if buf[start + i] != tb[i] {
-      return false
-    }
-    i += 1usize
-  }
-  true
-}
-
-fn slice_to_string(ref buf: Bytes, start: USize, end: USize) -> String {
-  String.from_bytes_range(buf, start, end - start)
-}
-
-fn parse_u64(ref buf: Bytes, start: USize, end: USize) -> Int {
-  if start >= end {
-    return -1
-  }
-  var v = 0
-  var i = start
-  while i < end {
-    let c = buf[i]
-    if c < 48u8 || c > 57u8 {
-      return -1
-    }
-    v = v * 10 + to_int(c - 48u8)
-    i += 1usize
-  }
-  v
-}
-
-fn sort_ints(inout a: List[Int]) {
-  var i = 1usize
-  while i < a.len() {
-    let key = a[i]
-    var j = i
-    while j > 0usize && a[j - 1usize] > key {
-      a[j] = a[j - 1usize]
-      j -= 1usize
-    }
-    a[j] = key
-    i += 1usize
-  }
-}
-
-fn str_lt(a: String, b: String) -> Bool {
-  let ab = a.as_bytes()
-  let bb = b.as_bytes()
-  let n = if ab.len() < bb.len() { ab.len() } else { bb.len() }
-  var i = 0usize
-  while i < n {
-    if ab[i] != bb[i] {
-      return ab[i] < bb[i]
-    }
-    i += 1usize
-  }
-  ab.len() < bb.len()
-}
-
-fn row_before(ref a: Row, ref b: Row) -> Bool {
-  if a.errors != b.errors {
-    return a.errors > b.errors
-  }
-  if a.p95_ms != b.p95_ms {
-    return a.p95_ms > b.p95_ms
-  }
-  str_lt(a.service, b.service)
-}
-
-fn read_all_stdin() Console -> Bytes {
-  var all = zeroed_bytes(0usize)
-  loop {
-    match perform Console.read_stdin(4096usize) {
-      .ok(chunk) {
-        if chunk.len() == 0usize {
-          break
-        }
-        var i = 0usize
-        while i < chunk.len() {
-          all.push(chunk[i])
-          i += 1usize
-        }
-      }
-      .err(_) {
-        break
-      }
-    }
-  }
-  all
-}
-
-fn run_log_report(ref data: Bytes) -> String {
-  let total = data.len()
-  var header_seen = false
-  var matched = 0
-  var filtered = 0
-  var malformed = 0
-  var groups: List[Acc] = []
-
-  var pos = 0usize
-  while pos < total {
-    var ls = pos
-    while pos < total && data[pos] != 10u8 {
-      pos += 1usize
-    }
-    var le = pos
-    if pos < total && data[pos] == 10u8 {
-      pos += 1usize
-    }
-    while ls < le && is_ws(data[ls]) {
-      ls += 1usize
-    }
-    while le > ls && is_ws(data[le - 1usize]) {
-      le -= 1usize
-    }
-    if ls == le || data[ls] == 35u8 {
-      continue
-    }
-    if !header_seen && slice_eq_str(data, ls, le, "ts,env,service,path,status,latency_ms,bytes") {
-      header_seen = true
-      continue
-    }
-
-    var fstarts: List[USize] = []
-    var fends: List[USize] = []
-    var fs = ls
-    var p = ls
-    while p <= le {
-      if p == le || data[p] == 44u8 {
-        fstarts.push(fs)
-        fends.push(p)
-        fs = p + 1usize
-      }
-      p += 1usize
-    }
-    if fstarts.len() != 7usize {
-      malformed += 1
-      continue
-    }
-    let ts = parse_u64(data, fstarts[0usize], fends[0usize])
-    let status = parse_u64(data, fstarts[4usize], fends[4usize])
-    let lat = parse_u64(data, fstarts[5usize], fends[5usize])
-    let nbytes = parse_u64(data, fstarts[6usize], fends[6usize])
-    if ts < 0 || fstarts[1usize] == fends[1usize] || fstarts[2usize] == fends[2usize] ||
-       fstarts[3usize] == fends[3usize] || status < 100 || status > 599 || lat < 0 || nbytes < 0 {
-      malformed += 1
-      continue
-    }
-    if !slice_eq_str(data, fstarts[1usize], fends[1usize], "prod") ||
-       slice_eq_str(data, fstarts[3usize], fends[3usize], "/health") {
-      filtered += 1
-      continue
-    }
-
-    matched += 1
-    let svc = slice_to_string(data, fstarts[2usize], fends[2usize])
-    var idx = groups.len()
-    var gi = 0usize
-    while gi < groups.len() {
-      if groups[gi].name == svc {
-        idx = gi
-        break
-      }
-      gi += 1usize
-    }
-    if idx == groups.len() {
-      groups.push(Acc(name: svc, errors: 0, bytes: 0, lats: []))
-    }
-    if status >= 500 {
-      groups[idx].errors += 1
-    }
-    groups[idx].bytes += nbytes
-    groups[idx].lats.push(lat)
-  }
-
-  var rows: List[Row] = []
-  var gi = 0usize
-  while gi < groups.len() {
-    var lats = groups[gi].lats
-    sort_ints(inout lats)
-    let cnt = to_int(lats.len())
-    var sum = 0
-    var li = 0usize
-    while li < lats.len() {
-      sum += lats[li]
-      li += 1usize
-    }
-    var pidx = (95 * cnt + 99) / 100 - 1
-    if pidx < 0 {
-      pidx = 0
-    } else if pidx >= cnt {
-      pidx = cnt - 1
-    }
-    rows.push(Row(
-      service: groups[gi].name,
-      count: cnt,
-      errors: groups[gi].errors,
-      bytes: groups[gi].bytes,
-      min_ms: lats[0usize],
-      avg_ms: sum / cnt,
-      p95_ms: lats[to_usize(pidx)],
-      max_ms: lats[lats.len() - 1usize]
-    ))
-    gi += 1usize
-  }
-
-  var ri = 1usize
-  while ri < rows.len() {
-    let key = rows[ri]
-    var rj = ri
-    while rj > 0usize && row_before(key, rows[rj - 1usize]) {
-      rows[rj] = rows[rj - 1usize]
-      rj -= 1usize
-    }
-    rows[rj] = key
-    ri += 1usize
-  }
-
-  var out = "RESULT={{\"matched\":{matched},\"filtered\":{filtered},\"malformed\":{malformed},\"services\":["
-  var oi = 0usize
-  while oi < rows.len() {
-    let r = rows[oi]
-    if oi > 0usize {
-      out = "{out},"
-    }
-    out = "{out}{{\"service\":\"{r.service}\",\"count\":{r.count},\"errors\":{r.errors},"
-    out = "{out}\"bytes\":{r.bytes},\"min_ms\":{r.min_ms},\"avg_ms\":{r.avg_ms},"
-    out = "{out}\"p95_ms\":{r.p95_ms},\"max_ms\":{r.max_ms}}}"
-    oi += 1usize
-  }
-  "{out}]}}"
+  bytes: U64
+  min_ms: U64
+  avg_ms: U64
+  p95_ms: U64
+  max_ms: U64
 }
 
 fn main() io {
-  let data = with_real_console(fn() Console -> Bytes { read_all_stdin() })
-  println(run_log_report(data))
+  var reader = BufReader.new(0)
+  var header_seen = false
+  var matched, filtered, malformed
+  var groups: Map[String, Acc] = Map.empty()
+
+  while let raw = (reader.read_line() else Option.none) {
+    let line = raw.trim()
+    if line.is_empty() || line.starts_with("#") continue
+    if !header_seen && line == "ts,env,service,path,status,latency_ms,bytes" {
+      header_seen = true
+      continue
+    }
+    let f = line.split(",")
+    if #f == 7 && f[1] != "" && f[2] != "" && f[3] != "" &&
+      f[0].parse_u64() is .some(_) && f[4].parse_u64() is .some(status) && status in 100..=599 &&
+      f[5].parse_u64() is .some(lat) && f[6].parse_u64() is .some(nbytes) {
+      if f[1] != "prod" || f[3] == "/health" filtered++
+      else {
+        matched++
+        var g = groups.get(f[2]) else Acc()
+        if status >= 500 g.errors++
+        g.bytes += nbytes
+        g.lats.push(lat)
+        groups.set(f[2], g)
+      }
+    } else malformed++
+  }
+
+  var rows: List[Row] = []
+  for (svc, g) in groups.entries() {
+    let lats = g.lats.sort()
+    let cnt = #lats
+    let pidx = clamp_usize((95 * cnt + 99) / 100 - 1, 0, cnt - 1)
+    let avg = lats.fold(0u64, fn(a, b) a + b) / (cnt as U64)
+    rows.push(Row(
+        service: svc, count: cnt, errors: g.errors, bytes: g.bytes,
+        min_ms: lats[0], avg_ms: avg, p95_ms: lats[pidx], max_ms: lats[cnt - 1]
+    ))
+  }
+  let items = rows.sort_by(fn(a, b) {
+      if a.errors != b.errors return a.errors > b.errors
+      if a.p95_ms != b.p95_ms return a.p95_ms > b.p95_ms
+      a.service < b.service
+  }).map(fn(r) r.to_json()).join(",")
+  println("RESULT={{\"matched\":{matched},\"filtered\":{filtered},\"malformed\":{malformed},\"services\":[{items}]}}")
 }
