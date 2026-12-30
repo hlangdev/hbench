@@ -1,6 +1,12 @@
 // BLAKE3 of a 1 MiB pattern buffer streamed 128 times (128 MiB, 131072 chunks), with the
 // chaining-value stack merging parents as each chunk completes.
+//
+// The chunks are hashed 16 at a time, chunk j of a group in lane j of `<16 x u32>` vectors, as
+// BLAKE3's own hash_many does. Each lane runs the same compressions as the one-chunk-at-a-time
+// loop, so the chaining values are the same. They then go through the stack in chunk order.
 import core::convert;
+import core::ptr;
+import core::simd;
 import std::string;
 import std::vec;
 
@@ -15,9 +21,147 @@ const CHUNK_START : u32 = 1u32;
 const CHUNK_END : u32 = 2u32;
 const PARENT : u32 = 4u32;
 const ROOT : u32 = 8u32;
+const LANES : i32 = 16;
+
+fn load_u32_le(p : *const u8, i : usize) -> u32 {
+  return unsafe {
+    u32::from(read(add(p, i))) | (u32::from(read(add(p, i + 1))) << 8u32) |
+      (u32::from(read(add(p, i + 2))) << 16u32) | (u32::from(read(add(p, i + 3))) << 24u32)
+  };
+}
 
 fn rotr(x : u32, n : u32) -> u32 {
   return (x >> n) | (x << (32u32 - n));
+}
+
+fn rotv(x : <16 x u32>, n : u32) -> <16 x u32> {
+  return (x >> splat(n)) | (x << splat(32u32 - n));
+}
+
+// The 16 words of the state, one vector per word.
+struct State {
+  s0 : <16 x u32>, s1 : <16 x u32>, s2 : <16 x u32>, s3 : <16 x u32>, s4 : <16 x u32>, s5 : <16 x u32>, s6 : <16 x u32>, s7 : <16 x u32>,
+  s8 : <16 x u32>, s9 : <16 x u32>, s10 : <16 x u32>, s11 : <16 x u32>, s12 : <16 x u32>, s13 : <16 x u32>, s14 : <16 x u32>, s15 : <16 x u32>,
+}
+
+// The 16 message words, one vector per word.
+struct Msg {
+  m0 : <16 x u32>, m1 : <16 x u32>, m2 : <16 x u32>, m3 : <16 x u32>, m4 : <16 x u32>, m5 : <16 x u32>, m6 : <16 x u32>, m7 : <16 x u32>,
+  m8 : <16 x u32>, m9 : <16 x u32>, m10 : <16 x u32>, m11 : <16 x u32>, m12 : <16 x u32>, m13 : <16 x u32>, m14 : <16 x u32>, m15 : <16 x u32>,
+}
+
+struct Quad {
+  a : <16 x u32>, b : <16 x u32>, c : <16 x u32>, d : <16 x u32>,
+}
+
+fn gv(a0 : <16 x u32>, b0 : <16 x u32>, c0 : <16 x u32>, d0 : <16 x u32>, mx : <16 x u32>, my : <16 x u32>) -> Quad {
+  let mut a = a0 + b0 + mx;
+  let mut d = rotv(d0 ^ a, 16u32);
+  let mut c = c0 + d;
+  let mut b = rotv(b0 ^ c, 12u32);
+  a = a + b + my;
+  d = rotv(d ^ a, 8u32);
+  c = c + d;
+  b = rotv(b ^ c, 7u32);
+  return Quad { a : a, b : b, c : c, d : d };
+}
+
+fn round(s : &mut State, m : &Msg) -> void {
+  let q0 = gv(s.s0, s.s4, s.s8, s.s12, m.m0, m.m1);
+  let q1 = gv(s.s1, s.s5, s.s9, s.s13, m.m2, m.m3);
+  let q2 = gv(s.s2, s.s6, s.s10, s.s14, m.m4, m.m5);
+  let q3 = gv(s.s3, s.s7, s.s11, s.s15, m.m6, m.m7);
+  let r0 = gv(q0.a, q1.b, q2.c, q3.d, m.m8, m.m9);
+  let r1 = gv(q1.a, q2.b, q3.c, q0.d, m.m10, m.m11);
+  let r2 = gv(q2.a, q3.b, q0.c, q1.d, m.m12, m.m13);
+  let r3 = gv(q3.a, q0.b, q1.c, q2.d, m.m14, m.m15);
+  s.s0 = r0.a;
+  s.s5 = r0.b;
+  s.s10 = r0.c;
+  s.s15 = r0.d;
+  s.s1 = r1.a;
+  s.s6 = r1.b;
+  s.s11 = r1.c;
+  s.s12 = r1.d;
+  s.s2 = r2.a;
+  s.s7 = r2.b;
+  s.s8 = r2.c;
+  s.s13 = r2.d;
+  s.s3 = r3.a;
+  s.s4 = r3.b;
+  s.s9 = r3.c;
+  s.s14 = r3.d;
+}
+
+// MSG_PERM applied to the message words.
+fn permute(m : &Msg) -> Msg {
+  return Msg {
+    m0 : m.m2, m1 : m.m6, m2 : m.m3, m3 : m.m10, m4 : m.m7, m5 : m.m0, m6 : m.m4, m7 : m.m13,
+    m8 : m.m1, m9 : m.m11, m10 : m.m12, m11 : m.m5, m12 : m.m9, m13 : m.m14, m14 : m.m15, m15 : m.m8,
+  };
+}
+
+// Lane j of vector k of the transposed message of a block: scratch[k * 16 + j].
+fn msg_word(t : &Vec<i32>, k : i32) -> <16 x u32> {
+  return t.lanes16(k * 16) as u32;
+}
+
+// The chaining values of the 16 chunks from word `base` of the buffer, with counters from
+// `counter`. Lane j of out.sK is word K of the value of chunk j.
+// `t` is scratch space for 256 words, and `iota` has j in lane j. The counter is a multiple of
+// 16, so the low words of the 16 counters do not carry into the high word.
+fn hash_chunks16(wp : *const u8, base : usize, counter : u64, t : &mut Vec<i32>, iota : <16 x u32>,
+                 out : &mut State) -> void {
+  let lo : <16 x u32> = splat(counter as u32) + iota;
+  let hi : <16 x u32> = splat((counter >> 32u64) as u32);
+  let mut cv = State {
+    s0 : splat(IV[0]), s1 : splat(IV[1]), s2 : splat(IV[2]), s3 : splat(IV[3]),
+    s4 : splat(IV[4]), s5 : splat(IV[5]), s6 : splat(IV[6]), s7 : splat(IV[7]),
+    s8 : splat(0u32), s9 : splat(0u32), s10 : splat(0u32), s11 : splat(0u32),
+    s12 : splat(0u32), s13 : splat(0u32), s14 : splat(0u32), s15 : splat(0u32),
+  };
+  for b in 0..16 {
+    // Word i of block b of chunk j goes to t[i * 16 + j].
+    let w = base + (b as usize) * 16;
+    for j in 0..LANES {
+      for i in 0..16 {
+        t[i * 16 + j] = load_u32_le(wp, (w + (j as usize) * 256 + (i as usize)) * 4) as i32;
+      }
+    }
+    let mut m = Msg {
+      m0 : msg_word(t, 0), m1 : msg_word(t, 1), m2 : msg_word(t, 2), m3 : msg_word(t, 3),
+      m4 : msg_word(t, 4), m5 : msg_word(t, 5), m6 : msg_word(t, 6), m7 : msg_word(t, 7),
+      m8 : msg_word(t, 8), m9 : msg_word(t, 9), m10 : msg_word(t, 10), m11 : msg_word(t, 11),
+      m12 : msg_word(t, 12), m13 : msg_word(t, 13), m14 : msg_word(t, 14), m15 : msg_word(t, 15),
+    };
+    let mut fl = 0u32;
+    if b == 0 {
+      fl = fl | CHUNK_START;
+    }
+    if b == 15 {
+      fl = fl | CHUNK_END;
+    }
+    let mut s = State {
+      s0 : cv.s0, s1 : cv.s1, s2 : cv.s2, s3 : cv.s3, s4 : cv.s4, s5 : cv.s5, s6 : cv.s6, s7 : cv.s7,
+      s8 : splat(IV[0]), s9 : splat(IV[1]), s10 : splat(IV[2]), s11 : splat(IV[3]),
+      s12 : lo, s13 : hi, s14 : splat(64u32), s15 : splat(fl),
+    };
+    for r in 0..7 {
+      round(&mut s, &m);
+      if r < 6 {
+        m = permute(&m);
+      }
+    }
+    cv.s0 = s.s0 ^ s.s8;
+    cv.s1 = s.s1 ^ s.s9;
+    cv.s2 = s.s2 ^ s.s10;
+    cv.s3 = s.s3 ^ s.s11;
+    cv.s4 = s.s4 ^ s.s12;
+    cv.s5 = s.s5 ^ s.s13;
+    cv.s6 = s.s6 ^ s.s14;
+    cv.s7 = s.s7 ^ s.s15;
+  }
+  *out = cv;
 }
 
 fn g(st : &mut Tensor<u32, [16]>, a : i32, b : i32, c : i32, d : i32, mx : u32, my : u32) -> void {
@@ -31,20 +175,20 @@ fn g(st : &mut Tensor<u32, [16]>, a : i32, b : i32, c : i32, d : i32, mx : u32, 
   st[b] = rotr(st[b] ^ st[c], 7u32);
 }
 
-fn compress(cv : &Tensor<u32, [8]>, block : &Tensor<u32, [16]>, counter : u64, block_len : u32, flags : u32,
-            out : &mut Tensor<u32, [16]>) -> void {
+// The parent compression: the chaining value is IV, the counter 0 and the block 64 bytes.
+fn compress_parent(block : &Tensor<u32, [16]>, flags : u32, out : &mut Tensor<u32, [8]>) -> void {
   let mut st : Tensor<u32, [16]> = Tensor<u32, [16]>::new();
   let mut m : Tensor<u32, [16]> = Tensor<u32, [16]>::new();
   for i in 0..8 {
-    st[i] = cv[i];
+    st[i] = IV[i];
   }
   st[8] = IV[0];
   st[9] = IV[1];
   st[10] = IV[2];
   st[11] = IV[3];
-  st[12] = counter as u32;
-  st[13] = (counter >> 32u64) as u32;
-  st[14] = block_len;
+  st[12] = 0u32;
+  st[13] = 0u32;
+  st[14] = 64u32;
   st[15] = flags;
   for i in 0..16 {
     m[i] = block[i];
@@ -70,38 +214,6 @@ fn compress(cv : &Tensor<u32, [8]>, block : &Tensor<u32, [16]>, counter : u64, b
   }
   for i in 0..8 {
     out[i] = st[i] ^ st[i + 8];
-    out[i + 8] = st[i + 8] ^ cv[i];
-  }
-}
-
-fn hash_chunk(buf : &Vec<u8>, off : i32, chunk_counter : u64, out_cv : &mut Tensor<u32, [8]>) -> void {
-  let mut cv : Tensor<u32, [8]> = Tensor<u32, [8]>::new();
-  let mut words : Tensor<u32, [16]> = Tensor<u32, [16]>::new();
-  let mut out : Tensor<u32, [16]> = Tensor<u32, [16]>::new();
-  for i in 0..8 {
-    cv[i] = IV[i];
-  }
-  for b in 0..16 {
-    let bp = off + b * 64;
-    for i in 0..16 {
-      let p = bp + i * 4;
-      words[i] = u32::from(buf[p]) | (u32::from(buf[p + 1]) << 8u32) |
-        (u32::from(buf[p + 2]) << 16u32) | (u32::from(buf[p + 3]) << 24u32);
-    }
-    let mut fl = 0u32;
-    if b == 0 {
-      fl = fl | CHUNK_START;
-    }
-    if b == 15 {
-      fl = fl | CHUNK_END;
-    }
-    compress(&cv, &words, chunk_counter, 64u32, fl, &mut out);
-    for i in 0..8 {
-      cv[i] = out[i];
-    }
-  }
-  for i in 0..8 {
-    out_cv[i] = cv[i];
   }
 }
 
@@ -119,45 +231,67 @@ fn main() -> i32 {
     let u = i as u64;
     buf.push((((u * 31u64 + 17u64) ^ (u >> 7u64)) & 0xFFu64) as u8);
   }
+  // The buffer as little-endian words, read in place.
+  let wp = buf.as_ptr();
+  let mut t = Vec<i32>::with_capacity(256);
+  for _i in 0..256 {
+    t.push(0);
+  }
+  let mut iota_v = Vec<i32>::with_capacity(16);
+  for j in 0..16 {
+    iota_v.push(j);
+  }
+  let iota = iota_v.lanes16(0) as u32;
 
   // 54 chaining values of 8 words each.
   let mut cv_stack : Tensor<u32, [432]> = Tensor<u32, [432]>::new();
   let mut stack_len = 0;
   let mut chunk_counter = 0u64;
-  let mut iv_cv : Tensor<u32, [8]> = Tensor<u32, [8]>::new();
-  for i in 0..8 {
-    iv_cv[i] = IV[i];
-  }
+  let z : <16 x u32> = splat(0u32);
+  let mut cvs = State {
+    s0 : z, s1 : z, s2 : z, s3 : z, s4 : z, s5 : z, s6 : z, s7 : z,
+    s8 : z, s9 : z, s10 : z, s11 : z, s12 : z, s13 : z, s14 : z, s15 : z,
+  };
   for _rep in 0..128 {
     let mut off = 0;
     while off < buf_len {
-      let mut new_cv : Tensor<u32, [8]> = Tensor<u32, [8]>::new();
-      hash_chunk(&buf, off, chunk_counter, &mut new_cv);
-      chunk_counter += 1u64;
-      let mut total_chunks = chunk_counter;
-      while (total_chunks & 1u64) == 0u64 {
-        let mut words : Tensor<u32, [16]> = Tensor<u32, [16]>::new();
-        let mut out : Tensor<u32, [16]> = Tensor<u32, [16]>::new();
-        stack_len -= 1;
+      hash_chunks16(wp, (off / 4) as usize, chunk_counter, &mut t, iota, &mut cvs);
+      // Word k of the value of chunk j to t[k * 16 + j].
+      t.set_lanes16(0, cvs.s0 as i32);
+      t.set_lanes16(16, cvs.s1 as i32);
+      t.set_lanes16(32, cvs.s2 as i32);
+      t.set_lanes16(48, cvs.s3 as i32);
+      t.set_lanes16(64, cvs.s4 as i32);
+      t.set_lanes16(80, cvs.s5 as i32);
+      t.set_lanes16(96, cvs.s6 as i32);
+      t.set_lanes16(112, cvs.s7 as i32);
+      for j in 0..LANES {
+        let mut new_cv : Tensor<u32, [8]> = Tensor<u32, [8]>::new();
+        for k in 0..8 {
+          new_cv[k] = t[k * 16 + j] as u32;
+        }
+        chunk_counter += 1u64;
+        let mut total_chunks = chunk_counter;
+        while (total_chunks & 1u64) == 0u64 {
+          let mut words : Tensor<u32, [16]> = Tensor<u32, [16]>::new();
+          stack_len -= 1;
+          for i in 0..8 {
+            words[i] = cv_stack[stack_len * 8 + i];
+            words[8 + i] = new_cv[i];
+          }
+          let mut fl = PARENT;
+          if total_chunks == 131072u64 && stack_len == 0 {
+            fl = fl | ROOT;
+          }
+          compress_parent(&words, fl, &mut new_cv);
+          total_chunks = total_chunks >> 1u64;
+        }
         for i in 0..8 {
-          words[i] = cv_stack[stack_len * 8 + i];
-          words[8 + i] = new_cv[i];
+          cv_stack[stack_len * 8 + i] = new_cv[i];
         }
-        let mut fl = PARENT;
-        if total_chunks == 131072u64 && stack_len == 0 {
-          fl = fl | ROOT;
-        }
-        compress(&iv_cv, &words, 0u64, 64u32, fl, &mut out);
-        for i in 0..8 {
-          new_cv[i] = out[i];
-        }
-        total_chunks = total_chunks >> 1u64;
+        stack_len += 1;
       }
-      for i in 0..8 {
-        cv_stack[stack_len * 8 + i] = new_cv[i];
-      }
-      stack_len += 1;
-      off += 1024;
+      off += 1024 * LANES;
     }
   }
 
