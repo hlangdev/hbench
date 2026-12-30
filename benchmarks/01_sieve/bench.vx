@@ -1,0 +1,45 @@
+// Odd-only bit-packed Sieve of Eratosthenes up to 100,000,000.
+import std::string;
+import std::vec;
+
+fn run_sieve(limit : i64, count : &mut u64, xsum : &mut u64) -> void {
+  let max_k = (limit - 1) >> 1;
+  let nbytes = (max_k >> 3) + 1;
+  let mut bits = Vec<u8>::with_capacity(nbytes as i32);
+  for _i in 0..nbytes {
+    bits.push(0u8);
+  }
+  let mut k : i64 = 1;
+  loop {
+    let p = (k << 1) + 1;
+    if p * p > limit {
+      break;
+    }
+    if ((bits[(k >> 3) as i32] >> ((k & 7) as u8)) & 1u8) == 0u8 {
+      let mut j = (p * p - 1) >> 1;
+      while j <= max_k {
+        bits[(j >> 3) as i32] = bits[(j >> 3) as i32] | (1u8 << ((j & 7) as u8));
+        j += p;
+      }
+    }
+    k += 1;
+  }
+  let mut c : u64 = 1u64;
+  let mut x : u64 = 2u64;
+  for kk in 1..max_k + 1 {
+    if ((bits[(kk >> 3) as i32] >> ((kk & 7) as u8)) & 1u8) == 0u8 {
+      c += 1u64;
+      x = x ^ (((kk << 1) + 1) as u64);
+    }
+  }
+  *count = c;
+  *xsum = x;
+}
+
+fn main() -> i32 {
+  let mut count : u64 = 0u64;
+  let mut xsum : u64 = 0u64;
+  run_sieve(100000000i64, &mut count, &mut xsum);
+  println!("RESULT={}:{}", count, xsum);
+  return 0;
+}
