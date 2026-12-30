@@ -25,47 +25,57 @@ struct HeapItem {
 
 impl Copy for HeapItem {}
 
+// The heap functions read and write the heap through its buffer pointer: each index is below
+// the heap's length, so they need no bounds check.
 fn heap_push(h : &mut Vec<HeapItem>, dist : u64, node : u32) -> void {
-  let mut i = h.len();
+  let mut i = i64::from(h.len());
   h.push(HeapItem { dist : dist, node : node });
-  while i > 0 {
-    let p = (i - 1) >> 1;
-    let hp = h[p];
-    if hp.dist <= dist {
-      break;
+  let d = h.as_mut_ptr();
+  unsafe {
+    while i > 0 {
+      let p = (i - 1) >> 1;
+      let hp = d[p];
+      if hp.dist <= dist {
+        break;
+      }
+      d[i] = hp;
+      i = p;
     }
-    h[i] = hp;
-    i = p;
+    d[i] = HeapItem { dist : dist, node : node };
   }
-  h[i] = HeapItem { dist : dist, node : node };
 }
 
 fn heap_pop(h : &mut Vec<HeapItem>) -> HeapItem {
-  let top = h[0];
-  let last = h.pop().unwrap();
-  let n = h.len();
-  if n > 0 {
-    let mut i = 0;
-    loop {
-      let l = (i << 1) + 1;
-      if l >= n {
-        break;
+  let d = h.as_mut_ptr();
+  let n = i64::from(h.len()) - 1;
+  unsafe {
+    let top = d[0];
+    let last = d[n];
+    h.set_len(n as i32);
+    if n > 0 {
+      let mut i : i64 = 0;
+      loop {
+        let l = (i << 1) + 1;
+        if l >= n {
+          break;
+        }
+        let r = l + 1;
+        let mut c = l;
+        if r < n {
+          // The same choice as `if d[r].dist < d[l].dist { c = r }`, without a branch.
+          c = l + ((d[r].dist < d[l].dist) as i64);
+        }
+        let hc = d[c];
+        if last.dist <= hc.dist {
+          break;
+        }
+        d[i] = hc;
+        i = c;
       }
-      let r = l + 1;
-      let mut c = l;
-      if r < n && h[r].dist < h[l].dist {
-        c = r;
-      }
-      let hc = h[c];
-      if last.dist <= hc.dist {
-        break;
-      }
-      h[i] = hc;
-      i = c;
+      d[i] = last;
     }
-    h[i] = last;
+    return top;
   }
-  return top;
 }
 
 fn main() -> i32 {
@@ -99,19 +109,26 @@ fn main() -> i32 {
     heap.clear();
     dist[src] = 0u64;
     heap_push(&mut heap, 0u64, src as u32);
+    let tp = to.as_ptr();
+    let wp = wt.as_ptr();
+    let dp = dist.as_mut_ptr();
+    // Each node index is below NUM_NODES and each edge index below NUM_EDGES, the lengths of
+    // `dist`, `to` and `wt`.
     while heap.len() > 0 {
       let cur = heap_pop(&mut heap);
-      let cn = cur.node as i32;
-      if cur.dist > dist[cn] {
-        continue;
-      }
-      let base = cn * DEG;
-      for k in 0..DEG {
-        let v = to[base + k] as i32;
-        let nd = cur.dist + u64::from(wt[base + k]);
-        if nd < dist[v] {
-          dist[v] = nd;
-          heap_push(&mut heap, nd, v as u32);
+      let cn = i64::from(cur.node);
+      unsafe {
+        if cur.dist > dp[cn] {
+          continue;
+        }
+        let base = cn * 6;
+        for k in 0..6i64 {
+          let v = i64::from(tp[base + k]);
+          let nd = cur.dist + u64::from(wp[base + k]);
+          if nd < dp[v] {
+            dp[v] = nd;
+            heap_push(&mut heap, nd, v as u32);
+          }
         }
       }
     }
