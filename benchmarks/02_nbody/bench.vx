@@ -1,0 +1,123 @@
+// N-body simulation of 5 bodies, 20,000,000 steps of dt = 0.01, then the total energy.
+import std::string;
+import std::vec;
+
+struct Body {
+  x : f64,
+  y : f64,
+  z : f64,
+  vx : f64,
+  vy : f64,
+  vz : f64,
+  mass : f64,
+}
+
+impl Copy for Body {}
+
+fn advance(bodies : &mut Vec<Body>, n : i32, dt : f64) -> void {
+  for i in 0..n {
+    let mut bi = bodies[i];
+    for j in i + 1..n {
+      let mut bj = bodies[j];
+      let dx = bi.x - bj.x;
+      let dy = bi.y - bj.y;
+      let dz = bi.z - bj.z;
+      let dist2 = dx * dx + dy * dy + dz * dz;
+      let dist = dist2.sqrt();
+      let mag = dt / (dist2 * dist);
+      let mj = bj.mass * mag;
+      let mi = bi.mass * mag;
+      bi.vx -= dx * mj;
+      bi.vy -= dy * mj;
+      bi.vz -= dz * mj;
+      bj.vx += dx * mi;
+      bj.vy += dy * mi;
+      bj.vz += dz * mi;
+      bodies[j] = bj;
+    }
+    bodies[i] = bi;
+  }
+  for i in 0..n {
+    let mut b = bodies[i];
+    b.x += b.vx * dt;
+    b.y += b.vy * dt;
+    b.z += b.vz * dt;
+    bodies[i] = b;
+  }
+}
+
+fn energy(bodies : &Vec<Body>, n : i32) -> f64 {
+  let mut e : f64 = 0.0;
+  for i in 0..n {
+    let bi = bodies[i];
+    e += 0.5 * bi.mass * (bi.vx * bi.vx + bi.vy * bi.vy + bi.vz * bi.vz);
+    for j in i + 1..n {
+      let bj = bodies[j];
+      let dx = bi.x - bj.x;
+      let dy = bi.y - bj.y;
+      let dz = bi.z - bj.z;
+      e -= (bi.mass * bj.mass) / (dx * dx + dy * dy + dz * dz).sqrt();
+    }
+  }
+  return e;
+}
+
+fn body(x : f64, y : f64, z : f64, vx : f64, vy : f64, vz : f64, mass : f64) -> Body {
+  return Body { x : x, y : y, z : z, vx : vx, vy : vy, vz : vz, mass : mass };
+}
+
+fn main() -> i32 {
+  let pi : f64 = 3.141592653589793;
+  let solar : f64 = 4.0 * pi * pi;
+  let days : f64 = 365.24;
+  let mut bs = Vec<Body>::with_capacity(5);
+  bs.push(body(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, solar));
+  bs.push(body(
+    4.8414314424647209, -1.16032004402742839, -0.103622044471123109,
+    0.00166007664274403694 * days, 0.00769901118419740425 * days, -0.0000690460016972063023 * days,
+    0.000954791938424326609 * solar
+  ));
+  bs.push(body(
+    8.34336671824457987, 4.12479856412430479, -0.403523417114321381,
+    -0.00276742510726862411 * days, 0.00499852801234917238 * days, 0.0000230417297573763929 * days,
+    0.000285885980666130812 * solar
+  ));
+  bs.push(body(
+    12.894369562139131, -15.1111514016986312, -0.223307578892655734,
+    0.00296460137564761618 * days, 0.0023784717395948095 * days, -0.0000296589568540237556 * days,
+    0.0000436624404335156298 * solar
+  ));
+  bs.push(body(
+    15.3796971148509165, -25.9193146099879641, 0.179258772950371181,
+    0.00268067772490389322 * days, 0.00162824170038242295 * days, -0.000095159225451971587 * days,
+    0.0000515138902046611451 * solar
+  ));
+
+  let mut px : f64 = 0.0;
+  let mut py : f64 = 0.0;
+  let mut pz : f64 = 0.0;
+  for i in 0..5 {
+    let b = bs[i];
+    px += b.vx * b.mass;
+    py += b.vy * b.mass;
+    pz += b.vz * b.mass;
+  }
+  let mut sun = bs[0];
+  sun.vx = -px / solar;
+  sun.vy = -py / solar;
+  sun.vz = -pz / solar;
+  bs[0] = sun;
+
+  for _step in 0..20000000i64 {
+    advance(&mut bs, 5, 0.01);
+  }
+
+  let e = energy(&bs, 5);
+  let mut r : f64 = 0.5;
+  if e < 0.0 {
+    r = -0.5;
+  }
+  let scaled = (e * 1000000000.0 + r) as i64;
+  println!("RESULT={}", scaled);
+  return 0;
+}
