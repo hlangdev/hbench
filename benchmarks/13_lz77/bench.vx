@@ -28,7 +28,7 @@ fn load_u64_le(p : *const u8, i : usize) -> u64 {
 }
 
 fn hash4(v : u32) -> usize {
-  return ((v * 2654435761u32) >> 16u32) as usize;
+  return usize::from((v * 2654435761u32) >> 16u32);
 }
 
 // A vector of `n` bytes that the caller writes before it reads them, as from malloc.
@@ -94,7 +94,7 @@ fn lz77_compress(src : &Vec<u8>, dst : &mut Vec<u8>) -> usize {
 
     let mut best_len : usize = 0;
     let mut best_dist : usize = 0;
-    let c = cand as usize;
+    let c = usize::from(cand);
     if cand != NO_POS && ip > c && ip - c <= MAX_DIST {
       let mut max_l = n - ip;
       if max_l > MAX_MATCH {
