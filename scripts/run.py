@@ -7,6 +7,7 @@ import json
 import os
 import platform
 import re
+import shlex
 import shutil
 import statistics
 import subprocess
@@ -333,6 +334,29 @@ def has_ruby_yjit() -> bool:
         return False
 
 
+def vx_toolchain() -> dict[str, str]:
+    """Locate the Vx compiler, its runtime archive, and an LLVM bin dir with llvm-config.
+
+    VX_ROOT names the Vx checkout (default ~/Vx); VXC and VX_RUNTIME override the compiler
+    and the folder of libvx_std_core.a; VX_LLVM_BIN names the LLVM bin dir vxc needs.
+    """
+    root = Path(os.environ.get("VX_ROOT", str(Path.home() / "Vx"))).expanduser()
+    vxc = os.environ.get("VXC") or shutil.which("vxc") or str(root / "target" / "release" / "vxc")
+    runtime = Path(os.environ.get("VX_RUNTIME", str(root / "target" / "release"))).expanduser()
+    llvm_bin = os.environ.get("VX_LLVM_BIN", "")
+    if not llvm_bin and not shutil.which("llvm-config"):
+        candidates = sorted(
+            glob.glob("/usr/lib/llvm-*/bin/llvm-config"),
+            key=lambda p: int(re.sub(r"\D", "", Path(p).parent.parent.name) or 0),
+        )
+        if candidates:
+            llvm_bin = str(Path(candidates[-1]).parent)
+    path = os.environ.get("PATH", "")
+    if llvm_bin:
+        path = f"{llvm_bin}{os.pathsep}{path}"
+    return {"root": str(root), "vxc": vxc, "runtime": str(runtime / "libvx_std_core.a"), "path": path}
+
+
 def get_lang_specs(cc: str) -> dict[str, dict]:
     cxx = "clang++" if "clang" in cc else "g++"
     csc_dll, cs_refs = find_dotnet_csc()
@@ -398,6 +422,19 @@ def get_lang_specs(cc: str) -> dict[str, dict]:
             "sh",
             "-c",
             f"umask 077 && chmod -R go-rwx '{stage_dir}' && cd '{stage_dir}' && blood build --db '{db_dir}' bench.main --release --opt 3 -o '{out.resolve()}'",
+        ]
+
+    vx = vx_toolchain()
+
+    def build_vx(src: Path, out: Path) -> list[str]:
+        obj = out.with_suffix(".o").resolve()
+        # vxc resolves `import core::..` against the Vx checkout, so it compiles from there.
+        return [
+            "sh",
+            "-c",
+            f"cd {shlex.quote(vx['root'])} && {shlex.quote(vx['vxc'])} -O3 -c {shlex.quote(str(src.resolve()))} "
+            f"-o {shlex.quote(str(obj))} && cc {shlex.quote(str(obj))} {shlex.quote(vx['runtime'])} "
+            f"-lm -lpthread -ldl -o {shlex.quote(str(out.resolve()))}",
         ]
 
     return {
@@ -536,6 +573,15 @@ def get_lang_specs(cc: str) -> dict[str, dict]:
             "version_cmd": ["fire", "--version"],
             "compile": lambda src, out: ["fire", "build", str(src), "--fast", "-o", str(out)],
             "run": lambda src, out: [str(out)],
+        },
+        "vx": {
+            "label": "Vx (vxc)",
+            "ext": "vx",
+            "tool": vx["vxc"],
+            "version_cmd": [vx["vxc"], "--version"],
+            "compile": build_vx,
+            "run": lambda src, out: [str(out)],
+            "env": {"PATH": vx["path"]},
         },
         "koru": {
             "label": "Koru (koruc)",
@@ -772,7 +818,7 @@ def main() -> int:
     parser.add_argument(
         "--langs",
         default="c,cpp,zig,rs,d,v,go,cs,scala,h,hv,aln,metl,swt,blood,ocaml,rb,php,fire",
-        help="Comma-separated languages (c,cpp,zig,rs,d,v,go,cs,scala,h,hv,aln,metl,swt,blood,ocaml,rb,php,fire)",
+        help="Comma-separated languages (c,cpp,zig,rs,d,v,go,cs,scala,h,hv,aln,metl,swt,blood,ocaml,rb,php,fire,koru,vx)",
     )
     parser.add_argument("--cc", default="gcc", help="C compiler binary (default: gcc)")
     parser.add_argument(
