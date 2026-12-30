@@ -2,6 +2,7 @@
 // Worker t renders rows t, t+16, t+32, ... into its own bit-packed rows.
 import core::convert;
 import core::result;
+import core::simd;
 import std::string;
 import std::sync::jobs;
 import std::vec;
@@ -13,6 +14,9 @@ struct Part {
   rows : Vec<u8>,
 }
 
+// The 8 pixels of one output byte are the 8 lanes of a vector. Lane k is pixel 7 - k of the
+// byte, so the lanes still inside give the byte as a bitmask. Each lane does the same steps as
+// the scalar loop; a lane that escapes keeps its step count and is not counted again.
 fn render(tid : i32) -> Part {
   let width : i32 = 4096;
   let height : i32 = 4096;
@@ -20,41 +24,62 @@ fn render(tid : i32) -> Part {
   let row_bytes = width >> 3;
   let inv_w = 2.0f64 / f64::from(width);
   let inv_h = 2.0f64 / f64::from(height);
+  let mut crs = Vec<f64>::with_capacity(width);
+  for x in 0..width {
+    let px = (x & !7) + 7 - (x & 7);
+    crs.push(f64::from(px) * inv_w - 1.5);
+  }
+  let four : <8 x f64> = splat(4.0f64);
   let mut rows = Vec<u8>::with_capacity(row_bytes * (height / threads));
+  let mut esc = Vec<u64>::with_capacity(8);
+  for _k in 0..8 {
+    esc.push(0u64);
+  }
   let mut inside : u64 = 0u64;
   let mut total : u64 = 0u64;
   let mut xh : u64 = 0u64;
   let mut y = tid;
   while y < height {
     let ci = f64::from(y) * inv_h - 1.0;
-    let mut acc : u8 = 0u8;
+    let civ : <8 x f64> = splat(ci);
     let mut rh : u64 = 14695981039346656037u64 ^ (((y as u64) + 1u64) * 0x9E3779B97F4A7C15u64);
-    for x in 0..width {
-      let cr = f64::from(x) * inv_w - 1.5;
-      let mut zr = 0.0f64;
-      let mut zi = 0.0f64;
-      let mut it : i32 = 0;
-      while it < 256 {
+    for xb in 0..row_bytes {
+      let cr = crs.lanes8(xb * 8);
+      let mut zr : <8 x f64> = splat(0.0f64);
+      let mut zi : <8 x f64> = splat(0.0f64);
+      let mut live : u64 = 255u64;
+      let mut it : u64 = 0u64;
+      while it < 256u64 {
         let zr2 = zr * zr;
         let zi2 = zi * zi;
-        if zr2 + zi2 > 4.0 {
-          break;
+        let now = (zr2 + zi2 <= four).to_bitmask();
+        if now != live {
+          let gone = live & !now;
+          for k in 0..8 {
+            if ((gone >> (k as u64)) & 1u64) != 0u64 {
+              esc[k] = it;
+            }
+          }
+          live = now;
+          if live == 0u64 {
+            break;
+          }
         }
-        zi = 2.0 * zr * zi + ci;
+        zi = (zr + zr) * zi + civ;
         zr = zr2 - zi2 + cr;
-        it += 1;
+        it += 1u64;
       }
-      total += it as u64;
-      acc = acc << 1u8;
-      if it == 256 {
-        acc = acc | 1u8;
-        inside += 1u64;
+      for k in 0..8 {
+        if ((live >> (k as u64)) & 1u64) != 0u64 {
+          total += 256u64;
+          inside += 1u64;
+        } else {
+          total += esc[k];
+        }
       }
-      if (x & 7) == 7 {
-        rows.push(acc);
-        rh = (rh ^ u64::from(acc)) * 1099511628211u64;
-        acc = 0u8;
-      }
+      let acc = live;
+      rows.push(acc as u8);
+      rh = (rh ^ acc) * 1099511628211u64;
     }
     xh = xh ^ rh;
     y += threads;
