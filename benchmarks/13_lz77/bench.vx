@@ -1,0 +1,171 @@
+// LZ77 compression and decompression of a 16 MiB synthetic corpus, with an FNV-1a check.
+import core::convert;
+import std::string;
+import std::vec;
+
+const CORPUS_LEN : i32 = 16777216;
+const HASH_SIZE : i32 = 65536;
+const MAX_DIST : i32 = 32767;
+const MAX_MATCH : i32 = 131;
+const NO_POS : u32 = 0xFFFFFFFFu32;
+
+fn load_u32_le(p : &Vec<u8>, i : i32) -> u32 {
+  return u32::from(p[i]) | (u32::from(p[i + 1]) << 8u32) | (u32::from(p[i + 2]) << 16u32) |
+    (u32::from(p[i + 3]) << 24u32);
+}
+
+fn hash4(v : u32) -> i32 {
+  return ((v * 2654435761u32) >> 16u32) as i32;
+}
+
+// Appends literal runs of at most 128 bytes for src[from..to].
+fn emit_literals(src : &Vec<u8>, from : i32, to : i32, dst : &mut Vec<u8>) -> void {
+  let mut lit = from;
+  while lit < to {
+    let mut chunk = to - lit;
+    if chunk > 128 {
+      chunk = 128;
+    }
+    dst.push((chunk - 1) as u8);
+    for k in 0..chunk {
+      dst.push(src[lit + k]);
+    }
+    lit += chunk;
+  }
+}
+
+fn lz77_compress(src : &Vec<u8>, n : i32, dst : &mut Vec<u8>) -> i32 {
+  let mut ht = Vec<u32>::with_capacity(HASH_SIZE);
+  for _i in 0..HASH_SIZE {
+    ht.push(NO_POS);
+  }
+  let mut ip = 0;
+  let mut lit_start = 0;
+  while ip + 4 <= n {
+    let h = hash4(load_u32_le(src, ip));
+    let cand = ht[h];
+    ht[h] = ip as u32;
+
+    let mut best_len = 0;
+    let mut best_dist = 0;
+    if cand != NO_POS && ip > (cand as i32) && ip - (cand as i32) <= MAX_DIST {
+      let c = cand as i32;
+      let dist = ip - c;
+      let mut max_l = n - ip;
+      if max_l > MAX_MATCH {
+        max_l = MAX_MATCH;
+      }
+      let mut mlen = 0;
+      while mlen < max_l && src[c + mlen] == src[ip + mlen] {
+        mlen += 1;
+      }
+      if mlen >= 4 {
+        best_len = mlen;
+        best_dist = dist;
+      }
+    }
+
+    if best_len >= 4 {
+      emit_literals(src, lit_start, ip, dst);
+      dst.push((128 + (best_len - 4)) as u8);
+      dst.push((best_dist & 0xFF) as u8);
+      dst.push(((best_dist >> 8) & 0xFF) as u8);
+      let next_ip = ip + best_len;
+      let mut cur = ip + 1;
+      while cur < next_ip && cur + 4 <= n {
+        ht[hash4(load_u32_le(src, cur))] = cur as u32;
+        cur += 1;
+      }
+      ip = next_ip;
+      lit_start = ip;
+    } else {
+      ip += 1;
+    }
+  }
+  emit_literals(src, lit_start, n, dst);
+  return dst.len();
+}
+
+fn lz77_decompress(src : &Vec<u8>, comp_len : i32, dst : &mut Vec<u8>) -> i32 {
+  let mut ip = 0;
+  while ip < comp_len {
+    let tag = src[ip];
+    ip += 1;
+    if tag < 128u8 {
+      let len = i32::from(tag) + 1;
+      for k in 0..len {
+        dst.push(src[ip + k]);
+      }
+      ip += len;
+    } else {
+      let len = i32::from(tag - 128u8) + 4;
+      let dist = i32::from(src[ip]) | (i32::from(src[ip + 1]) << 8);
+      ip += 2;
+      let match_pos = dst.len() - dist;
+      for k in 0..len {
+        let b = dst[match_pos + k];
+        dst.push(b);
+      }
+    }
+  }
+  return dst.len();
+}
+
+fn main() -> i32 {
+  let phrase = "GET /api/v2/telemetry/frame?engine=bitters&shader=spirv16&pass=deferred HTTP/1.1\n";
+  let pbytes = String::from_literal(phrase).to_bytes();
+  let plen = pbytes.len();
+  let mut src = Vec<u8>::with_capacity(CORPUS_LEN);
+  let mut rng : u64 = 0x123456789ABCDEF0u64;
+  let mut pos = 0;
+  while pos < CORPUS_LEN {
+    rng += 0x9E3779B97F4A7C15u64;
+    let mut z = rng;
+    z = (z ^ (z >> 30u64)) * 0xBF58476D1CE4E5B9u64;
+    z = (z ^ (z >> 27u64)) * 0x94D049BB133111EBu64;
+    z = z ^ (z >> 31u64);
+    if (z & 3u64) != 0u64 {
+      let mut take = CORPUS_LEN - pos;
+      if take > plen {
+        take = plen;
+      }
+      for k in 0..take {
+        src.push(pbytes[k]);
+      }
+      if take > 12 {
+        src[pos + 11] = (48u64 + ((z >> 4u64) & 7u64)) as u8;
+      }
+      pos += take;
+    } else {
+      let mut run = 8 + ((z >> 8u64) & 15u64) as i32;
+      if run > CORPUS_LEN - pos {
+        run = CORPUS_LEN - pos;
+      }
+      for k in 0..run {
+        let shift = ((k & 7) * 8) as u64;
+        src.push((((z >> shift) ^ ((pos + k) as u64)) & 0xFFu64) as u8);
+      }
+      pos += run;
+    }
+  }
+
+  let mut comp = Vec<u8>::with_capacity(CORPUS_LEN + CORPUS_LEN / 32 + 64);
+  let comp_len = lz77_compress(&src, CORPUS_LEN, &mut comp);
+  let mut dec = Vec<u8>::with_capacity(CORPUS_LEN);
+  let dec_len = lz77_decompress(&comp, comp_len, &mut dec);
+  if dec_len != CORPUS_LEN {
+    panic("lz77: length mismatch");
+  }
+  for i in 0..CORPUS_LEN {
+    if src[i] != dec[i] {
+      panic("lz77: data mismatch");
+    }
+  }
+
+  let mut h : u64 = 14695981039346656037u64;
+  for i in 0..CORPUS_LEN {
+    h = (h ^ u64::from(dec[i])) * 1099511628211u64;
+  }
+  println!("RESULT={}:{}", comp_len, h);
+  return 0;
+}
