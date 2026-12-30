@@ -10,10 +10,8 @@ import std::vec;
 // Rows r0 .. r0+rows-1 of A * B, row after row.
 fn mul_rows(a : &Vec<f64>, b : &Vec<f64>, r0 : i32, rows : i32) -> Vec<f64> {
   let n : i32 = 1024;
-  let mut c = Vec<f64>::with_capacity(rows * n);
-  for _i in 0..rows * n {
-    c.push(0.0f64);
-  }
+  // All-zero bytes are 0.0, a valid f64.
+  let mut c = unsafe { Vec<f64>::zeroed(rows * n) };
   for ii in 0..rows {
     let ai = (r0 + ii) * n;
     let ci = ii * n;
@@ -41,12 +39,15 @@ fn round_scaled(v : f64) -> i64 {
 fn main() -> i32 {
   let n : i32 = 1024;
   let threads : i32 = 16;
-  let mut a = Vec<f64>::with_capacity(n * n);
-  let mut b = Vec<f64>::with_capacity(n * n);
+  // All-zero bytes are 0.0, a valid f64.
+  let mut a = unsafe { Vec<f64>::zeroed(n * n) };
+  let mut b = unsafe { Vec<f64>::zeroed(n * n) };
   for i in 0..n {
+    let mut ra = a.slice_mut(i * n, i * n + n);
+    let mut rb = b.slice_mut(i * n, i * n + n);
     for j in 0..n {
-      a.push((f64::from((i * 131 + j * 17) % 1024) - 512.0) / 512.0);
-      b.push((f64::from((i * 37 + j * 97) % 1024) - 512.0) / 512.0);
+      ra[j] = (f64::from((i * 131 + j * 17) % 1024) - 512.0) / 512.0;
+      rb[j] = (f64::from((i * 37 + j * 97) % 1024) - 512.0) / 512.0;
     }
   }
   let rows_per = n / threads;
