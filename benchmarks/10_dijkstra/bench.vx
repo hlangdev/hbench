@@ -60,11 +60,7 @@ fn heap_pop(h : &mut Vec<HeapItem>) -> HeapItem {
           break;
         }
         let r = l + 1;
-        let mut c = l;
-        if r < n {
-          // The same choice as `if d[r].dist < d[l].dist { c = r }`, without a branch.
-          c = l + ((d[r].dist < d[l].dist) as i64);
-        }
+        let c = if r < n && d[r].dist < d[l].dist { r } else { l };
         let hc = d[c];
         if last.dist <= hc.dist {
           break;
