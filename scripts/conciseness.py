@@ -44,11 +44,12 @@ COMMENT_STYLE: dict[str, dict] = {
     "php":   {"line": ["//", "#"], "block": [("/*", "*/")], "nested": False},
     "fire":  {"line": ["--"], "block": [], "nested": False},
     "koru":  {"line": ["//"], "block": [], "nested": False},
+    "vx":    {"line": ["//"], "block": [], "nested": False},
 }
 
 DEFAULT_ORDER = [
     "c", "cpp", "zig", "rs", "d", "v", "go", "cs", "scala",
-    "h", "hv", "aln", "metl", "swt", "blood", "ocaml", "rb", "php", "fire", "koru",
+    "h", "hv", "aln", "metl", "swt", "blood", "ocaml", "rb", "php", "fire", "koru", "vx",
 ]
 
 TOKEN_RE = re.compile(

@@ -30,7 +30,7 @@ import chart as bench_chart  # noqa: E402
 
 DEFAULT_LANGS = [
     "c", "cpp", "zig", "rs", "d", "v", "go", "cs", "scala",
-    "h", "hv", "aln", "metl", "swt", "blood", "ocaml", "rb", "php", "fire", "koru",
+    "h", "hv", "aln", "metl", "swt", "blood", "ocaml", "rb", "php", "fire", "koru", "vx",
 ]
 
 RSS_PROBE_C = r"""#define _GNU_SOURCE
