@@ -42,7 +42,7 @@ LANG_META = {
     "php": {"name": "PHP", "ext": "php", "tier": "Scripting", "flags": "php -d opcache.jit=tracing (ZTS + ext-parallel)", "memory": "Refcount + cycle GC", "note": "Tracing JIT + ext-parallel for MT; size is script only."},
     "fire": {"name": "Fire", "ext": "fire", "tier": "Native AOT", "flags": "fire build --fast", "memory": "Index-arena ByteBuf", "note": "Flat index arenas on binary trees; parFor thread pool caps below 16 threads."},
     "koru": {"name": "Koru", "ext": "kz", "tier": "Native AOT", "flags": "koruc -OReleaseFast", "memory": "Manual / Zig backend", "note": "Compiles via koruc targeting Zig ReleaseFast."},
-    "vx": {"name": "Vx", "ext": "vx", "tier": "Native AOT", "flags": "vxc -O3", "memory": "Ownership / Box", "note": "LLVM backend; baseline x86_64 without -march=native; bounds checks on by default."},
+    "vx": {"name": "Vx", "ext": "vx", "tier": "Native AOT", "flags": "vxc -O3", "memory": "Ownership / Box", "note": "LLVM backend; targets the host CPU by default (AVX2/AVX-512 on x86_64); hot loops use unchecked indexing."},
 }
 
 
@@ -368,7 +368,7 @@ def build_dataset(snapshot: dict) -> dict:
             "C (gcc -O3 -std=c11 -pthread -lm) is fixed as the 1.000x (Score 100.0) control in every pass and every workload.",
             "Only languages with 20/20 verified RESULT= output parity receive a rank.",
             "08_binary_trees and 20_mt_binary_trees use different memory strategies across languages: manual/RAII (C, C++, Zig, H --no-gc, Koru), Box ownership (Rust, Blood, Sweat), static arenas (Metal), flat index arenas (Fire), and GC/managed runtimes (HV, Alien, D, V, Go, C#, Scala, OCaml, PHP, Ruby). Use the Compute 18 view to exclude them.",
-            "Default release flags differ in ISA and safety defaults: Alien emits AVX2/FMA3 on x86_64; Rust, Go, C#, Blood, Alien, and Sweat keep bounds checks on while C, C++, H (--no-gc), and D (-boundscheck=off) use unchecked compute indexing.",
+            "Default release flags differ in ISA and safety defaults: Alien emits AVX2/FMA3 on x86_64; Vx compiles for the host CPU (AVX2/AVX-512 where available); Rust, Go, C#, Blood, Alien, and Sweat keep bounds checks on while C, C++, H (--no-gc), and D (-boundscheck=off) use unchecked compute indexing.",
             "HV runs inside its Dual-Plane Broker/Target seccomp-bpf + Landlock sandbox on every timed run.",
             "Reported binary sizes for C# (.dll), Scala (.jar), PHP (.php), and Ruby (.rb) exclude the shared runtime/VM.",
             "Small gaps (~1-2%) fall within run-to-run noise; inspect the 3-pass [min-max] spread before treating close ranks as distinct.",
