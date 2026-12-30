@@ -1,0 +1,51 @@
+// Dense 512x512 f64 matrix multiply in i-k-j order, then the trace and a strided sample sum.
+import core::convert;
+import std::string;
+import std::vec;
+
+fn round_scaled(v : f64) -> i64 {
+  let mut r : f64 = 0.5;
+  if v < 0.0 {
+    r = -0.5;
+  }
+  return (v * 1000000.0 + r) as i64;
+}
+
+fn main() -> i32 {
+  let n : i32 = 512;
+  let nn = n * n;
+  let mut a = Vec<f64>::with_capacity(nn);
+  let mut b = Vec<f64>::with_capacity(nn);
+  let mut c = Vec<f64>::with_capacity(nn);
+  for i in 0..n {
+    for j in 0..n {
+      a.push((f64::from((i * 131 + j * 17) % 1024) - 512.0) / 512.0);
+      b.push((f64::from((i * 37 + j * 97) % 1024) - 512.0) / 512.0);
+      c.push(0.0);
+    }
+  }
+
+  for i in 0..n {
+    for k in 0..n {
+      let aik = a[i * n + k];
+      let bk = k * n;
+      let ci = i * n;
+      for j in 0..n {
+        c[ci + j] += aik * b[bk + j];
+      }
+    }
+  }
+
+  let mut trace : f64 = 0.0;
+  for i in 0..n {
+    trace += c[i * n + i];
+  }
+  let mut sample : f64 = 0.0;
+  let mut idx = 0;
+  while idx < nn {
+    sample += c[idx];
+    idx += 7;
+  }
+  println!("RESULT={}:{}", round_scaled(trace), round_scaled(sample));
+  return 0;
+}
