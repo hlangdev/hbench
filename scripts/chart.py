@@ -37,6 +37,7 @@ LANG_PRETTY = {
     "swt": "Sweat",
     "fire": "Fire",
     "koru": "Koru",
+    "vx": "Vx",
 }
 
 LANG_HEX = {
@@ -60,6 +61,7 @@ LANG_HEX = {
     "Sweat": "#b8cc4a",
     "Fire": "#f97316",
     "Koru": "#14b8a6",
+    "Vx": "#c084fc",
 }
 
 

@@ -107,3 +107,8 @@ with or endorsed by them.
     - Owner: Koru Language authors (`korulang/koru`)
     - Source: https://github.com/korulang/koru/blob/main/visual/avatar.svg
     - Usage: Official Koru language avatar used for nominative identification.
+
+21. Vx (`site/public/logos/vx.svg`)
+    - Owner: Vx Project authors (`vx-lang/Vx`)
+    - Source: https://github.com/vx-lang/Vx/blob/main/www/favicon.svg
+    - License: Apache-2.0 WITH LLVM-exception.

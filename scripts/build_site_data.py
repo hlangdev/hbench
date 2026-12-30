@@ -42,6 +42,7 @@ LANG_META = {
     "php": {"name": "PHP", "ext": "php", "tier": "Scripting", "flags": "php -d opcache.jit=tracing (ZTS + ext-parallel)", "memory": "Refcount + cycle GC", "note": "Tracing JIT + ext-parallel for MT; size is script only."},
     "fire": {"name": "Fire", "ext": "fire", "tier": "Native AOT", "flags": "fire build --fast", "memory": "Index-arena ByteBuf", "note": "Flat index arenas on binary trees; parFor thread pool caps below 16 threads."},
     "koru": {"name": "Koru", "ext": "kz", "tier": "Native AOT", "flags": "koruc -OReleaseFast", "memory": "Manual / Zig backend", "note": "Compiles via koruc targeting Zig ReleaseFast."},
+    "vx": {"name": "Vx", "ext": "vx", "tier": "Native AOT", "flags": "vxc -O3", "memory": "Ownership / Box", "note": "LLVM backend; baseline x86_64 without -march=native; bounds checks on by default."},
 }
 
 
