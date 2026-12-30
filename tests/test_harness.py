@@ -237,6 +237,50 @@ class TestHbenchHarness(unittest.TestCase):
         self.assertIn("parity   : OK (RESULT=5761455:17422162)", proc.stdout)
         self.assertIn("parity   : OK (RESULT=2000000:148533203)", proc.stdout)
 
+    def test_vx_toolchain_honors_environment_overrides(self) -> None:
+        env = {
+            "VX_ROOT": "/opt/vx",
+            "VXC": "/opt/vx/bin/vxc",
+            "VX_RUNTIME": "/opt/vx/lib",
+            "VX_LLVM_BIN": "/opt/llvm/bin",
+            "PATH": "/usr/bin",
+        }
+        with patch.dict(os.environ, env, clear=True):
+            vx = bench_run.vx_toolchain()
+        self.assertEqual(vx["root"], "/opt/vx")
+        self.assertEqual(vx["vxc"], "/opt/vx/bin/vxc")
+        self.assertEqual(vx["runtime"], "/opt/vx/lib/libvx_std_core.a")
+        self.assertEqual(vx["path"], f"/opt/llvm/bin{os.pathsep}/usr/bin")
+        specs = bench_run.get_lang_specs("gcc")
+        self.assertEqual(specs["vx"]["ext"], "vx")
+        self.assertEqual(specs["vx"]["label"], "Vx (vxc)")
+
+    def test_run_py_check_only_with_vx(self) -> None:
+        vxc = bench_run.vx_toolchain()["vxc"]
+        if not (shutil.which(vxc) or os.access(vxc, os.X_OK)):
+            self.skipTest("requires vxc (on PATH, VXC, or VX_ROOT/target/release/vxc)")
+        proc = subprocess.run(
+            [
+                sys.executable,
+                str(SCRIPTS_DIR / "run.py"),
+                "--langs",
+                "c,vx",
+                "--only",
+                "01_sieve",
+                "--only",
+                "17_mt_matmul",
+                "--check-only",
+            ],
+            cwd=ROOT,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + "\n" + proc.stderr)
+        self.assertIn("parity   : OK (RESULT=5761455:17422162)", proc.stdout)
+        self.assertIn("parity   : OK (RESULT=2000000:148533203)", proc.stdout)
+
     def test_run_py_check_only_with_cpp_scala_ocaml_rb_php(self) -> None:
         langs = ["c"]
         if shutil.which("g++"):

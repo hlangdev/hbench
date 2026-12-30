@@ -93,6 +93,8 @@ def lang_pretty_name(code: String) -> String
     return "Fire"
   elsif code == "koru"
     return "Koru"
+  elsif code == "vx"
+    return "Vx"
   end
   code
 end
@@ -138,6 +140,8 @@ def lang_hex_color(name: String) -> String
     return "#f97316"
   elsif name == "Koru"
     return "#14b8a6"
+  elsif name == "Vx"
+    return "#c084fc"
   end
   "#73b3e6"
 end

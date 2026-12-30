@@ -326,6 +326,8 @@ def lang_tool(lang: String, cc: String) -> String
     return "fire"
   elsif lang == "koru"
     return "koruc"
+  elsif lang == "vx"
+    return "vxc"
   end
   ""
 end
@@ -384,6 +386,8 @@ def lang_label(lang: String, cc: String) -> String
     return "Fire (fire)"
   elsif lang == "koru"
     return "Koru (koruc)"
+  elsif lang == "vx"
+    return "Vx (vxc)"
   end
   lang
 end
@@ -863,6 +867,18 @@ def fmt_f3(v: F64) -> String
   "#{prefix}#{whole}.#{fstr}"
 end
 
+def vx_build_script(src: String, out_bin: String) -> String
+  script = "h=$(pwd); s='#{src}'; o='#{out_bin}'; "
+  script = script + "case \"$s\" in /*) ;; *) s=\"$h/$s\" ;; esac; case \"$o\" in /*) ;; *) o=\"$h/$o\" ;; esac; "
+  script = script + "r=\"${VX_ROOT:-$HOME/Vx}\"; rt=\"${VX_RUNTIME:-$r/target/release}\"; "
+  script = script + "c=\"${VXC:-}\"; if [ -z \"$c\" ]; then c=$(command -v vxc || echo \"$r/target/release/vxc\"); fi; "
+  script = script + "if [ -n \"${VX_LLVM_BIN:-}\" ]; then PATH=\"$VX_LLVM_BIN:$PATH\"; "
+  script = script + "elif ! command -v llvm-config >/dev/null; then l=$(ls -d /usr/lib/llvm-*/bin 2>/dev/null | sort -V | tail -n 1); "
+  script = script + "if [ -n \"$l\" ]; then PATH=\"$l:$PATH\"; fi; fi; export PATH; "
+  script = script + "cd \"$r\" && \"$c\" -O3 -c \"$s\" -o \"$o.o\" && cc \"$o.o\" \"$rt/libvx_std_core.a\" -lm -lpthread -ldl -o \"$o\""
+  script
+end
+
 def compile_bench_lang_timed(lang: String, cc: String, src: String, out_bin: String, dn: DotnetInfo, out_ms: Ptr[F64]) -> Bool
   out_ms.* = 0.0
   prog = lang_tool(lang, cc)
@@ -1042,6 +1058,11 @@ def compile_bench_lang_timed(lang: String, cc: String, src: String, out_bin: Str
     prog = "sh"
     argv.push("-c")
     argv.push("cd '#{stage_dir}' && koruc -OReleaseFast bench.kz && cp a.out '#{out_bin}' && chmod +x '#{out_bin}'")
+  elsif lang == "vx"
+    # vxc compiles from the Vx checkout (VX_ROOT, default ~/Vx) and needs llvm-config on PATH.
+    prog = "sh"
+    argv.push("-c")
+    argv.push(vx_build_script(src, out_bin))
   else
     process.eputs("  [#{lang}] unsupported language")
     return false

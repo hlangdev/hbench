@@ -27,6 +27,8 @@ def test_gui_state_and_formatting() -> Void
   test.assert_eq_str(gui.lang_short_code(16), "Rb", "short code 16")
   test.assert_eq_str(gui.lang_short_code(17), "PHP", "short code 17")
   test.assert_eq_str(gui.lang_short_code(18), "Fire", "short code 18")
+  test.assert_eq_str(gui.lang_short_code(19), "Koru", "short code 19")
+  test.assert_eq_str(gui.lang_short_code(20), "Vx", "short code 20")
 
   root = lev.resolve_hbench_root("")
   ds = lev.compute_dataset(root)
