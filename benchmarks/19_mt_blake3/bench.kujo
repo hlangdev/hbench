@@ -1,0 +1,267 @@
+const IV := [
+    1779033703, 3144134277, 1013904242, 2773480762,
+    1359893119, 2600822924, 528734635, 1541459225
+]
+
+# Each row stores one KiB so no range allocation exceeds the VM limit.
+func make_input(n) {
+    mut rows := range(0, n / 1024)
+    mut i := 0
+    while i < n {
+        mut row := range(0, 1024)
+        mut j := 0
+        while j < 1024 {
+            row[j] = bit_xor(i * 31 + 17, i / 128) % 256
+            i += 1
+            j += 1
+        }
+        rows[(i / 1024) - 1] = row
+    }
+    return rows
+}
+
+func digest_hex(bytes) {
+    let digits := "0123456789abcdef"
+    mut result := ""
+    for octet in bytes {
+        result += digits[octet / 16] + digits[octet % 16]
+    }
+    return result
+}
+
+# Seven rounds of four columns and four diagonals. Each G mixes local
+# registers, rotating unsigned words by 16, 12, 8 and 7 bits.
+func compress(cv, words, counter, flags) {
+    mut s0 := cv[0]
+    mut s1 := cv[1]
+    mut s2 := cv[2]
+    mut s3 := cv[3]
+    mut s4 := cv[4]
+    mut s5 := cv[5]
+    mut s6 := cv[6]
+    mut s7 := cv[7]
+    mut s8 := IV[0]
+    mut s9 := IV[1]
+    mut s10 := IV[2]
+    mut s11 := IV[3]
+    mut s12 := counter % 4294967296
+    mut s13 := counter / 4294967296
+    mut s14 := 64
+    mut s15 := flags
+    mut m := words
+    mut t := 0
+    mut r := 0
+    while r < 7 {
+        s0 = (s0 + s4 + m[0]) % 4294967296
+        t = bit_xor(s12, s0)
+        s12 = t / 65536 + (t % 65536) * 65536
+        s8 = (s8 + s12) % 4294967296
+        t = bit_xor(s4, s8)
+        s4 = t / 4096 + (t % 4096) * 1048576
+        s0 = (s0 + s4 + m[1]) % 4294967296
+        t = bit_xor(s12, s0)
+        s12 = t / 256 + (t % 256) * 16777216
+        s8 = (s8 + s12) % 4294967296
+        t = bit_xor(s4, s8)
+        s4 = t / 128 + (t % 128) * 33554432
+
+        s1 = (s1 + s5 + m[2]) % 4294967296
+        t = bit_xor(s13, s1)
+        s13 = t / 65536 + (t % 65536) * 65536
+        s9 = (s9 + s13) % 4294967296
+        t = bit_xor(s5, s9)
+        s5 = t / 4096 + (t % 4096) * 1048576
+        s1 = (s1 + s5 + m[3]) % 4294967296
+        t = bit_xor(s13, s1)
+        s13 = t / 256 + (t % 256) * 16777216
+        s9 = (s9 + s13) % 4294967296
+        t = bit_xor(s5, s9)
+        s5 = t / 128 + (t % 128) * 33554432
+
+        s2 = (s2 + s6 + m[4]) % 4294967296
+        t = bit_xor(s14, s2)
+        s14 = t / 65536 + (t % 65536) * 65536
+        s10 = (s10 + s14) % 4294967296
+        t = bit_xor(s6, s10)
+        s6 = t / 4096 + (t % 4096) * 1048576
+        s2 = (s2 + s6 + m[5]) % 4294967296
+        t = bit_xor(s14, s2)
+        s14 = t / 256 + (t % 256) * 16777216
+        s10 = (s10 + s14) % 4294967296
+        t = bit_xor(s6, s10)
+        s6 = t / 128 + (t % 128) * 33554432
+
+        s3 = (s3 + s7 + m[6]) % 4294967296
+        t = bit_xor(s15, s3)
+        s15 = t / 65536 + (t % 65536) * 65536
+        s11 = (s11 + s15) % 4294967296
+        t = bit_xor(s7, s11)
+        s7 = t / 4096 + (t % 4096) * 1048576
+        s3 = (s3 + s7 + m[7]) % 4294967296
+        t = bit_xor(s15, s3)
+        s15 = t / 256 + (t % 256) * 16777216
+        s11 = (s11 + s15) % 4294967296
+        t = bit_xor(s7, s11)
+        s7 = t / 128 + (t % 128) * 33554432
+
+        s0 = (s0 + s5 + m[8]) % 4294967296
+        t = bit_xor(s15, s0)
+        s15 = t / 65536 + (t % 65536) * 65536
+        s10 = (s10 + s15) % 4294967296
+        t = bit_xor(s5, s10)
+        s5 = t / 4096 + (t % 4096) * 1048576
+        s0 = (s0 + s5 + m[9]) % 4294967296
+        t = bit_xor(s15, s0)
+        s15 = t / 256 + (t % 256) * 16777216
+        s10 = (s10 + s15) % 4294967296
+        t = bit_xor(s5, s10)
+        s5 = t / 128 + (t % 128) * 33554432
+
+        s1 = (s1 + s6 + m[10]) % 4294967296
+        t = bit_xor(s12, s1)
+        s12 = t / 65536 + (t % 65536) * 65536
+        s11 = (s11 + s12) % 4294967296
+        t = bit_xor(s6, s11)
+        s6 = t / 4096 + (t % 4096) * 1048576
+        s1 = (s1 + s6 + m[11]) % 4294967296
+        t = bit_xor(s12, s1)
+        s12 = t / 256 + (t % 256) * 16777216
+        s11 = (s11 + s12) % 4294967296
+        t = bit_xor(s6, s11)
+        s6 = t / 128 + (t % 128) * 33554432
+
+        s2 = (s2 + s7 + m[12]) % 4294967296
+        t = bit_xor(s13, s2)
+        s13 = t / 65536 + (t % 65536) * 65536
+        s8 = (s8 + s13) % 4294967296
+        t = bit_xor(s7, s8)
+        s7 = t / 4096 + (t % 4096) * 1048576
+        s2 = (s2 + s7 + m[13]) % 4294967296
+        t = bit_xor(s13, s2)
+        s13 = t / 256 + (t % 256) * 16777216
+        s8 = (s8 + s13) % 4294967296
+        t = bit_xor(s7, s8)
+        s7 = t / 128 + (t % 128) * 33554432
+
+        s3 = (s3 + s4 + m[14]) % 4294967296
+        t = bit_xor(s14, s3)
+        s14 = t / 65536 + (t % 65536) * 65536
+        s9 = (s9 + s14) % 4294967296
+        t = bit_xor(s4, s9)
+        s4 = t / 4096 + (t % 4096) * 1048576
+        s3 = (s3 + s4 + m[15]) % 4294967296
+        t = bit_xor(s14, s3)
+        s14 = t / 256 + (t % 256) * 16777216
+        s9 = (s9 + s14) % 4294967296
+        t = bit_xor(s4, s9)
+        s4 = t / 128 + (t % 128) * 33554432
+
+        if r < 6 {
+            m = [
+                m[2], m[6], m[3], m[10], m[7], m[0], m[4], m[13],
+                m[1], m[11], m[12], m[5], m[9], m[14], m[15], m[8]
+            ]
+        }
+        r += 1
+    }
+    return [
+        bit_xor(s0, s8), bit_xor(s1, s9), bit_xor(s2, s10), bit_xor(s3, s11),
+        bit_xor(s4, s12), bit_xor(s5, s13), bit_xor(s6, s14), bit_xor(s7, s15),
+        bit_xor(s8, cv[0]), bit_xor(s9, cv[1]), bit_xor(s10, cv[2]), bit_xor(s11, cv[3]),
+        bit_xor(s12, cv[4]), bit_xor(s13, cv[5]), bit_xor(s14, cv[6]), bit_xor(s15, cv[7])
+    ]
+}
+
+func hash_chunk(chunk, counter) {
+    mut cv := IV
+    mut words := range(0, 16)
+    mut pos := 0
+    while pos < 1024 {
+        mut flags := 0
+        if pos == 0 { flags = 1 }
+        if pos == 960 { flags = 2 }
+        mut i := 0
+        while i < 16 {
+            words[i] = chunk[pos] + 256 * chunk[pos + 1] + 65536 * chunk[pos + 2] + 16777216 * chunk[pos + 3]
+            i += 1
+            pos += 4
+        }
+        cv = compress(cv, words, counter, flags)
+    }
+    return slice(cv, 0, 8)
+}
+
+func hash_tree(buf, repetitions, base_counter) {
+    mut stack := range(0, 32)
+    mut depth := 0
+    mut count := 0
+    let limit := len(buf) * repetitions
+    while count < limit {
+        mut cv := hash_chunk(buf[count % len(buf)], base_counter + count)
+        count += 1
+        mut total := count
+        while total % 2 == 0 {
+            depth -= 1
+            let words := [...stack[depth], ...cv]
+            mut flags := 4
+            # Match bench.c's root test on the shifting merge counter.
+            if total == limit && depth == 0 { flags += 8 }
+            cv = slice(compress(IV, words, 0, flags), 0, 8)
+            total = total / 2
+        }
+        stack[depth] = cv
+        depth += 1
+    }
+    mut digest := []
+    for word in stack[0] {
+        digest = push(digest, word % 256)
+        digest = push(digest, (word / 256) % 256)
+        digest = push(digest, (word / 65536) % 256)
+        digest = push(digest, word / 16777216)
+    }
+    return digest
+}
+
+const THREADS := 16
+const TASKS := 64
+let input_buf := make_input(4194304)
+
+func worker(tid) {
+    mut results := []
+    mut task := tid
+    while task < TASKS {
+        results = push(results, hash_tree(input_buf, 1, task * len(input_buf)))
+        task += THREADS
+    }
+    return results
+}
+
+func unsigned_decimal(value) {
+    # Divide the unsigned half-word by five to extract all but the last digit.
+    let half := bit_and(bit_shr(value, 1), 9223372036854775807)
+    let prefix := half / 5
+    let digit := (half % 5) * 2 + bit_and(value, 1)
+    if prefix == 0 { return "${digit}" }
+    return "${prefix}${digit}"
+}
+
+let parts := promise_wait(parallel_map(range(0, THREADS), worker, THREADS))
+mut combined := range(0, 32)
+mut fnv := -3750763034362895579
+for task in range(0, TASKS) {
+    let digest := parts[task % THREADS][task / THREADS]
+    mut k := 0
+    while k < 32 {
+        let octet := digest[k]
+        if task == 0 {
+            combined[k] = octet
+        } else {
+            combined[k] = bit_xor(combined[k], octet)
+        }
+        fnv = wrapping_mul(bit_xor(fnv, octet), 1099511628211)
+        k += 1
+    }
+}
+let result := digest_hex(combined)
+let checksum := unsigned_decimal(fnv)
+print("RESULT=${result}:${checksum}")

@@ -1,0 +1,72 @@
+# Format a wrapped i64 as unsigned decimal without converting to floating point.
+func unsigned_decimal(value) {
+    let half := bit_and(bit_shr(value, 1), 9223372036854775807)
+    let prefix := half / 5
+    let digit := (half % 5) * 2 + bit_and(value, 1)
+    if prefix == 0 { return "${digit}" }
+    return "${prefix}${digit}"
+}
+
+func worker(tid) {
+    let width := 4096
+    let height := 4096
+    let max_iter := 256
+    let inv_w := 2.0 / width
+    let inv_h := 2.0 / height
+    # Each worker owns the packed bytes for every sixteenth row.
+    mut image := range(0, (width / 8) * (height / 16))
+    mut offset := 0
+    mut inside := 0
+    mut iters := 0
+    mut hash := 0
+    mut y := tid
+    while y < height {
+        # FNV-1a offset basis and golden-ratio multiplier as signed i64.
+        mut row_hash := bit_xor(-3750763034362895579, wrapping_mul(y + 1, -7046029254386353131))
+        let ci := y * inv_h - 1.0
+        mut packed := 0
+        mut x := 0
+        while x < width {
+            let cr := x * inv_w - 1.5
+            mut zr := 0.0
+            mut zi := 0.0
+            mut iter := 0
+            while iter < max_iter {
+                let zr2 := zr * zr
+                let zi2 := zi * zi
+                if zr2 + zi2 > 4.0 { break }
+                zi = 2.0 * zr * zi + ci
+                zr = zr2 - zi2 + cr
+                iter += 1
+            }
+            iters += iter
+            packed *= 2
+            if iter == max_iter {
+                packed += 1
+                inside += 1
+            }
+            if x % 8 == 7 {
+                image[offset] = packed
+                row_hash = wrapping_mul(bit_xor(row_hash, packed), 1099511628211)
+                offset += 1
+                packed = 0
+            }
+            x += 1
+        }
+        hash = bit_xor(hash, row_hash)
+        y += 16
+    }
+    return [inside, iters, hash]
+}
+
+let parts := promise_wait(parallel_map(range(0, 16), worker, 16))
+mut inside := 0
+mut iters := 0
+mut hash := 0
+for part in parts {
+    inside += part[0]
+    iters += part[1]
+    hash = bit_xor(hash, part[2])
+}
+let checksum := unsigned_decimal(hash)
+print("RESULT=${inside}:${iters}:${checksum}")
