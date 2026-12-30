@@ -1,0 +1,117 @@
+# SplitMix64. Mask the sign extension of Kujo's arithmetic shifts.
+func mix(z) {
+    let a := wrapping_mul(bit_xor(z, bit_and(bit_shr(z, 30), 17179869183)), -4658895280553007687)
+    let b := wrapping_mul(bit_xor(a, bit_and(bit_shr(a, 27), 137438953471)), -7723592293110705685)
+    return bit_xor(b, bit_and(bit_shr(b, 31), 8589934591))
+}
+
+func unsigned_text(x) {
+    if x >= 0 { return str(x) }
+    # Divide the unsigned value by two before decimal conversion.
+    let half := bit_and(bit_shr(x, 1), 9223372036854775807)
+    return str(half / 5) + str((half % 5) * 2 + bit_and(x, 1))
+}
+
+func run_sort(n) {
+    mut state := 1311768467463790320
+    let sign := bit_shl(1, 63)
+    mut a := []
+    mut index := 0
+    while index < n {
+        state = wrapping_add(state, -7046029254386353131)
+        # Flipping bit 63 makes signed comparisons follow unsigned order.
+        a = push(a, bit_xor(mix(state), sign))
+        index += 1
+    }
+
+    mut stack_lo := range(0, 128)
+    mut stack_hi := range(0, 128)
+    stack_lo[0] = 0
+    stack_hi[0] = n - 1
+    mut sp := 1
+    while sp > 0 {
+        sp -= 1
+        mut lo := stack_lo[sp]
+        mut hi := stack_hi[sp]
+
+        while hi > lo {
+            if hi - lo <= 16 {
+                mut pos := lo + 1
+                while pos <= hi {
+                    let key := a[pos]
+                    mut cursor := pos
+                    while cursor > lo && a[cursor - 1] > key {
+                        a[cursor] = a[cursor - 1]
+                        cursor -= 1
+                    }
+                    a[cursor] = key
+                    pos += 1
+                }
+                break
+            }
+
+            let mid := lo + (hi - lo) / 2
+            if a[mid] < a[lo] {
+                let temp := a[lo]
+                a[lo] = a[mid]
+                a[mid] = temp
+            }
+            if a[hi] < a[lo] {
+                let temp := a[lo]
+                a[lo] = a[hi]
+                a[hi] = temp
+            }
+            if a[hi] < a[mid] {
+                let temp := a[mid]
+                a[mid] = a[hi]
+                a[hi] = temp
+            }
+
+            let pivot := a[mid]
+            mut i := lo
+            mut j := hi
+            while true {
+                while a[i] < pivot { i += 1 }
+                while a[j] > pivot { j -= 1 }
+                if i >= j { break }
+                let temp := a[i]
+                a[i] = a[j]
+                a[j] = temp
+                i += 1
+                j -= 1
+            }
+
+            if j - lo < hi - (j + 1) {
+                if j + 1 < hi {
+                    stack_lo[sp] = j + 1
+                    stack_hi[sp] = hi
+                    sp += 1
+                }
+                hi = j
+            } else {
+                if lo < j {
+                    stack_lo[sp] = lo
+                    stack_hi[sp] = j
+                    sp += 1
+                }
+                lo = j + 1
+            }
+        }
+    }
+
+    mut ok := 1
+    index = 1
+    while index < n {
+        if a[index - 1] > a[index] {
+            ok = 0
+            break
+        }
+        index += 1
+    }
+    let first := unsigned_text(bit_xor(a[0], sign))
+    let middle := unsigned_text(bit_xor(a[n / 2], sign))
+    let last := unsigned_text(bit_xor(a[n - 1], sign))
+    print("RESULT=${ok}:${first}:${middle}:${last}")
+}
+
+run_sort(2000000)

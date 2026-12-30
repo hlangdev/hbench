@@ -1,0 +1,59 @@
+# Format a wrapped i64 as unsigned decimal without converting to floating point.
+func unsigned_decimal(value) {
+    let half := bit_and(bit_shr(value, 1), 9223372036854775807)
+    let prefix := half / 5
+    let digit := (half % 5) * 2 + bit_and(value, 1)
+    if prefix == 0 { return "${digit}" }
+    return "${prefix}${digit}"
+}
+
+func mandelbrot(width, height, max_iter) {
+    let inv_w := 2.0 / width
+    let inv_h := 2.0 / height
+    let size := (width / 8) * height
+    mut image := range(0, size)
+    mut offset := 0
+    mut inside := 0
+    mut y := 0
+    while y < height {
+        let ci := y * inv_h - 1.0
+        mut packed := 0
+        mut x := 0
+        while x < width {
+            let cr := x * inv_w - 1.5
+            mut zr := 0.0
+            mut zi := 0.0
+            mut iter := 0
+            while iter < max_iter {
+                let zr2 := zr * zr
+                let zi2 := zi * zi
+                if zr2 + zi2 > 4.0 { break }
+                zi = 2.0 * zr * zi + ci
+                zr = zr2 - zi2 + cr
+                iter += 1
+            }
+            packed *= 2
+            if iter == max_iter {
+                packed += 1
+                inside += 1
+            }
+            if x % 8 == 7 {
+                image[offset] = packed
+                offset += 1
+                packed = 0
+            }
+            x += 1
+        }
+        y += 1
+    }
+
+    # Signed representation of the FNV-1a offset basis.
+    mut hash := -3750763034362895579
+    for octet in image {
+        hash = wrapping_mul(bit_xor(hash, octet), 1099511628211)
+    }
+    let checksum := unsigned_decimal(hash)
+    print("RESULT=${inside}:${checksum}")
+}
+
+mandelbrot(2048, 2048, 256)

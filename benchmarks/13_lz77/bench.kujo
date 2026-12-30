@@ -1,0 +1,189 @@
+# Allocate exact byte buffers in chunks below repeat's string limit.
+func buffer(n) {
+    mut data := bytes([])
+    mut remaining := n
+    while remaining > 0 {
+        mut chunk := remaining
+        if chunk > 4194304 { chunk = 4194304 }
+        data = concat(data, utf8_encode(repeat(" ", chunk)))
+        remaining -= chunk
+    }
+    return data
+}
+
+func mix(z) {
+    let a := wrapping_mul(bit_xor(z, bit_and(bit_shr(z, 30), 17179869183)), -4658895280553007687)
+    let b := wrapping_mul(bit_xor(a, bit_and(bit_shr(a, 27), 137438953471)), -7723592293110705685)
+    return bit_xor(b, bit_and(bit_shr(b, 31), 8589934591))
+}
+
+func make_corpus(n) {
+    mut src := buffer(n)
+    let phrase := utf8_encode("GET /api/v2/telemetry/frame?engine=bitters&shader=spirv16&pass=deferred HTTP/1.1\n")
+    let plen := len(phrase)
+    mut state := 1311768467463790320
+    mut pos := 0
+    while pos < n {
+        state = wrapping_add(state, -7046029254386353131)
+        let z := mix(state)
+        if bit_and(z, 3) != 0 {
+            mut take := n - pos
+            if take > plen { take = plen }
+            mut k := 0
+            while k < take {
+                src[pos + k] = phrase[k]
+                k += 1
+            }
+            if take > 12 { src[pos + 11] = 48 + bit_and(bit_shr(z, 4), 7) }
+            pos += take
+        } else {
+            mut run_length := 8 + bit_and(bit_shr(z, 8), 15)
+            if run_length > n - pos { run_length = n - pos }
+            mut k := 0
+            while k < run_length {
+                let octet := bit_shr(z, (k % 8) * 8)
+                src[pos + k] = bit_and(bit_xor(octet, pos + k), 255)
+                k += 1
+            }
+            pos += run_length
+        }
+    }
+    return src
+}
+
+func hash4(src, i) {
+    let word := src[i] + src[i + 1] * 256 + src[i + 2] * 65536 + src[i + 3] * 16777216
+    return bit_and(bit_shr(wrapping_mul(word, 2654435761), 16), 65535)
+}
+
+func compress(src, n) {
+    mut dst := buffer(n + n / 32 + 64)
+    mut ht := range(0, 65536)
+    mut i := 0
+    while i < 65536 {
+        ht[i] = -1
+        i += 1
+    }
+
+    mut ip := 0
+    mut op := 0
+    mut literal := 0
+    while ip + 4 <= n {
+        let h := hash4(src, ip)
+        let candidate := ht[h]
+        ht[h] = ip
+        let distance := ip - candidate
+        mut matched := 0
+        if candidate >= 0 && distance > 0 && distance <= 32767 {
+            mut limit := n - ip
+            if limit > 131 { limit = 131 }
+            while matched < limit && src[candidate + matched] == src[ip + matched] {
+                matched += 1
+            }
+        }
+        if matched < 4 {
+            ip += 1
+            continue
+        }
+
+        while literal < ip {
+            mut chunk := ip - literal
+            if chunk > 128 { chunk = 128 }
+            dst[op] = chunk - 1
+            op += 1
+            mut k := 0
+            while k < chunk {
+                dst[op + k] = src[literal + k]
+                k += 1
+            }
+            op += chunk
+            literal += chunk
+        }
+        dst[op] = 128 + matched - 4
+        dst[op + 1] = distance % 256
+        dst[op + 2] = distance / 256
+        op += 3
+
+        let next_ip := ip + matched
+        mut cur := ip + 1
+        while cur < next_ip && cur + 4 <= n {
+            ht[hash4(src, cur)] = cur
+            cur += 1
+        }
+        ip = next_ip
+        literal = ip
+    }
+
+    while literal < n {
+        mut chunk := n - literal
+        if chunk > 128 { chunk = 128 }
+        dst[op] = chunk - 1
+        op += 1
+        mut k := 0
+        while k < chunk {
+            dst[op + k] = src[literal + k]
+            k += 1
+        }
+        op += chunk
+        literal += chunk
+    }
+    return [dst, op]
+}
+
+func decompress(src, compressed_len, n) {
+    mut dst := buffer(n)
+    mut ip := 0
+    mut op := 0
+    while ip < compressed_len {
+        let tag := src[ip]
+        ip += 1
+        if tag < 128 {
+            let count := tag + 1
+            mut k := 0
+            while k < count {
+                dst[op + k] = src[ip + k]
+                k += 1
+            }
+            ip += count
+            op += count
+        } else {
+            let count := tag - 128 + 4
+            let distance := src[ip] + src[ip + 1] * 256
+            ip += 2
+            let start := op - distance
+            mut k := 0
+            while k < count {
+                dst[op + k] = dst[start + k]
+                k += 1
+            }
+            op += count
+        }
+    }
+    assert_equal(op, n)
+    return dst
+}
+
+func unsigned_text(x) {
+    if x >= 0 { return str(x) }
+    let half := bit_and(bit_shr(x, 1), 9223372036854775807)
+    return str(half / 5) + str((half % 5) * 2 + bit_and(x, 1))
+}
+
+func run_lz77(n) {
+    let src := make_corpus(n)
+    let compressed := compress(src, n)
+    let size := compressed[1]
+    let decoded := decompress(compressed[0], size, n)
+    assert_equal(src, decoded)
+
+    mut h := -3750763034362895579
+    mut i := 0
+    while i < n {
+        h = wrapping_mul(bit_xor(h, decoded[i]), 1099511628211)
+        i += 1
+    }
+    let checksum := unsigned_text(h)
+    print("RESULT=${size}:${checksum}")
+}
+
+run_lz77(16 * 1024 * 1024)

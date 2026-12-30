@@ -1,0 +1,107 @@
+func mix64(x) {
+    let z := wrapping_add(x, -7046029254386353131)
+    let a := wrapping_mul(bit_xor(z, bit_and(bit_shr(z, 30), 17179869183)), -4658895280553007687)
+    let b := wrapping_mul(bit_xor(a, bit_and(bit_shr(a, 27), 137438953471)), -7723592293110705685)
+    return bit_xor(b, bit_and(bit_shr(b, 31), 8589934591))
+}
+
+func slots(capacity) {
+    mut result := []
+    mut i := 0
+    while i < capacity {
+        result = push(result, 0)
+        i += 1
+    }
+    return result
+}
+
+# Return the matching key, or the first reusable slot in its probe chain.
+# State 0 is empty, 1 occupied, 2 a tombstone.
+func probe(table_keys, states, mask, key) {
+    mut index := bit_and(mix64(key), mask)
+    mut first_tomb := -1
+    while true {
+        let state := states[index]
+        if state == 0 {
+            if first_tomb >= 0 { return first_tomb }
+            return index
+        }
+        if state == 1 && table_keys[index] == key { return index }
+        if state == 2 && first_tomb < 0 { first_tomb = index }
+        index = bit_and(index + 1, mask)
+    }
+}
+
+func run_hashmap(initial, removed, total) {
+    mut capacity := 16
+    mut table_keys := slots(capacity)
+    mut values := slots(capacity)
+    mut states := utf8_encode(repeat(utf8_decode(bytes([0])), capacity))
+    mut count := 0
+    mut used := 0
+    mut i := 0
+    while i < total {
+        if i == initial {
+            mut j := 0
+            while j < removed {
+                let index := probe(table_keys, states, capacity - 1, mix64(j + 1))
+                if states[index] == 1 {
+                    states[index] = 2
+                    count -= 1
+                }
+                j += 1
+            }
+        }
+
+        if (used + 1) * 10 >= capacity * 7 {
+            let old_keys := table_keys
+            let old_values := values
+            let old_states := states
+            let old_capacity := capacity
+            if count * 2 >= capacity { capacity *= 2 }
+            table_keys = slots(capacity)
+            values = slots(capacity)
+            states = utf8_encode(repeat(utf8_decode(bytes([0])), capacity))
+            count = 0
+            used = 0
+            mut j := 0
+            while j < old_capacity {
+                if old_states[j] == 1 {
+                    let target := probe(table_keys, states, capacity - 1, old_keys[j])
+                    table_keys[target] = old_keys[j]
+                    values[target] = old_values[j]
+                    states[target] = 1
+                    count += 1
+                    used += 1
+                }
+                j += 1
+            }
+        }
+
+        let key := mix64(i + 1)
+        let index := probe(table_keys, states, capacity - 1, key)
+        if states[index] == 0 { used += 1 }
+        if states[index] != 1 {
+            table_keys[index] = key
+            states[index] = 1
+            count += 1
+        }
+        values[index] = i * 3 + 7
+        i += 1
+    }
+
+    mut found := 0
+    mut value_sum := 0
+    i = 0
+    while i < total {
+        let index := probe(table_keys, states, capacity - 1, mix64(i + 1))
+        if states[index] == 1 {
+            found += 1
+            value_sum += values[index]
+        }
+        i += 1
+    }
+    print("RESULT=${count}:${found}:${value_sum}")
+}
+
+run_hashmap(1500000, 500000, 2000000)

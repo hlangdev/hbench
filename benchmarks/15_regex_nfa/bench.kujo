@@ -1,0 +1,145 @@
+# SplitMix64. Mask the sign extension of Kujo's arithmetic shifts.
+func mix(z) {
+    let a := wrapping_mul(bit_xor(z, bit_and(bit_shr(z, 30), 17179869183)), -4658895280553007687)
+    let b := wrapping_mul(bit_xor(a, bit_and(bit_shr(a, 27), 137438953471)), -7723592293110705685)
+    return bit_xor(b, bit_and(bit_shr(b, 31), 8589934591))
+}
+
+func unsigned_text(x) {
+    if x >= 0 { return str(x) }
+    # Divide the unsigned value by two before decimal conversion.
+    let half := bit_and(bit_shr(x, 1), 9223372036854775807)
+    return str(half / 5) + str((half % 5) * 2 + bit_and(x, 1))
+}
+
+# Thompson program for .*(err|warn)[0-9]+:[a-z]+(dx|vk)[0-9a-f]+
+# Rows are [opcode, first, last] with branch targets in the operand slots.
+const char_op := 0
+const interval := 1
+const any_op := 2
+const split_op := 3
+const jump := 4
+const accept := 5
+let program := [
+    [split_op, 3, 1], [any_op], [jump, 0],
+    [split_op, 4, 8], [char_op, 101], [char_op, 114], [char_op, 114], [jump, 12],
+    [char_op, 119], [char_op, 97], [char_op, 114], [char_op, 110],
+    [interval, 48, 57], [split_op, 12, 14], [char_op, 58],
+    [interval, 97, 122], [split_op, 15, 17],
+    [split_op, 18, 21], [char_op, 100], [char_op, 120], [jump, 23],
+    [char_op, 118], [char_op, 107],
+    [split_op, 24, 26], [interval, 48, 57], [jump, 27],
+    [interval, 97, 102], [split_op, 23, 28], [accept]
+]
+
+func matches(line) {
+    mut current := []
+    mut seen := range(0, 29)
+    mut stack := range(0, 64)
+    # Initial epsilon closure, followed by one closure per input byte.
+    mut i := -1
+    while i < 64 {
+        mut following := []
+        mut k := 0
+        mut ch := 0
+        if i < 0 { k = -1 } else { ch = line[i] }
+        while k < len(current) {
+            mut pc := 0
+            if k >= 0 {
+                let s := current[k]
+                let inst := program[s]
+                let op := inst[0]
+                if op == accept { return true }
+                k += 1
+                if op == char_op && ch != inst[1] { continue }
+                if op == interval && (ch < inst[1] || ch > inst[2]) { continue }
+                pc = s + 1
+            } else {
+                k = 0
+            }
+
+            stack[0] = pc
+            mut sp := 1
+            while sp > 0 {
+                sp -= 1
+                let state := stack[sp]
+                # Generations start above every initial value of seen.
+                if seen[state] == i + 30 { continue }
+                seen[state] = i + 30
+                let ins := program[state]
+                if ins[0] == split_op {
+                    stack[sp] = ins[2]
+                    stack[sp + 1] = ins[1]
+                    sp += 2
+                } else if ins[0] == jump {
+                    stack[sp] = ins[1]
+                    sp += 1
+                } else {
+                    following = push(following, state)
+                }
+            }
+        }
+        if len(following) == 0 { return false }
+        current = following
+        i += 1
+    }
+    for state in current {
+        if program[state][0] == accept { return true }
+    }
+    return false
+}
+
+func run_lines(count) {
+    let hex := utf8_encode("0123456789abcdef")
+    mut rng := -3819410108451629448
+    mut hits := 0
+    mut checksum := -3750763034362895579
+    mut line := range(0, 64)
+    mut idx := 0
+    while idx < count {
+        rng = wrapping_add(rng, -7046029254386353131)
+        let r0 := mix(rng)
+        rng = wrapping_add(rng, -7046029254386353131)
+        let r1 := mix(rng)
+        mut i := 0
+        while i < 64 {
+            let value := wrapping_add(r0, i * 7 + idx)
+            mut letter := value % 26
+            # 2^64 mod 26 = 16, 2^64 mod 10 = 6.
+            if value < 0 { letter = (letter + 42) % 26 }
+            line[i] = 97 + letter
+            i += 1
+        }
+        mut pos := bit_and(r0, 31)
+        let kind := bit_and(bit_shr(r0, 8), 7)
+        if kind < 5 {
+            mut prefix := "err"
+            if kind % 2 == 1 { prefix = "warn" }
+            mut digit := r1 % 10
+            if r1 < 0 { digit = (digit + 16) % 10 }
+            let second := bit_and(bit_shr(r1, 4), 1152921504606846975) % 10
+            mut separator := ":"
+            if kind == 4 { separator = "_" }
+            mut suffix := "gl"
+            if bit_and(r1, 3) == 0 { suffix = "dx" }
+            if bit_and(r1, 3) == 1 { suffix = "vk" }
+            let text := utf8_encode("${prefix}${digit}${second}${separator}shd${suffix}")
+            i = 0
+            while i < len(text) {
+                line[pos] = text[i]
+                pos += 1
+                i += 1
+            }
+            line[pos] = hex[bit_and(bit_shr(r1, 8), 15)]
+            line[pos + 1] = hex[bit_and(bit_shr(r1, 12), 15)]
+        }
+        if matches(line) {
+            hits += 1
+            checksum = wrapping_mul(bit_xor(checksum, idx), 1099511628211)
+        }
+        idx += 1
+    }
+    print("RESULT=${hits}:${unsigned_text(checksum)}")
+}
+
+run_lines(400000)

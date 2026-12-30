@@ -1,0 +1,75 @@
+func matrix(n, row_factor, col_factor) {
+    mut rows := range(0, n)
+    mut i := 0
+    while i < n {
+        mut row := range(0, n)
+        mut j := 0
+        while j < n {
+            row[j] = ((i * row_factor + j * col_factor) % 1024 - 512.0) / 512.0
+            j += 1
+        }
+        rows[i] = row
+        i += 1
+    }
+    return rows
+}
+
+func multiply(task) {
+    let a := task[0]
+    let b := task[1]
+    let n := len(a)
+    let start := task[2]
+    let count := task[3]
+    mut rows := range(0, count)
+    mut i := 0
+    while i < count {
+        let ai := a[start + i]
+        mut ci := range(0, n)
+        mut j := 0
+        while j < n {
+            ci[j] = 0.0
+            j += 1
+        }
+        mut k := 0
+        while k < n {
+            let aik := ai[k]
+            let bk := b[k]
+            j = 0
+            while j < n {
+                ci[j] = ci[j] + aik * bk[j]
+                j += 1
+            }
+            k += 1
+        }
+        rows[i] = ci
+        i += 1
+    }
+    return rows
+}
+
+func scaled(value) {
+    if value < 0.0 { return to_int(value * 1000000.0 - 0.5) }
+    return to_int(value * 1000000.0 + 0.5)
+}
+
+func report(c) {
+    let n := len(c)
+    mut trace := 0.0
+    mut sample := 0.0
+    mut i := 0
+    while i < n {
+        trace += c[i][i]
+        i += 1
+    }
+    i = 0
+    while i < n * n {
+        sample += c[to_int(i / n)][i % n]
+        i += 7
+    }
+    print("RESULT=${scaled(trace)}:${scaled(sample)}")
+}
+
+let n := 512
+let a := matrix(n, 131, 17)
+let b := matrix(n, 37, 97)
+report(multiply([a, b, 0, n]))

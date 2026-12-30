@@ -1,0 +1,116 @@
+# SplitMix64 with logical shifts and unsigned remainders.
+func mix(z) {
+    let a := wrapping_mul(bit_xor(z, bit_and(bit_shr(z, 30), 17179869183)), -4658895280553007687)
+    let b := wrapping_mul(bit_xor(a, bit_and(bit_shr(a, 27), 137438953471)), -7723592293110705685)
+    return bit_xor(b, bit_and(bit_shr(b, 31), 8589934591))
+}
+
+func unsigned_mod(x, divisor) {
+    if x >= 0 { return x % divisor }
+    let low := bit_and(x, 9223372036854775807)
+    return (low % divisor + 9223372036854775807 % divisor + 1) % divisor
+}
+
+func shortest_paths(n, degree) {
+    mut state := 1311768467463790320
+    mut targets := []
+    mut weights := []
+    mut u := 0
+    while u < n {
+        targets = push(targets, (u + 1) % n)
+        state = wrapping_add(state, -7046029254386353131)
+        weights = push(weights, unsigned_mod(mix(state), 997) + 1)
+        mut k := 1
+        while k < degree {
+            state = wrapping_add(state, -7046029254386353131)
+            targets = push(targets, unsigned_mod(mix(state), n))
+            state = wrapping_add(state, -7046029254386353131)
+            weights = push(weights, unsigned_mod(mix(state), 997) + 1)
+            k += 1
+        }
+        u += 1
+    }
+
+    mut dist := range(0, n)
+    mut checksum := 0
+    mut max_dist := 0
+    # Parallel arrays store the distance and node for each binary heap slot.
+    mut heap_dist := range(0, 1024)
+    mut heap_node := range(0, 1024)
+    mut capacity := 1024
+    mut src := 0
+    while src < 3 {
+        mut i := 0
+        while i < n {
+            dist[i] = 4611686018427387903
+            i += 1
+        }
+        dist[src] = 0
+        heap_dist[0] = 0
+        heap_node[0] = src
+        mut size := 1
+        while size > 0 {
+            let current := heap_dist[0]
+            let node := heap_node[0]
+            size -= 1
+            if size > 0 {
+                let last_dist := heap_dist[size]
+                let last_node := heap_node[size]
+                i = 0
+                while true {
+                    mut child := 2 * i + 1
+                    if child >= size { break }
+                    let right := child + 1
+                    if right < size && heap_dist[right] < heap_dist[child] {
+                        child = right
+                    }
+                    if last_dist <= heap_dist[child] { break }
+                    heap_dist[i] = heap_dist[child]
+                    heap_node[i] = heap_node[child]
+                    i = child
+                }
+                heap_dist[i] = last_dist
+                heap_node[i] = last_node
+            }
+            if current > dist[node] { continue }
+
+            let base := node * degree
+            mut k := 0
+            while k < degree {
+                let v := targets[base + k]
+                let next_dist := current + weights[base + k]
+                if next_dist < dist[v] {
+                    dist[v] = next_dist
+                    if size == capacity {
+                        heap_dist = concat(heap_dist, range(0, capacity))
+                        heap_node = concat(heap_node, range(0, capacity))
+                        capacity *= 2
+                    }
+                    i = size
+                    size += 1
+                    while i > 0 {
+                        let parent := (i - 1) / 2
+                        if heap_dist[parent] <= next_dist { break }
+                        heap_dist[i] = heap_dist[parent]
+                        heap_node[i] = heap_node[parent]
+                        i = parent
+                    }
+                    heap_dist[i] = next_dist
+                    heap_node[i] = v
+                }
+                k += 1
+            }
+        }
+
+        i = 0
+        while i < n {
+            checksum += dist[i]
+            if dist[i] > max_dist { max_dist = dist[i] }
+            i += 1
+        }
+        src += 1
+    }
+    print("RESULT=${checksum} ${max_dist}")
+}
+
+shortest_paths(200000, 6)

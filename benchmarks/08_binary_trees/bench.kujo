@@ -1,0 +1,29 @@
+func make_tree(depth) {
+    if depth == 0 { return [0, 0] }
+    return [make_tree(depth - 1), make_tree(depth - 1)]
+}
+
+func check_tree(node) {
+    if node[0] == 0 { return 1 }
+    return 1 + check_tree(node[0]) + check_tree(node[1])
+}
+
+func churn() {
+    mut total := 0
+    mut depth := 4
+    while depth <= 16 {
+        mut remaining := bit_shl(1, 20 - depth)
+        while remaining > 0 {
+            total += check_tree(make_tree(depth))
+            remaining -= 1
+        }
+        depth += 2
+    }
+    return total
+}
+
+let stretch := check_tree(make_tree(17))
+let long_lived := make_tree(16)
+let total := churn()
+let last := check_tree(long_lived)
+print("RESULT=${stretch}:${total}:${last}")

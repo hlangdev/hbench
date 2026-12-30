@@ -1,0 +1,149 @@
+const IV := [
+    1779033703, 3144134277, 1013904242, 2773480762,
+    1359893119, 2600822924, 528734635, 1541459225
+]
+
+const K := [
+    1116352408, 1899447441, 3049323471, 3921009573, 961987163, 1508970993, 2453635748, 2870763221,
+    3624381080, 310598401, 607225278, 1426881987, 1925078388, 2162078206, 2614888103, 3248222580,
+    3835390401, 4022224774, 264347078, 604807628, 770255983, 1249150122, 1555081692, 1996064986,
+    2554220882, 2821834349, 2952996808, 3210313671, 3336571891, 3584528711, 113926993, 338241895,
+    666307205, 773529912, 1294757372, 1396182291, 1695183700, 1986661051, 2177026350, 2456956037,
+    2730485921, 2820302411, 3259730800, 3345764771, 3516065817, 3600352804, 4094571909, 275423344,
+    430227734, 506948616, 659060556, 883997877, 958139571, 1322822218, 1537002063, 1747873779,
+    1955562222, 2024104815, 2227730452, 2361852424, 2428436474, 2756734187, 3204031479, 3329325298
+]
+
+# Each row stores one KiB so no range allocation exceeds the VM limit.
+func make_input(n) {
+    mut rows := range(0, n / 1024)
+    mut i := 0
+    while i < n {
+        mut row := range(0, 1024)
+        mut j := 0
+        while j < 1024 {
+            row[j] = bit_xor(i * 31 + 17, i / 128) % 256
+            i += 1
+            j += 1
+        }
+        rows[(i / 1024) - 1] = row
+    }
+    return rows
+}
+
+func digest_hex(bytes) {
+    let digits := "0123456789abcdef"
+    mut result := ""
+    for octet in bytes {
+        result += digits[octet / 16] + digits[octet % 16]
+    }
+    return result
+}
+
+# All words are positive or zero. Rotate by moving the low n bits to
+# the top with integer quotient and remainder, keeping every word in u32.
+func compress(state, buf, offset) {
+    mut w := range(0, 64)
+    mut i := 0
+    mut pos := offset
+    while i < 16 {
+        w[i] = buf[pos] * 16777216 + buf[pos + 1] * 65536 + buf[pos + 2] * 256 + buf[pos + 3]
+        pos += 4
+        i += 1
+    }
+    while i < 64 {
+        let x := w[i - 15]
+        let y := w[i - 2]
+        let r7 := x / 128 + (x % 128) * 33554432
+        let r18 := x / 262144 + (x % 262144) * 16384
+        let r17 := y / 131072 + (y % 131072) * 32768
+        let r19 := y / 524288 + (y % 524288) * 8192
+        let s0 := bit_xor(bit_xor(r7, r18), x / 8)
+        let s1 := bit_xor(bit_xor(r17, r19), y / 1024)
+        w[i] = (w[i - 16] + s0 + w[i - 7] + s1) % 4294967296
+        i += 1
+    }
+
+    mut a := state[0]
+    mut b := state[1]
+    mut c := state[2]
+    mut d := state[3]
+    mut e := state[4]
+    mut f := state[5]
+    mut g := state[6]
+    mut h := state[7]
+    i = 0
+    while i < 64 {
+        let r6 := e / 64 + (e % 64) * 67108864
+        let r11 := e / 2048 + (e % 2048) * 2097152
+        let r25 := e / 33554432 + (e % 33554432) * 128
+        let sigma1 := bit_xor(bit_xor(r6, r11), r25)
+        let choose := bit_and(e, f) + bit_and(4294967295 - e, g)
+        let t1 := h + sigma1 + choose + K[i] + w[i]
+
+        let r2 := a / 4 + (a % 4) * 1073741824
+        let r13 := a / 8192 + (a % 8192) * 524288
+        let r22 := a / 4194304 + (a % 4194304) * 1024
+        let sigma0 := bit_xor(bit_xor(r2, r13), r22)
+        let majority := bit_and(a, b) + bit_and(bit_xor(a, b), c)
+        let t2 := sigma0 + majority
+        h = g
+        g = f
+        f = e
+        e = (d + t1) % 4294967296
+        d = c
+        c = b
+        b = a
+        a = (t1 + t2) % 4294967296
+        i += 1
+    }
+    return [
+        (state[0] + a) % 4294967296, (state[1] + b) % 4294967296,
+        (state[2] + c) % 4294967296, (state[3] + d) % 4294967296,
+        (state[4] + e) % 4294967296, (state[5] + f) % 4294967296,
+        (state[6] + g) % 4294967296, (state[7] + h) % 4294967296
+    ]
+}
+
+func sha256_blocks(buf, repetitions) {
+    mut state := IV
+    mut rep := 0
+    while rep < repetitions {
+        for row in buf {
+            mut offset := 0
+            while offset < 1024 {
+                state = compress(state, row, offset)
+                offset += 64
+            }
+        }
+        rep += 1
+    }
+
+    # Each update is block-aligned, so the padding always fills one new block.
+    mut pad := range(0, 64)
+    pad[0] = 128
+    mut i := 1
+    while i < 56 {
+        pad[i] = 0
+        i += 1
+    }
+    mut bits := len(buf) * 1024 * repetitions * 8
+    i = 63
+    while i >= 56 {
+        pad[i] = bits % 256
+        bits = bits / 256
+        i -= 1
+    }
+    state = compress(state, pad, 0)
+    mut digest := []
+    for word in state {
+        digest = push(digest, word / 16777216)
+        digest = push(digest, (word / 65536) % 256)
+        digest = push(digest, (word / 256) % 256)
+        digest = push(digest, word % 256)
+    }
+    return digest_hex(digest)
+}
+
+let result := sha256_blocks(make_input(1048576), 128)
+print("RESULT=${result}")
