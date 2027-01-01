@@ -1,7 +1,5 @@
 // Builds a JSON array of 100,000 objects in a byte buffer, then parses it with a recursive
 // descent parser that counts objects, string bytes, integer and decimal sums, and `true` values.
-// Each parse function takes the position and gives the position after what it read, so the
-// position stays in a register.
 import core::convert;
 import core::ptr;
 import std::string;
@@ -10,6 +8,7 @@ import std::vec;
 struct Parser {
   buf : *const u8,
   len : i64,
+  pos : i64,
   obj_count : i64,
   str_bytes : i64,
   int_sum : i64,
@@ -22,145 +21,111 @@ fn at(p : &Parser, i : i64) -> u8 {
   return unsafe { p.buf[i] };
 }
 
-// The 8 bytes from `i` as a little-endian word. The caller checks that they are in the buffer.
-fn load8(p : &Parser, i : i64) -> u64 {
-  let mut w : u64 = 0u64;
-  for k in 0..8i64 {
-    w = w | (u64::from(at(p, i + k)) << ((k as u64) << 3u64));
-  }
-  return w;
-}
-
-// The value of 8 decimal digits, each byte of `t` one digit from 0 to 9, the first digit in the
-// lowest byte.
-fn swar_digits(t : u64) -> u64 {
-  let a = (t * 10u64 + (t >> 8u64)) & 0x00FF00FF00FF00FFu64;
-  let b = (a * 100u64 + (a >> 16u64)) & 0x0000FFFF0000FFFFu64;
-  return (b * 10000u64 + (b >> 32u64)) & 0xFFFFFFFFu64;
-}
-
-fn skip_ws(p : &Parser, pos0 : i64) -> i64 {
-  let mut pos = pos0;
-  while pos < p.len {
-    let c = at(p, pos);
+fn skip_ws(p : &mut Parser) -> void {
+  while p.pos < p.len {
+    let c = at(p, p.pos);
     if c == 32u8 || c == 10u8 || c == 13u8 || c == 9u8 {
-      pos += 1;
+      p.pos += 1;
     } else {
       break;
     }
   }
-  return pos;
 }
 
-fn parse_string(p : &mut Parser, pos0 : i64) -> i64 {
-  let mut pos = pos0 + 1;
-  let mut n : i64 = 0;
-  while pos < p.len {
-    let c = at(p, pos);
-    pos += 1;
+fn parse_string(p : &mut Parser) -> void {
+  p.pos += 1;
+  while p.pos < p.len {
+    let c = at(p, p.pos);
+    p.pos += 1;
     if c == 34u8 {
-      break;
+      return;
     }
-    if c == 92u8 && pos < p.len {
-      pos += 1;
-      n += 1;
+    if c == 92u8 && p.pos < p.len {
+      p.pos += 1;
+      p.str_bytes += 1;
     } else {
-      n += 1;
+      p.str_bytes += 1;
     }
   }
-  p.str_bytes += n;
-  return pos;
 }
 
-fn parse_object(p : &mut Parser, pos0 : i64) -> i64 {
+fn parse_object(p : &mut Parser) -> void {
   p.obj_count += 1;
-  let mut pos = skip_ws(p, pos0 + 1);
-  if pos < p.len && at(p, pos) == 125u8 {
-    return pos + 1;
+  p.pos += 1;
+  skip_ws(p);
+  if p.pos < p.len && at(p, p.pos) == 125u8 {
+    p.pos += 1;
+    return;
   }
-  while pos < p.len {
-    pos = skip_ws(p, pos);
-    pos = parse_string(p, pos);
-    pos = skip_ws(p, pos);
-    if pos < p.len && at(p, pos) == 58u8 {
-      pos += 1;
+  while p.pos < p.len {
+    skip_ws(p);
+    parse_string(p);
+    skip_ws(p);
+    if p.pos < p.len && at(p, p.pos) == 58u8 {
+      p.pos += 1;
     }
-    pos = parse_value(p, pos);
-    pos = skip_ws(p, pos);
-    if pos < p.len && at(p, pos) == 44u8 {
-      pos += 1;
-    } else if pos < p.len && at(p, pos) == 125u8 {
-      return pos + 1;
+    parse_value(p);
+    skip_ws(p);
+    if p.pos < p.len && at(p, p.pos) == 44u8 {
+      p.pos += 1;
+    } else if p.pos < p.len && at(p, p.pos) == 125u8 {
+      p.pos += 1;
+      return;
     } else {
-      return pos;
+      return;
     }
   }
-  return pos;
 }
 
-fn parse_array(p : &mut Parser, pos0 : i64) -> i64 {
-  let mut pos = skip_ws(p, pos0 + 1);
-  if pos < p.len && at(p, pos) == 93u8 {
-    return pos + 1;
+fn parse_array(p : &mut Parser) -> void {
+  p.pos += 1;
+  skip_ws(p);
+  if p.pos < p.len && at(p, p.pos) == 93u8 {
+    p.pos += 1;
+    return;
   }
-  while pos < p.len {
-    pos = parse_value(p, pos);
-    pos = skip_ws(p, pos);
-    if pos < p.len && at(p, pos) == 44u8 {
-      pos += 1;
-    } else if pos < p.len && at(p, pos) == 93u8 {
-      return pos + 1;
+  while p.pos < p.len {
+    parse_value(p);
+    skip_ws(p);
+    if p.pos < p.len && at(p, p.pos) == 44u8 {
+      p.pos += 1;
+    } else if p.pos < p.len && at(p, p.pos) == 93u8 {
+      p.pos += 1;
+      return;
     } else {
-      return pos;
+      return;
     }
   }
-  return pos;
 }
 
-fn parse_number(p : &mut Parser, pos0 : i64) -> i64 {
-  let mut pos = pos0;
+fn parse_number(p : &mut Parser) -> void {
   let mut sign : i64 = 1;
-  if pos < p.len && at(p, pos) == 45u8 {
+  if p.pos < p.len && at(p, p.pos) == 45u8 {
     sign = -1;
-    pos += 1;
+    p.pos += 1;
   }
   let mut iv : i64 = 0;
-  // 1 to 7 digits followed by a non-digit within the next 8 bytes: their value in a few word
-  // operations, which give the same integer as the digit loop below.
-  let mut done = false;
-  if pos + 8 <= p.len {
-    let t = load8(p, pos) ^ 0x3030303030303030u64;
-    let nd = (t | (t + 0x0606060606060606u64)) & 0xF0F0F0F0F0F0F0F0u64;
-    if nd != 0u64 {
-      let k = nd.trailing_zeros() >> 3u64;
-      if k != 0u64 {
-        iv = swar_digits(t << ((8u64 - k) << 3u64)) as i64;
-        pos += k as i64;
-      }
-      done = true;
-    }
-  }
-  while !done && pos < p.len {
-    let c = at(p, pos);
+  while p.pos < p.len {
+    let c = at(p, p.pos);
     if c >= 48u8 && c <= 57u8 {
       iv = iv * 10 + i64::from(c - 48u8);
-      pos += 1;
+      p.pos += 1;
     } else {
       break;
     }
   }
-  if pos < p.len && at(p, pos) == 46u8 {
-    pos += 1;
+  if p.pos < p.len && at(p, p.pos) == 46u8 {
+    p.pos += 1;
     let mut frac : i64 = 0;
     let mut digits = 0;
-    while pos < p.len {
-      let c = at(p, pos);
+    while p.pos < p.len {
+      let c = at(p, p.pos);
       if c >= 48u8 && c <= 57u8 {
         if digits < 2 {
           frac = frac * 10 + i64::from(c - 48u8);
           digits += 1;
         }
-        pos += 1;
+        p.pos += 1;
       } else {
         break;
       }
@@ -173,30 +138,30 @@ fn parse_number(p : &mut Parser, pos0 : i64) -> i64 {
   } else {
     p.int_sum += sign * iv;
   }
-  return pos;
 }
 
-fn parse_value(p : &mut Parser, pos0 : i64) -> i64 {
-  let pos = skip_ws(p, pos0);
-  if pos >= p.len {
-    return pos;
+fn parse_value(p : &mut Parser) -> void {
+  skip_ws(p);
+  if p.pos >= p.len {
+    return;
   }
-  let c = at(p, pos);
+  let c = at(p, p.pos);
   if c == 123u8 {
-    return parse_object(p, pos);
+    parse_object(p);
   } else if c == 91u8 {
-    return parse_array(p, pos);
+    parse_array(p);
   } else if c == 34u8 {
-    return parse_string(p, pos);
+    parse_string(p);
   } else if c == 116u8 {
     p.true_count += 1;
-    return pos + 4;
+    p.pos += 4;
   } else if c == 102u8 {
-    return pos + 5;
+    p.pos += 5;
   } else if c == 110u8 {
-    return pos + 4;
+    p.pos += 4;
+  } else {
+    parse_number(p);
   }
-  return parse_number(p, pos);
 }
 
 // Writes the bytes of the C string `s` at `dst + pos` and gives the position after them.
@@ -290,10 +255,10 @@ fn main() -> i32 {
   unsafe { buf.set_len(pos as i32); }
 
   let mut p = Parser {
-    buf : buf.as_ptr(), len : i64::from(buf.len()),
+    buf : buf.as_ptr(), len : i64::from(buf.len()), pos : 0,
     obj_count : 0, str_bytes : 0, int_sum : 0, dec_sum : 0, true_count : 0
   };
-  parse_value(&mut p, 0);
+  parse_value(&mut p);
   println!("RESULT={}:{}:{}:{}:{}", p.obj_count, p.str_bytes, p.int_sum, p.dec_sum, p.true_count);
   return 0;
 }
