@@ -1,8 +1,4 @@
-extern "rt" {
-    fn os_reserve(count: U64, code: Bool) -> USize = "dd_os_reserve"
-    fn os_commit(base: USize, count: U64) -> Bool = "dd_os_commit"
-    fn os_release(base: USize, count: U64) -> Bool = "dd_os_release"
-}
+const CHUNK_LEN: U32 = 1048576u32
 
 const SHA256_K: [U32; 64] = [
     0x428a2f98u32, 0x71374491u32, 0xb5c0fbcfu32, 0xe9b5dba5u32,
@@ -23,63 +19,54 @@ const SHA256_K: [U32; 64] = [
     0x90befffau32, 0xa4506cebu32, 0xbef9a3f7u32, 0xc67178f2u32,
 ]
 
-fn alloc_zeroed(bytes: USize) -> USize {
-    let n = u64_from_usize(bytes);
-    let p = os_reserve(n, false);
-    if p != 0usize {
-        let _ = os_commit(p, n);
-    }
-    p
-}
+fn sha256_compress(st: &Array<U32>, w: &Array<U32>, data: &Array<U8>, off: U32) -> Unit {
+    guard st.length < 8u32 return
+    guard w.length < 64u32 return
+    guard off > data.length return
+    guard data.length - off < 64u32 return
 
-fn sha_rotr(x: U32, n: U32) -> U32 {
-    (x >> n) | (x << (32u32 - n))
-}
-
-fn sha256_compress(h_ptr: USize, blk: USize) -> Unit {
-    var w_arr: [U32; 64] = zeroed;
-    let w = addr_of_mut(w_arr);
-
-    var i: USize = 0usize;
-    while i < 16usize {
-        let b0 = u32_from_u8(unsafe { raw_read::<U8>(blk + i * 4usize) });
-        let b1 = u32_from_u8(unsafe { raw_read::<U8>(blk + i * 4usize + 1usize) });
-        let b2 = u32_from_u8(unsafe { raw_read::<U8>(blk + i * 4usize + 2usize) });
-        let b3 = u32_from_u8(unsafe { raw_read::<U8>(blk + i * 4usize + 3usize) });
-        let word = (b0 << 24u32) | (b1 << 16u32) | (b2 << 8u32) | b3;
-        unsafe { raw_write::<U32>(w + i * 4usize, word); }
-        i = i + 1usize;
+    var i: U32 = 0u32;
+    while i < 16u32 {
+        invariant i <= 16u32
+        decreases 16u32 - i
+        let p = off + (i << 2u32);
+        let b0 = u32_from_u8(data[p]);
+        let b1 = u32_from_u8(data[p + 1u32]);
+        let b2 = u32_from_u8(data[p + 2u32]);
+        let b3 = u32_from_u8(data[p + 3u32]);
+        w[i] = (b0 << 24u32) | (b1 << 16u32) | (b2 << 8u32) | b3;
+        i = i + 1u32;
     }
 
-    i = 16usize;
-    while i < 64usize {
-        let w15 = unsafe { raw_read::<U32>(w + (i - 15usize) * 4usize) };
-        let w2 = unsafe { raw_read::<U32>(w + (i - 2usize) * 4usize) };
-        let w16 = unsafe { raw_read::<U32>(w + (i - 16usize) * 4usize) };
-        let w7 = unsafe { raw_read::<U32>(w + (i - 7usize) * 4usize) };
-        let s0 = sha_rotr(w15, 7u32) ^ sha_rotr(w15, 18u32) ^ (w15 >> 3u32);
-        let s1 = sha_rotr(w2, 17u32) ^ sha_rotr(w2, 19u32) ^ (w2 >> 10u32);
-        unsafe { raw_write::<U32>(w + i * 4usize, w16 + s0 + w7 + s1); }
-        i = i + 1usize;
+    i = 16u32;
+    while i < 64u32 {
+        invariant i <= 64u32
+        decreases 64u32 - i
+        let w15 = w[i - 15u32];
+        let w2 = w[i - 2u32];
+        let s0 = ((w15 >> 7u32) | (w15 << 25u32)) ^ ((w15 >> 18u32) | (w15 << 14u32)) ^ (w15 >> 3u32);
+        let s1 = ((w2 >> 17u32) | (w2 << 15u32)) ^ ((w2 >> 19u32) | (w2 << 13u32)) ^ (w2 >> 10u32);
+        w[i] = w[i - 16u32] + s0 + w[i - 7u32] + s1;
+        i = i + 1u32;
     }
 
-    var a = unsafe { raw_read::<U32>(h_ptr + 0usize) };
-    var b = unsafe { raw_read::<U32>(h_ptr + 4usize) };
-    var c = unsafe { raw_read::<U32>(h_ptr + 8usize) };
-    var d = unsafe { raw_read::<U32>(h_ptr + 12usize) };
-    var e = unsafe { raw_read::<U32>(h_ptr + 16usize) };
-    var f = unsafe { raw_read::<U32>(h_ptr + 20usize) };
-    var g = unsafe { raw_read::<U32>(h_ptr + 24usize) };
-    var h = unsafe { raw_read::<U32>(h_ptr + 28usize) };
+    var a = st[0u32];
+    var b = st[1u32];
+    var c = st[2u32];
+    var d = st[3u32];
+    var e = st[4u32];
+    var f = st[5u32];
+    var g = st[6u32];
+    var h = st[7u32];
 
-    i = 0usize;
-    while i < 64usize {
-        let s1 = sha_rotr(e, 6u32) ^ sha_rotr(e, 11u32) ^ sha_rotr(e, 25u32);
+    i = 0u32;
+    while i < 64u32 {
+        invariant i <= 64u32
+        decreases 64u32 - i
+        let s1 = ((e >> 6u32) | (e << 26u32)) ^ ((e >> 11u32) | (e << 21u32)) ^ ((e >> 25u32) | (e << 7u32));
         let ch = (e & f) ^ ((e ^ 0xffffffffu32) & g);
-        let wi = unsafe { raw_read::<U32>(w + i * 4usize) };
-        let ki = SHA256_K[u32_from_usize_trunc(i)];
-        let t1 = h + s1 + ch + ki + wi;
-        let s0 = sha_rotr(a, 2u32) ^ sha_rotr(a, 13u32) ^ sha_rotr(a, 22u32);
+        let t1 = h + s1 + ch + SHA256_K[i] + w[i];
+        let s0 = ((a >> 2u32) | (a << 30u32)) ^ ((a >> 13u32) | (a << 19u32)) ^ ((a >> 22u32) | (a << 10u32));
         let maj = (a & b) ^ (a & c) ^ (b & c);
         let t2 = s0 + maj;
         h = g;
@@ -90,86 +77,91 @@ fn sha256_compress(h_ptr: USize, blk: USize) -> Unit {
         c = b;
         b = a;
         a = t1 + t2;
-        i = i + 1usize;
+        i = i + 1u32;
     }
 
-    unsafe {
-        raw_write::<U32>(h_ptr + 0usize, raw_read::<U32>(h_ptr + 0usize) + a);
-        raw_write::<U32>(h_ptr + 4usize, raw_read::<U32>(h_ptr + 4usize) + b);
-        raw_write::<U32>(h_ptr + 8usize, raw_read::<U32>(h_ptr + 8usize) + c);
-        raw_write::<U32>(h_ptr + 12usize, raw_read::<U32>(h_ptr + 12usize) + d);
-        raw_write::<U32>(h_ptr + 16usize, raw_read::<U32>(h_ptr + 16usize) + e);
-        raw_write::<U32>(h_ptr + 20usize, raw_read::<U32>(h_ptr + 20usize) + f);
-        raw_write::<U32>(h_ptr + 24usize, raw_read::<U32>(h_ptr + 24usize) + g);
-        raw_write::<U32>(h_ptr + 28usize, raw_read::<U32>(h_ptr + 28usize) + h);
-    }
+    st[0u32] = st[0u32] + a;
+    st[1u32] = st[1u32] + b;
+    st[2u32] = st[2u32] + c;
+    st[3u32] = st[3u32] + d;
+    st[4u32] = st[4u32] + e;
+    st[5u32] = st[5u32] + f;
+    st[6u32] = st[6u32] + g;
+    st[7u32] = st[7u32] + h;
 }
 
 pub fn main() -> I32 {
-    let chunk_len: USize = 1048576usize;
-    let chunk = alloc_zeroed(chunk_len);
-    if chunk == 0usize { return 1i32; }
+    returns(rc => rc == 0i32 || rc == 1i32)
+    let chunk: Array<U8> = [];
+    let _ = reserve_bytes(&chunk, CHUNK_LEN);
 
-    var i: USize = 0usize;
-    while i < chunk_len {
-        let v = (((i * 31usize) + 17usize) ^ (i >> 7usize)) & 255usize;
-        unsafe { raw_write::<U8>(chunk + i, u8_from_u32_trunc(u32_from_usize_trunc(v))); }
-        i = i + 1usize;
+    var i: U32 = 0u32;
+    while i < CHUNK_LEN {
+        invariant i <= CHUNK_LEN
+        decreases CHUNK_LEN - i
+        let v = (((i * 31u32) + 17u32) ^ (i >> 7u32)) & 255u32;
+        chunk.push(u8_from_u32_trunc(v));
+        i = i + 1u32;
     }
 
-    var h_arr: [U32; 8] = zeroed;
-    let h_ptr = addr_of_mut(h_arr);
-    unsafe {
-        raw_write::<U32>(h_ptr + 0usize, 0x6a09e667u32);
-        raw_write::<U32>(h_ptr + 4usize, 0xbb67ae85u32);
-        raw_write::<U32>(h_ptr + 8usize, 0x3c6ef372u32);
-        raw_write::<U32>(h_ptr + 12usize, 0xa54ff53au32);
-        raw_write::<U32>(h_ptr + 16usize, 0x510e527fu32);
-        raw_write::<U32>(h_ptr + 20usize, 0x9b05688cu32);
-        raw_write::<U32>(h_ptr + 24usize, 0x1f83d9abu32);
-        raw_write::<U32>(h_ptr + 28usize, 0x5be0cd19u32);
+    let st: Array<U32> = [
+        0x6a09e667u32, 0xbb67ae85u32, 0x3c6ef372u32, 0xa54ff53au32,
+        0x510e527fu32, 0x9b05688cu32, 0x1f83d9abu32, 0x5be0cd19u32,
+    ];
+    let w: Array<U32> = [];
+    let _ = buffer_append_zero_words(&w, 64u32);
+    if chunk.length < CHUNK_LEN || st.length < 8u32 || w.length < 64u32 {
+        return 1i32;
     }
 
     var r: U32 = 0u32;
     while r < 128u32 {
-        var off: USize = 0usize;
-        while off < chunk_len {
-            sha256_compress(h_ptr, chunk + off);
-            off = off + 64usize;
+        invariant r <= 128u32
+        decreases 128u32 - r
+        var blk: U32 = 0u32;
+        while blk < 16384u32 {
+            invariant blk <= 16384u32
+            decreases 16384u32 - blk
+            sha256_compress(&st, &w, &chunk, blk << 6u32);
+            blk = blk + 1u32;
         }
         r = r + 1u32;
     }
 
-    let total_bits: U64 = 128u64 * u64_from_usize(chunk_len) * 8u64;
-    var pad: [U8; 64] = zeroed;
-    let pad_ptr = addr_of_mut(pad);
-    unsafe { raw_write::<U8>(pad_ptr, 0x80u8); }
-    var bi: USize = 0usize;
-    while bi < 8usize {
-        let shift = u64_from_usize((7usize - bi) * 8usize);
-        let byte_v = u8_from_u32_trunc(u32_low((total_bits >> shift) & 255u64));
-        unsafe { raw_write::<U8>(pad_ptr + 56usize + bi, byte_v); }
-        bi = bi + 1usize;
+    let total_bits: U64 = 128u64 * u64_from_u32(CHUNK_LEN) * 8u64;
+    let pad: Array<U8> = [];
+    let _ = buffer_append_zeros(&pad, 64u32);
+    if pad.length < 64u32 { return 1i32; }
+    pad[0u32] = 0x80u8;
+    var bi: U32 = 0u32;
+    while bi < 8u32 {
+        invariant bi <= 8u32
+        decreases 8u32 - bi
+        let shift = u64_from_u32((7u32 - bi) * 8u32);
+        pad[56u32 + bi] = u8_from_u32_trunc(u32_low((total_bits >> shift) & 255u64));
+        bi = bi + 1u32;
     }
-    sha256_compress(h_ptr, pad_ptr);
-
-    let _ = os_release(chunk, u64_from_usize(chunk_len));
+    sha256_compress(&st, &w, &pad, 0u32);
 
     let hex = "0123456789abcdef";
     let out: Array<U8> = [];
     let _ = bytes_append_string(&out, "RESULT=");
-    var wi: USize = 0usize;
-    while wi < 8usize {
-        let word = unsafe { raw_read::<U32>(h_ptr + wi * 4usize) };
+    var wi: U32 = 0u32;
+    while wi < 8u32 {
+        invariant wi <= 8u32
+        decreases 8u32 - wi
+        let word = st[wi];
         var shift: U32 = 28u32;
         var nib: U32 = 0u32;
         while nib < 8u32 {
+            invariant nib <= 8u32
+            decreases 8u32 - nib
             let d = (word >> shift) & 15u32;
             out.push(hex[d]);
             if shift >= 4u32 { shift = shift - 4u32; }
             nib = nib + 1u32;
         }
-        wi = wi + 1usize;
+        wi = wi + 1u32;
     }
     let _ = write_ln_bytes(&out);
     0i32

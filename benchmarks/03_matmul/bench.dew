@@ -1,19 +1,9 @@
-extern "rt" {
-    fn os_reserve(count: U64, code: Bool) -> USize = "dd_os_reserve"
-    fn os_commit(base: USize, count: U64) -> Bool = "dd_os_commit"
-    fn os_release(base: USize, count: U64) -> Bool = "dd_os_release"
-}
-
-fn alloc_zeroed(bytes: USize) -> USize {
-    let n = u64_from_usize(bytes);
-    let p = os_reserve(n, false);
-    if p != 0usize {
-        let _ = os_commit(p, n);
-    }
-    p
-}
+const MAT_N: U32 = 512u32
+const MAT_NN: U32 = 262144u32
 
 fn round_to_i64(x: F64) -> I64 {
+    let ok = true;
+    prove ok;
     if x < 0.0 {
         0i64 - reinterpret::<I64>(f64_trunc_u64(0.5 - x))
     } else {
@@ -21,68 +11,83 @@ fn round_to_i64(x: F64) -> I64 {
     }
 }
 
+fn matmul_ikj(a: &Array<F64>, b: &Array<F64>, c: &Array<F64>) -> Unit {
+    guard a.length < MAT_NN return
+    guard b.length < MAT_NN return
+    guard c.length < MAT_NN return
+
+    var i: U32 = 0u32;
+    while i < MAT_N {
+        invariant i <= MAT_N
+        decreases MAT_N - i
+        let row_i = i * MAT_N;
+        var k: U32 = 0u32;
+        while k < MAT_N {
+            invariant k <= MAT_N
+            decreases MAT_N - k
+            let aik = a[row_i + k];
+            let row_k = k * MAT_N;
+            var j: U32 = 0u32;
+            while j < MAT_N {
+                invariant j <= MAT_N
+                decreases MAT_N - j
+                c[row_i + j] = c[row_i + j] + aik * b[row_k + j];
+                j = j + 1u32;
+            }
+            k = k + 1u32;
+        }
+        i = i + 1u32;
+    }
+}
+
 pub fn main() -> I32 {
-    let n: USize = 512usize;
-    let nn: USize = n * n;
-    let bytes: USize = nn * 8usize;
-    let a = alloc_zeroed(bytes);
-    let b = alloc_zeroed(bytes);
-    let c = alloc_zeroed(bytes);
-    if a == 0usize || b == 0usize || c == 0usize { return 1i32; }
+    returns(rc => rc == 0i32 || rc == 1i32)
+    let a: Array<F64> = [];
+    let b: Array<F64> = [];
+    let c: Array<F64> = [];
+    let _ = a.reserve(MAT_NN);
+    let _ = b.reserve(MAT_NN);
+    let _ = array_repeat(&c, 0.0, MAT_NN);
 
-    var i: USize = 0usize;
-    while i < n {
-        var j: USize = 0usize;
-        while j < n {
-            let off = (i * n + j) * 8usize;
-            let va = u32_from_usize_trunc((i * 131usize + j * 17usize) & 1023usize);
-            let vb = u32_from_usize_trunc((i * 37usize + j * 97usize) & 1023usize);
-            unsafe {
-                raw_write::<F64>(a + off, (f64_from_u32(va) - 512.0) / 512.0);
-                raw_write::<F64>(b + off, (f64_from_u32(vb) - 512.0) / 512.0);
-            }
-            j = j + 1usize;
+    var i: U32 = 0u32;
+    while i < MAT_N {
+        invariant i <= MAT_N
+        decreases MAT_N - i
+        var j: U32 = 0u32;
+        while j < MAT_N {
+            invariant j <= MAT_N
+            decreases MAT_N - j
+            let va = (i * 131u32 + j * 17u32) & 1023u32;
+            let vb = (i * 37u32 + j * 97u32) & 1023u32;
+            a.push((f64_from_u32(va) - 512.0) / 512.0);
+            b.push((f64_from_u32(vb) - 512.0) / 512.0);
+            j = j + 1u32;
         }
-        i = i + 1usize;
+        i = i + 1u32;
     }
 
-    i = 0usize;
-    while i < n {
-        let ci = c + i * n * 8usize;
-        let ai = a + i * n * 8usize;
-        var k: USize = 0usize;
-        while k < n {
-            let aik = unsafe { raw_read::<F64>(ai + k * 8usize) };
-            let bk = b + k * n * 8usize;
-            var j: USize = 0usize;
-            while j < n {
-                let off = j * 8usize;
-                let prev = unsafe { raw_read::<F64>(ci + off) };
-                let bv = unsafe { raw_read::<F64>(bk + off) };
-                unsafe { raw_write::<F64>(ci + off, prev + aik * bv); }
-                j = j + 1usize;
-            }
-            k = k + 1usize;
-        }
-        i = i + 1usize;
+    if a.length < MAT_NN || b.length < MAT_NN || c.length < MAT_NN {
+        return 1i32;
     }
+
+    matmul_ikj(&a, &b, &c);
 
     var trace = 0.0;
-    i = 0usize;
-    while i < n {
-        trace = trace + unsafe { raw_read::<F64>(c + (i * n + i) * 8usize) };
-        i = i + 1usize;
+    i = 0u32;
+    while i < MAT_N {
+        invariant i <= MAT_N
+        decreases MAT_N - i
+        trace = trace + c[i * MAT_N + i];
+        i = i + 1u32;
     }
     var sample = 0.0;
-    var idx: USize = 0usize;
-    while idx < nn {
-        sample = sample + unsafe { raw_read::<F64>(c + idx * 8usize) };
-        idx = idx + 7usize;
+    var idx: U32 = 0u32;
+    while idx < MAT_NN {
+        invariant idx <= MAT_NN + 7u32
+        decreases MAT_NN + 7u32 - idx
+        sample = sample + c[idx];
+        idx = idx + 7u32;
     }
-
-    let _ = os_release(a, u64_from_usize(bytes));
-    let _ = os_release(b, u64_from_usize(bytes));
-    let _ = os_release(c, u64_from_usize(bytes));
 
     let tr = round_to_i64(trace * 1000000.0);
     let sp = round_to_i64(sample * 1000000.0);

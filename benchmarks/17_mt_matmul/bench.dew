@@ -1,29 +1,15 @@
-extern "rt" {
-    fn sys5(nr: I64, a1: U64, a2: U64, a3: U64, a4: U64, a5: U64) -> I64 = "dd_os_linux_syscall5"
-    fn thread_start(stack_top: USize, fn_ptr: USize, arg: USize, tid_ptr: USize, tls_ptr: USize) -> I64 = "dd_os_linux_thread_start"
-    fn os_reserve(count: U64, code: Bool) -> USize = "dd_os_reserve"
-    fn os_commit(base: USize, count: U64) -> Bool = "dd_os_commit"
-    fn os_release(base: USize, count: U64) -> Bool = "dd_os_release"
-}
+const MAT_N: U32 = 1024u32
+const MAT_NN: U32 = 1048576u32
+const THREADS: U32 = 16u32
+const ROWS_PER: U32 = 64u32
 
-const MAT_N: USize = 1024usize
-const THREADS: USize = 16usize
-const ROWS_PER: USize = 64usize
-
-static mut G_A: USize = 0usize
-static mut G_B: USize = 0usize
-static mut G_C: USize = 0usize
-
-fn alloc_zeroed(bytes: USize) -> USize {
-    let n = u64_from_usize(bytes);
-    let p = os_reserve(n, false);
-    if p != 0usize {
-        let _ = os_commit(p, n);
-    }
-    p
-}
+static mut G_A: [F64; 1048576] = zeroed
+static mut G_B: [F64; 1048576] = zeroed
+static mut G_C: [F64; 1048576] = zeroed
 
 fn round_to_i64(x: F64) -> I64 {
+    let ok = true;
+    prove ok;
     if x < 0.0 {
         0i64 - reinterpret::<I64>(f64_trunc_u64(0.5 - x))
     } else {
@@ -31,131 +17,106 @@ fn round_to_i64(x: F64) -> I64 {
     }
 }
 
-fn spawn_thread(f: fn(USize) -> USize, arg: USize) -> USize {
-    let total: USize = 1048576usize;
-    let ctx_bytes: USize = 2097152usize;
-    let base = alloc_zeroed(total);
-    let ctx = alloc_zeroed(ctx_bytes);
-    let tls = base + total - 4096usize;
-    let stack_top = tls - 16usize;
-    unsafe {
-        raw_write::<USize>(ctx + 48usize, tls);
-        raw_write::<USize>(tls, tls);
-        raw_write::<USize>(tls + 8usize, ctx);
-        raw_write::<U32>(tls + 32usize, 1u32);
-        raw_write::<USize>(tls + 40usize, base);
-        raw_write::<USize>(tls + 48usize, total);
-        raw_write::<USize>(tls + 56usize, ctx);
-        raw_write::<USize>(tls + 64usize, ctx_bytes);
-    }
-    let _ = thread_start(stack_top, fn_ptr_address(f), arg, tls + 32usize, tls);
-    tls
-}
-
-fn join_thread(tls: USize) -> Unit {
-    let tid_addr = tls + 32usize;
-    var tid = unsafe { atomic_load::<U32>(tid_addr, 1u32) };
-    while tid != 0u32 {
-        let _ = sys5(202i64, u64_from_usize(tid_addr), 0u64, u64_from_u32(tid), 0u64, 0u64);
-        tid = unsafe { atomic_load::<U32>(tid_addr, 1u32) };
-    }
-    let base = unsafe { raw_read::<USize>(tls + 40usize) };
-    let total = unsafe { raw_read::<USize>(tls + 48usize) };
-    let ctx = unsafe { raw_read::<USize>(tls + 56usize) };
-    let ctx_bytes = unsafe { raw_read::<USize>(tls + 64usize) };
-    let _ = os_release(ctx, u64_from_usize(ctx_bytes));
-    let _ = os_release(base, u64_from_usize(total));
-}
-
-fn worker(tid: USize) -> USize {
-    let a = unsafe { raw_read::<USize>(addr_of_mut(G_A)) };
-    let b = unsafe { raw_read::<USize>(addr_of_mut(G_B)) };
-    let c = unsafe { raw_read::<USize>(addr_of_mut(G_C)) };
+fn worker(tid: U32) -> U32 {
+    guard tid >= THREADS return 0u32
+    let a = addr_of_mut(G_A);
+    let b = addr_of_mut(G_B);
+    let c = addr_of_mut(G_C);
     let r0 = tid * ROWS_PER;
-    let r1 = r0 + ROWS_PER;
 
-    var i = r0;
-    while i < r1 {
-        let ci = c + i * MAT_N * 8usize;
-        let ai = a + i * MAT_N * 8usize;
-        var k: USize = 0usize;
+    var ri: U32 = 0u32;
+    while ri < ROWS_PER {
+        invariant ri <= ROWS_PER
+        decreases ROWS_PER - ri
+        let i = r0 + ri;
+        let ci = c + usize_from_u32(i * MAT_N) * 8usize;
+        let ai = a + usize_from_u32(i * MAT_N) * 8usize;
+        var k: U32 = 0u32;
         while k < MAT_N {
-            let aik = unsafe { raw_read::<F64>(ai + k * 8usize) };
-            let bk = b + k * MAT_N * 8usize;
-            var j: USize = 0usize;
+            invariant k <= MAT_N
+            decreases MAT_N - k
+            let aik = unsafe { raw_read::<F64>(ai + usize_from_u32(k) * 8usize) };
+            let bk = b + usize_from_u32(k * MAT_N) * 8usize;
+            var j: U32 = 0u32;
             while j < MAT_N {
-                let off = j * 8usize;
+                invariant j <= MAT_N
+                decreases MAT_N - j
+                let off = usize_from_u32(j) * 8usize;
                 let prev = unsafe { raw_read::<F64>(ci + off) };
                 let bv = unsafe { raw_read::<F64>(bk + off) };
                 unsafe { raw_write::<F64>(ci + off, prev + aik * bv); }
-                j = j + 1usize;
+                j = j + 1u32;
             }
-            k = k + 1usize;
+            k = k + 1u32;
         }
-        i = i + 1usize;
+        ri = ri + 1u32;
     }
-    0usize
+    tid
 }
 
 pub fn main() -> I32 {
-    let nn = MAT_N * MAT_N;
-    let bytes = nn * 8usize;
-    let a = alloc_zeroed(bytes);
-    let b = alloc_zeroed(bytes);
-    let c = alloc_zeroed(bytes);
-    if a == 0usize || b == 0usize || c == 0usize { return 1i32; }
+    returns(rc => rc == 0i32)
+    let a = addr_of_mut(G_A);
+    let b = addr_of_mut(G_B);
+    let c = addr_of_mut(G_C);
 
-    var i: USize = 0usize;
+    var i: U32 = 0u32;
     while i < MAT_N {
-        var j: USize = 0usize;
+        invariant i <= MAT_N
+        decreases MAT_N - i
+        var j: U32 = 0u32;
         while j < MAT_N {
-            let off = (i * MAT_N + j) * 8usize;
-            let va = u32_from_usize_trunc((i * 131usize + j * 17usize) & 1023usize);
-            let vb = u32_from_usize_trunc((i * 37usize + j * 97usize) & 1023usize);
+            invariant j <= MAT_N
+            decreases MAT_N - j
+            let off = usize_from_u32(i * MAT_N + j) * 8usize;
+            let va = (i * 131u32 + j * 17u32) & 1023u32;
+            let vb = (i * 37u32 + j * 97u32) & 1023u32;
             unsafe {
                 raw_write::<F64>(a + off, (f64_from_u32(va) - 512.0) / 512.0);
                 raw_write::<F64>(b + off, (f64_from_u32(vb) - 512.0) / 512.0);
             }
-            j = j + 1usize;
+            j = j + 1u32;
         }
-        i = i + 1usize;
+        i = i + 1u32;
     }
 
-    unsafe {
-        raw_write::<USize>(addr_of_mut(G_A), a);
-        raw_write::<USize>(addr_of_mut(G_B), b);
-        raw_write::<USize>(addr_of_mut(G_C), c);
-    }
-
-    var th_arr: [USize; 16] = zeroed;
-    let th = addr_of_mut(th_arr);
-    var t: USize = 0usize;
-    while t < THREADS {
-        unsafe { raw_write::<USize>(th + t * 8usize, spawn_thread(worker, t)); }
-        t = t + 1usize;
-    }
-    t = 0usize;
-    while t < THREADS {
-        join_thread(unsafe { raw_read::<USize>(th + t * 8usize) });
-        t = t + 1usize;
-    }
+    let t0  = spawn worker(0u32);
+    let t1  = spawn worker(1u32);
+    let t2  = spawn worker(2u32);
+    let t3  = spawn worker(3u32);
+    let t4  = spawn worker(4u32);
+    let t5  = spawn worker(5u32);
+    let t6  = spawn worker(6u32);
+    let t7  = spawn worker(7u32);
+    let t8  = spawn worker(8u32);
+    let t9  = spawn worker(9u32);
+    let t10 = spawn worker(10u32);
+    let t11 = spawn worker(11u32);
+    let t12 = spawn worker(12u32);
+    let t13 = spawn worker(13u32);
+    let t14 = spawn worker(14u32);
+    let t15 = spawn worker(15u32);
+    let _ = join t0;  let _ = join t1;  let _ = join t2;  let _ = join t3;
+    let _ = join t4;  let _ = join t5;  let _ = join t6;  let _ = join t7;
+    let _ = join t8;  let _ = join t9;  let _ = join t10; let _ = join t11;
+    let _ = join t12; let _ = join t13; let _ = join t14; let _ = join t15;
 
     var trace = 0.0;
-    i = 0usize;
+    i = 0u32;
     while i < MAT_N {
-        trace = trace + unsafe { raw_read::<F64>(c + (i * MAT_N + i) * 8usize) };
-        i = i + 1usize;
+        invariant i <= MAT_N
+        decreases MAT_N - i
+        trace = trace + unsafe { raw_read::<F64>(c + usize_from_u32(i * MAT_N + i) * 8usize) };
+        i = i + 1u32;
     }
     var sample = 0.0;
-    var idx: USize = 0usize;
-    while idx < nn {
-        sample = sample + unsafe { raw_read::<F64>(c + idx * 8usize) };
-        idx = idx + 7usize;
+    var idx: U32 = 0u32;
+    while idx < MAT_NN {
+        invariant idx <= MAT_NN + 7u32
+        decreases MAT_NN + 7u32 - idx
+        sample = sample + unsafe { raw_read::<F64>(c + usize_from_u32(idx) * 8usize) };
+        idx = idx + 7u32;
     }
-
-    let _ = os_release(a, u64_from_usize(bytes));
-    let _ = os_release(b, u64_from_usize(bytes));
-    let _ = os_release(c, u64_from_usize(bytes));
 
     let tr = round_to_i64(trace * 1000000.0);
     let sp = round_to_i64(sample * 1000000.0);

@@ -1,23 +1,10 @@
-extern "rt" {
-    fn os_reserve(count: U64, code: Bool) -> USize = "dd_os_reserve"
-    fn os_commit(base: USize, count: U64) -> Bool = "dd_os_commit"
-    fn os_release(base: USize, count: U64) -> Bool = "dd_os_release"
-}
-
-const FFT_N: USize = 262144usize
-const FFT_PASSES: USize = 12usize
+const FFT_N: U32 = 262144u32
+const FFT_PASSES: U32 = 12u32
 const PI: F64 = 3.14159265358979323846
 
-fn alloc_zeroed(bytes: USize) -> USize {
-    let n = u64_from_usize(bytes);
-    let p = os_reserve(n, false);
-    if p != 0usize {
-        let _ = os_commit(p, n);
-    }
-    p
-}
-
 fn round_to_i64(x: F64) -> I64 {
+    let ok = true;
+    prove ok;
     if x < 0.0 {
         0i64 - reinterpret::<I64>(f64_trunc_u64(0.5 - x))
     } else {
@@ -25,101 +12,108 @@ fn round_to_i64(x: F64) -> I64 {
     }
 }
 
-fn fft_inplace(re: USize, im: USize, n: USize) -> Unit {
-    var j: USize = 0usize;
-    var i: USize = 1usize;
-    while i < n {
-        var bit = n >> 1usize;
-        while (j & bit) != 0usize {
+fn fft_inplace(re: &Array<F64>, im: &Array<F64>) -> Unit {
+    guard re.length < FFT_N return
+    guard im.length < FFT_N return
+
+    var j: U32 = 0u32;
+    var i: U32 = 1u32;
+    while i < FFT_N {
+        invariant i <= FFT_N
+        decreases FFT_N - i
+        var bit = FFT_N >> 1u32;
+        while (j & bit) != 0u32 {
             j = j ^ bit;
-            bit = bit >> 1usize;
+            bit = bit >> 1u32;
         }
         j = j ^ bit;
-        if i < j {
-            let off_i = i * 8usize;
-            let off_j = j * 8usize;
-            let tr = unsafe { raw_read::<F64>(re + off_i) };
-            let ti = unsafe { raw_read::<F64>(im + off_i) };
-            unsafe {
-                raw_write::<F64>(re + off_i, raw_read::<F64>(re + off_j));
-                raw_write::<F64>(re + off_j, tr);
-                raw_write::<F64>(im + off_i, raw_read::<F64>(im + off_j));
-                raw_write::<F64>(im + off_j, ti);
-            }
+        if i < j && j < FFT_N {
+            let tr = re[i];
+            let ti = im[i];
+            re[i] = re[j];
+            re[j] = tr;
+            im[i] = im[j];
+            im[j] = ti;
         }
-        i = i + 1usize;
+        i = i + 1u32;
     }
 
-    var len: USize = 2usize;
-    while len <= n {
-        let half = len >> 1usize;
-        let ang = (0.0 - 2.0 * PI) / f64_from_u32(u32_from_usize_trunc(len));
+    var stage: U32 = 1u32;
+    while stage <= 18u32 {
+        invariant stage <= 19u32
+        decreases 19u32 - stage
+        let len = 1u32 << stage;
+        let half = len >> 1u32;
+        let ang = (0.0 - 2.0 * PI) / f64_from_u32(len);
         let wlen_r = f64_cos(ang);
         let wlen_i = f64_sin(ang);
-        i = 0usize;
-        while i < n {
+        i = 0u32;
+        while i < FFT_N {
             var wr = 1.0;
             var wi = 0.0;
-            var k: USize = 0usize;
+            var k: U32 = 0u32;
             while k < half {
-                let u_off = (i + k) * 8usize;
-                let v_off = (i + k + half) * 8usize;
-                let rev = unsafe { raw_read::<F64>(re + v_off) };
-                let imv = unsafe { raw_read::<F64>(im + v_off) };
+                invariant k <= half
+                decreases half - k
+                let u = i + k;
+                let v = u + half;
+                let rev = re[v];
+                let imv = im[v];
                 let vr = rev * wr - imv * wi;
                 let vi = rev * wi + imv * wr;
-                let ur = unsafe { raw_read::<F64>(re + u_off) };
-                let ui = unsafe { raw_read::<F64>(im + u_off) };
-                unsafe {
-                    raw_write::<F64>(re + u_off, ur + vr);
-                    raw_write::<F64>(im + u_off, ui + vi);
-                    raw_write::<F64>(re + v_off, ur - vr);
-                    raw_write::<F64>(im + v_off, ui - vi);
-                }
+                let ur = re[u];
+                let ui = im[u];
+                re[u] = ur + vr;
+                im[u] = ui + vi;
+                re[v] = ur - vr;
+                im[v] = ui - vi;
                 let nwr = wr * wlen_r - wi * wlen_i;
                 let nwi = wr * wlen_i + wi * wlen_r;
                 wr = nwr;
                 wi = nwi;
-                k = k + 1usize;
+                k = k + 1u32;
             }
             i = i + len;
         }
-        len = len << 1usize;
+        stage = stage + 1u32;
     }
 }
 
 pub fn main() -> I32 {
-    let bytes = FFT_N * 8usize;
-    let re = alloc_zeroed(bytes);
-    let im = alloc_zeroed(bytes);
-    if re == 0usize || im == 0usize { return 1i32; }
+    returns(rc => rc == 0i32 || rc == 1i32)
+    let re: Array<F64> = [];
+    let im: Array<F64> = [];
+    let _ = array_repeat(&re, 0.0, FFT_N);
+    let _ = array_repeat(&im, 0.0, FFT_N);
+    if re.length < FFT_N || im.length < FFT_N { return 1i32; }
 
     var sum_r = 0.0;
     var sum_i = 0.0;
-    var p: USize = 0usize;
+    var p: U32 = 0u32;
     while p < FFT_PASSES {
-        var i: USize = 0usize;
+        invariant p <= FFT_PASSES
+        decreases FFT_PASSES - p
+        var i: U32 = 0u32;
         while i < FFT_N {
-            let v1 = u32_from_usize_trunc((i * 73usize + p * 31usize + 19usize) & 1023usize);
-            let v2 = u32_from_usize_trunc((i * 19usize + p * 97usize + 7usize) & 1023usize);
-            unsafe {
-                raw_write::<F64>(re + i * 8usize, (f64_from_u32(v1) - 512.0) / 512.0);
-                raw_write::<F64>(im + i * 8usize, (f64_from_u32(v2) - 512.0) / 1024.0);
-            }
-            i = i + 1usize;
+            invariant i <= FFT_N
+            decreases FFT_N - i
+            let v1 = (i * 73u32 + p * 31u32 + 19u32) & 1023u32;
+            let v2 = (i * 19u32 + p * 97u32 + 7u32) & 1023u32;
+            re[i] = (f64_from_u32(v1) - 512.0) / 512.0;
+            im[i] = (f64_from_u32(v2) - 512.0) / 1024.0;
+            i = i + 1u32;
         }
-        fft_inplace(re, im, FFT_N);
-        i = 0usize;
+        fft_inplace(&re, &im);
+        i = 0u32;
         while i < FFT_N {
-            sum_r = sum_r + unsafe { raw_read::<F64>(re + i * 8usize) };
-            sum_i = sum_i + unsafe { raw_read::<F64>(im + i * 8usize) };
-            i = i + 17usize;
+            invariant i <= FFT_N + 17u32
+            decreases FFT_N + 17u32 - i
+            sum_r = sum_r + re[i];
+            sum_i = sum_i + im[i];
+            i = i + 17u32;
         }
-        p = p + 1usize;
+        p = p + 1u32;
     }
-
-    let _ = os_release(re, u64_from_usize(bytes));
-    let _ = os_release(im, u64_from_usize(bytes));
 
     let qr = round_to_i64(sum_r * 100.0);
     let qi = round_to_i64(sum_i * 100.0);

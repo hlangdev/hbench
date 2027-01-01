@@ -727,8 +727,9 @@ def get_lang_specs(cc: str) -> dict[str, dict]:
             "ext": "dew",
             "tool": "dew",
             "version_cmd": ["dew", "--version"],
-            "compile": lambda src, out: ["dew", "build", "--opt", "release", "-o", str(out), str(src)],
+            "compile": lambda src, out: ["dew", "build", "--opt", "release", "--prove-strict", "-o", str(out), str(src)],
             "run": lambda src, out: [str(out)],
+            "env": {"DEW_TASK_WORKERS": "16"},
         },
         "mach": {
             "label": "Mach (mach)",

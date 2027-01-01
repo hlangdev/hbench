@@ -1176,6 +1176,7 @@ def compile_bench_lang_timed(lang: String, cc: String, src: String, out_bin: Str
     argv.push("build")
     argv.push("--opt")
     argv.push("release")
+    argv.push("--prove-strict")
     argv.push("-o")
     argv.push(out_bin)
     argv.push(src)
@@ -1283,6 +1284,10 @@ def exec_bench_lang(lang: String, out_bin: String, sc: ScalaInfo, rb_yjit: Bool)
       argv.push("+RTS")
       argv.push("-N16")
       argv.push("-RTS")
+    end
+  elsif lang == "dew"
+    if str.contains(out_bin, "_mt_")
+      _ = env.set("DEW_TASK_WORKERS", "16")
     end
   elsif lang == "kt"
     prog = "java"

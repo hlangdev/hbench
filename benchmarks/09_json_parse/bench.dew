@@ -1,22 +1,9 @@
-extern "rt" {
-    fn os_reserve(count: U64, code: Bool) -> USize = "dd_os_reserve"
-    fn os_commit(base: USize, count: U64) -> Bool = "dd_os_commit"
-    fn os_release(base: USize, count: U64) -> Bool = "dd_os_release"
-}
-
-fn alloc_zeroed(bytes: USize) -> USize {
-    let n = u64_from_usize(bytes);
-    let p = os_reserve(n, false);
-    if p != 0usize {
-        let _ = os_commit(p, n);
-    }
-    p
-}
+// Recursive-descent JSON scanner matching bench.c.
+// Safe Array<U8> buffer + hoisted local `pos` inside hot loops + --prove-strict.
 
 struct Parser {
-    buf: USize
-    len: USize
-    mut pos: USize
+    len: U32
+    mut pos: U32
     mut obj_count: I64
     mut str_bytes: I64
     mut int_sum: I64
@@ -24,256 +11,265 @@ struct Parser {
     mut true_count: I64
 }
 
-fn skip_ws(p: &Parser) -> Unit {
-    while p.pos < p.len {
-        let c = unsafe { raw_read::<U8>(p.buf + p.pos) };
+fn skip_ws(buf: &Array<U8>, p: &Parser) -> Unit {
+    var pos = p.pos;
+    let len = p.len;
+    if len > buf.length || pos > len { return; }
+    while pos < len {
+        invariant pos <= len
+        decreases len - pos
+        let c = buf[pos];
         if c == b' ' || c == b'\n' || c == b'\r' || c == b'\t' {
-            p.pos = p.pos + 1usize;
+            pos = pos + 1u32;
         } else {
             break;
         }
     }
+    p.pos = pos;
 }
 
-fn parse_string(p: &Parser) -> Unit {
-    p.pos = p.pos + 1usize;
-    while p.pos < p.len {
-        let c = unsafe { raw_read::<U8>(p.buf + p.pos) };
-        p.pos = p.pos + 1usize;
-        if c == b'"' { return; }
-        if c == b'\\' && p.pos < p.len {
-            p.pos = p.pos + 1usize;
-            p.str_bytes = p.str_bytes + 1i64;
+fn parse_string(buf: &Array<U8>, p: &Parser) -> Unit {
+    let len = p.len;
+    if len > buf.length || p.pos >= len { return; }
+    var pos = p.pos + 1u32;
+    var sb = p.str_bytes;
+    while pos < len {
+        let c = buf[pos];
+        pos = pos + 1u32;
+        if c == b'"' {
+            p.pos = pos;
+            p.str_bytes = sb;
+            return;
+        }
+        if c == b'\\' && pos < len {
+            pos = pos + 1u32;
+            sb = sb + 1i64;
         } else {
-            p.str_bytes = p.str_bytes + 1i64;
+            sb = sb + 1i64;
         }
     }
+    p.pos = pos;
+    p.str_bytes = sb;
+    prove pos >= len;
 }
 
-fn parse_number(p: &Parser) -> Unit {
+fn parse_number(buf: &Array<U8>, p: &Parser) -> Unit {
+    let len = p.len;
+    var pos = p.pos;
+    if len > buf.length || pos > len { return; }
     var sign: I64 = 1i64;
-    if p.pos < p.len && unsafe { raw_read::<U8>(p.buf + p.pos) } == b'-' {
+    if pos < len && buf[pos] == b'-' {
         sign = -1i64;
-        p.pos = p.pos + 1usize;
+        pos = pos + 1u32;
     }
     var iv: I64 = 0i64;
-    while p.pos < p.len {
-        let c = unsafe { raw_read::<U8>(p.buf + p.pos) };
+    while pos < len {
+        invariant pos <= len
+        decreases len - pos
+        let c = buf[pos];
         if c >= b'0' && c <= b'9' {
             iv = iv * 10i64 + i64_from_i32(reinterpret::<I32>(u32_from_u8(c - b'0')));
-            p.pos = p.pos + 1usize;
+            pos = pos + 1u32;
         } else {
             break;
         }
     }
-    if p.pos < p.len && unsafe { raw_read::<U8>(p.buf + p.pos) } == b'.' {
-        p.pos = p.pos + 1usize;
+    if pos < len && buf[pos] == b'.' {
+        pos = pos + 1u32;
         var frac: I64 = 0i64;
-        var digits: I32 = 0i32;
-        while p.pos < p.len {
-            let c = unsafe { raw_read::<U8>(p.buf + p.pos) };
+        var digits: U32 = 0u32;
+        while pos < len {
+            invariant pos <= len
+            decreases len - pos
+            let c = buf[pos];
             if c >= b'0' && c <= b'9' {
-                if digits < 2i32 {
+                if digits < 2u32 {
                     frac = frac * 10i64 + i64_from_i32(reinterpret::<I32>(u32_from_u8(c - b'0')));
-                    digits = digits + 1i32;
+                    digits = digits + 1u32;
                 }
-                p.pos = p.pos + 1usize;
+                pos = pos + 1u32;
             } else {
                 break;
             }
         }
-        while digits < 2i32 {
+        if digits == 0u32 {
+            frac = frac * 100i64;
+        } else if digits == 1u32 {
             frac = frac * 10i64;
-            digits = digits + 1i32;
         }
         p.dec_sum = p.dec_sum + sign * (iv * 100i64 + frac);
     } else {
         p.int_sum = p.int_sum + sign * iv;
     }
+    p.pos = pos;
 }
 
-recursive fn parse_value(p: &Parser) -> Unit {
-    skip_ws(p);
-    if p.pos >= p.len { return; }
-    let c = unsafe { raw_read::<U8>(p.buf + p.pos) };
+recursive fn parse_value(buf: &Array<U8>, p: &Parser) -> Unit {
+    skip_ws(buf, p);
+    if p.pos >= p.len || p.pos >= buf.length { return; }
+    let c = buf[p.pos];
     if c == b'{' {
-        parse_object(p);
+        parse_object(buf, p);
     } else if c == b'[' {
-        parse_array(p);
+        parse_array(buf, p);
     } else if c == b'"' {
-        parse_string(p);
+        parse_string(buf, p);
     } else if c == b't' {
         p.true_count = p.true_count + 1i64;
-        p.pos = p.pos + 4usize;
+        p.pos = p.pos + 4u32;
     } else if c == b'f' {
-        p.pos = p.pos + 5usize;
+        p.pos = p.pos + 5u32;
     } else if c == b'n' {
-        p.pos = p.pos + 4usize;
+        p.pos = p.pos + 4u32;
     } else {
-        parse_number(p);
+        parse_number(buf, p);
     }
+    prove p.len >= 0u32;
 }
 
-recursive fn parse_object(p: &Parser) -> Unit {
+recursive fn parse_object(buf: &Array<U8>, p: &Parser) -> Unit {
     p.obj_count = p.obj_count + 1i64;
-    p.pos = p.pos + 1usize;
-    skip_ws(p);
-    if p.pos < p.len && unsafe { raw_read::<U8>(p.buf + p.pos) } == b'}' {
-        p.pos = p.pos + 1usize;
+    p.pos = p.pos + 1u32;
+    skip_ws(buf, p);
+    if p.pos < p.len && p.pos < buf.length && buf[p.pos] == b'}' {
+        p.pos = p.pos + 1u32;
         return;
     }
-    while p.pos < p.len {
-        skip_ws(p);
-        parse_string(p);
-        skip_ws(p);
-        if p.pos < p.len && unsafe { raw_read::<U8>(p.buf + p.pos) } == b':' {
-            p.pos = p.pos + 1usize;
+    while p.pos < p.len && p.pos < buf.length {
+        skip_ws(buf, p);
+        parse_string(buf, p);
+        skip_ws(buf, p);
+        if p.pos < p.len && p.pos < buf.length && buf[p.pos] == b':' {
+            p.pos = p.pos + 1u32;
         }
-        parse_value(p);
-        skip_ws(p);
-        if p.pos < p.len {
-            let ch = unsafe { raw_read::<U8>(p.buf + p.pos) };
+        parse_value(buf, p);
+        skip_ws(buf, p);
+        if p.pos < p.len && p.pos < buf.length {
+            let ch = buf[p.pos];
             if ch == b',' {
-                p.pos = p.pos + 1usize;
+                p.pos = p.pos + 1u32;
             } else if ch == b'}' {
-                p.pos = p.pos + 1usize;
+                p.pos = p.pos + 1u32;
                 return;
             } else {
                 return;
             }
         }
     }
+    prove p.len >= 0u32;
 }
 
-recursive fn parse_array(p: &Parser) -> Unit {
-    p.pos = p.pos + 1usize;
-    skip_ws(p);
-    if p.pos < p.len && unsafe { raw_read::<U8>(p.buf + p.pos) } == b']' {
-        p.pos = p.pos + 1usize;
+recursive fn parse_array(buf: &Array<U8>, p: &Parser) -> Unit {
+    p.pos = p.pos + 1u32;
+    skip_ws(buf, p);
+    if p.pos < p.len && p.pos < buf.length && buf[p.pos] == b']' {
+        p.pos = p.pos + 1u32;
         return;
     }
-    while p.pos < p.len {
-        parse_value(p);
-        skip_ws(p);
-        if p.pos < p.len {
-            let ch = unsafe { raw_read::<U8>(p.buf + p.pos) };
+    while p.pos < p.len && p.pos < buf.length {
+        parse_value(buf, p);
+        skip_ws(buf, p);
+        if p.pos < p.len && p.pos < buf.length {
+            let ch = buf[p.pos];
             if ch == b',' {
-                p.pos = p.pos + 1usize;
+                p.pos = p.pos + 1u32;
             } else if ch == b']' {
-                p.pos = p.pos + 1usize;
+                p.pos = p.pos + 1u32;
                 return;
             } else {
                 return;
             }
         }
     }
+    prove p.len >= 0u32;
 }
 
-fn append_str(dst: USize, pos: USize, s: String) -> USize {
-    let slen = s.len;
-    var p = pos;
-    var i: U32 = 0u32;
-    while i < slen {
-        unsafe { raw_write::<U8>(dst + p, s[i]); }
-        p = p + 1usize;
-        i = i + 1u32;
-    }
-    p
-}
-
-fn append_i64(dst: USize, pos: USize, v_in: I64) -> USize {
-    var p = pos;
+fn append_i64(dst: &Array<U8>, v_in: I64) -> Unit {
     var v = v_in;
     if v < 0i64 {
-        unsafe { raw_write::<U8>(dst + p, b'-'); }
-        p = p + 1usize;
+        dst.push(b'-');
         v = 0i64 - v;
     }
-    var tmp: [U8; 32] = zeroed;
-    let tp = addr_of_mut(tmp);
-    var n: USize = 0usize;
     if v == 0i64 {
-        unsafe { raw_write::<U8>(tp, b'0'); }
-        n = 1usize;
-    } else {
-        while v > 0i64 {
-            let d = u8_from_u32_trunc(48u32 + u32_low(reinterpret::<U64>(v % 10i64)));
-            unsafe { raw_write::<U8>(tp + n, d); }
-            n = n + 1usize;
-            v = v / 10i64;
+        dst.push(b'0');
+        prove v == 0i64;
+        return;
+    }
+    let start = dst.length;
+    while v > 0i64 {
+        let d = u8_from_u32_trunc(48u32 + u32_low(reinterpret::<U64>(v % 10i64)));
+        dst.push(d);
+        v = v / 10i64;
+    }
+    var lo = start;
+    var hi = dst.length;
+    if hi > lo {
+        hi = hi - 1u32;
+        while lo < hi && hi < dst.length {
+            let t = dst[lo];
+            dst[lo] = dst[hi];
+            dst[hi] = t;
+            lo = lo + 1u32;
+            hi = hi - 1u32;
         }
     }
-    while n > 0usize {
-        n = n - 1usize;
-        unsafe { raw_write::<U8>(dst + p, raw_read::<U8>(tp + n)); }
-        p = p + 1usize;
-    }
-    p
+    prove v <= 0i64;
 }
 
 pub fn main() -> I32 {
-    let count: I64 = 100000i64;
-    let cap: USize = 100000usize * 128usize + 64usize;
-    let buf = alloc_zeroed(cap);
-    if buf == 0usize { return 1i32; }
+    returns(rc => rc == 0i32)
+    let count: U32 = 100000u32;
+    let cap: U32 = 12800064u32;
+    let buf: Array<U8> = [];
+    let _ = reserve_bytes(&buf, cap);
 
-    var pos: USize = 0usize;
-    unsafe { raw_write::<U8>(buf + pos, b'['); }
-    pos = pos + 1usize;
-    var i: I64 = 0i64;
+    buf.push(b'[');
+    var i: U32 = 0u32;
     while i < count {
-        if i > 0i64 {
-            unsafe { raw_write::<U8>(buf + pos, b','); }
-            pos = pos + 1usize;
-        }
-        pos = append_str(buf, pos, "{\"id\":");
-        pos = append_i64(buf, pos, i);
-        if (i % 3i64) != 0i64 {
-            pos = append_str(buf, pos, ",\"active\":true,\"score\":");
+        invariant i <= count
+        decreases count - i
+        if i > 0u32 { buf.push(b','); }
+        let iv = i64_from_i32(reinterpret::<I32>(i));
+        let _ = bytes_append_string(&buf, "{\"id\":");
+        append_i64(&buf, iv);
+        if (i % 3u32) != 0u32 {
+            let _ = bytes_append_string(&buf, ",\"active\":true,\"score\":");
         } else {
-            pos = append_str(buf, pos, ",\"active\":false,\"score\":");
+            let _ = bytes_append_string(&buf, ",\"active\":false,\"score\":");
         }
-        pos = append_i64(buf, pos, (i * 17i64) % 1000i64);
-        unsafe { raw_write::<U8>(buf + pos, b'.'); }
-        pos = pos + 1usize;
-        let frac = (i * 31i64) % 100i64;
-        if frac < 10i64 {
-            unsafe { raw_write::<U8>(buf + pos, b'0'); }
-            pos = pos + 1usize;
-        }
-        pos = append_i64(buf, pos, frac);
-        if (i & 1i64) == 0i64 {
-            pos = append_str(buf, pos, ",\"tags\":[\"alpha\",");
+        append_i64(&buf, (iv * 17i64) % 1000i64);
+        buf.push(b'.');
+        let frac = (iv * 31i64) % 100i64;
+        if frac < 10i64 { buf.push(b'0'); }
+        append_i64(&buf, frac);
+        if (i & 1u32) == 0u32 {
+            let _ = bytes_append_string(&buf, ",\"tags\":[\"alpha\",");
         } else {
-            pos = append_str(buf, pos, ",\"tags\":[\"gamma\",");
+            let _ = bytes_append_string(&buf, ",\"tags\":[\"gamma\",");
         }
-        if (i & 2i64) == 0i64 {
-            pos = append_str(buf, pos, "\"beta\"],\"meta\":{\"x\":");
+        if (i & 2u32) == 0u32 {
+            let _ = bytes_append_string(&buf, "\"beta\"],\"meta\":{\"x\":");
         } else {
-            pos = append_str(buf, pos, "\"delta\"],\"meta\":{\"x\":");
+            let _ = bytes_append_string(&buf, "\"delta\"],\"meta\":{\"x\":");
         }
-        pos = append_i64(buf, pos, (i * 13i64) % 500i64);
-        pos = append_str(buf, pos, ",\"y\":");
-        pos = append_i64(buf, pos, 0i64 - ((i * 7i64) % 500i64));
-        pos = append_str(buf, pos, "}}");
-        i = i + 1i64;
+        append_i64(&buf, (iv * 13i64) % 500i64);
+        let _ = bytes_append_string(&buf, ",\"y\":");
+        append_i64(&buf, 0i64 - ((iv * 7i64) % 500i64));
+        let _ = bytes_append_string(&buf, "}}");
+        i = i + 1u32;
     }
-    unsafe { raw_write::<U8>(buf + pos, b']'); }
-    pos = pos + 1usize;
+    buf.push(b']');
 
     let parser = Parser::{
-        buf: buf
-        len: pos
-        pos: 0usize
+        len: buf.length
+        pos: 0u32
         obj_count: 0i64
         str_bytes: 0i64
         int_sum: 0i64
         dec_sum: 0i64
         true_count: 0i64
     };
-    parse_value(&parser);
-
-    let _ = os_release(buf, u64_from_usize(cap));
+    parse_value(&buf, &parser);
 
     let w = Writer::stdout();
     let _ = w.write_str("RESULT=");

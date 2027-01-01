@@ -1,19 +1,6 @@
-extern "rt" {
-    fn sys5(nr: I64, a1: U64, a2: U64, a3: U64, a4: U64, a5: U64) -> I64 = "dd_os_linux_syscall5"
-    fn thread_start(stack_top: USize, fn_ptr: USize, arg: USize, tid_ptr: USize, tls_ptr: USize) -> I64 = "dd_os_linux_thread_start"
-    fn os_reserve(count: U64, code: Bool) -> USize = "dd_os_reserve"
-    fn os_commit(base: USize, count: U64) -> Bool = "dd_os_commit"
-    fn os_release(base: USize, count: U64) -> Bool = "dd_os_release"
-}
-
 const B3_IV: [U32; 8] = [
     0x6A09E667u32, 0xBB67AE85u32, 0x3C6EF372u32, 0xA54FF53Au32,
     0x510E527Fu32, 0x9B05688Cu32, 0x1F83D9ABu32, 0x5BE0CD19u32,
-]
-
-const MSG_PERM: [U32; 16] = [
-    2u32, 6u32, 3u32, 10u32, 7u32, 0u32, 4u32, 13u32,
-    1u32, 11u32, 12u32, 5u32, 9u32, 14u32, 15u32, 8u32,
 ]
 
 const FLAG_CHUNK_START: U32 = 1u32
@@ -21,347 +8,316 @@ const FLAG_CHUNK_END: U32 = 2u32
 const FLAG_PARENT: U32 = 4u32
 const FLAG_ROOT: U32 = 8u32
 
-const THREADS: USize = 16usize
-const CHUNK_BYTES: USize = 4194304usize
-const NUM_TASKS: USize = 64usize
+const THREADS: U32 = 16u32
+const CHUNK_BYTES: U32 = 4194304u32
+const NUM_TASKS: U32 = 64u32
 
-static mut G_BUF: USize = 0usize
+static mut G_BUF: [U8; 4194304] = zeroed
 static mut G_DIGESTS: [U8; 2048] = zeroed
 
-fn alloc_zeroed(bytes: USize) -> USize {
-    let n = u64_from_usize(bytes);
-    let p = os_reserve(n, false);
-    if p != 0usize {
-        let _ = os_commit(p, n);
-    }
-    p
-}
-
-fn spawn_thread(f: fn(USize) -> USize, arg: USize) -> USize {
-    let total: USize = 1048576usize;
-    let ctx_bytes: USize = 2097152usize;
-    let base = alloc_zeroed(total);
-    let ctx = alloc_zeroed(ctx_bytes);
-    let tls = base + total - 4096usize;
-    let stack_top = tls - 16usize;
-    unsafe {
-        raw_write::<USize>(ctx + 48usize, tls);
-        raw_write::<USize>(tls, tls);
-        raw_write::<USize>(tls + 8usize, ctx);
-        raw_write::<U32>(tls + 32usize, 1u32);
-        raw_write::<USize>(tls + 40usize, base);
-        raw_write::<USize>(tls + 48usize, total);
-        raw_write::<USize>(tls + 56usize, ctx);
-        raw_write::<USize>(tls + 64usize, ctx_bytes);
-    }
-    let _ = thread_start(stack_top, fn_ptr_address(f), arg, tls + 32usize, tls);
-    tls
-}
-
-fn join_thread(tls: USize) -> Unit {
-    let tid_addr = tls + 32usize;
-    var tid = unsafe { atomic_load::<U32>(tid_addr, 1u32) };
-    while tid != 0u32 {
-        let _ = sys5(202i64, u64_from_usize(tid_addr), 0u64, u64_from_u32(tid), 0u64, 0u64);
-        tid = unsafe { atomic_load::<U32>(tid_addr, 1u32) };
-    }
-    let base = unsafe { raw_read::<USize>(tls + 40usize) };
-    let total = unsafe { raw_read::<USize>(tls + 48usize) };
-    let ctx = unsafe { raw_read::<USize>(tls + 56usize) };
-    let ctx_bytes = unsafe { raw_read::<USize>(tls + 64usize) };
-    let _ = os_release(ctx, u64_from_usize(ctx_bytes));
-    let _ = os_release(base, u64_from_usize(total));
-}
-
-fn b3_rotr(x: U32, n: U32) -> U32 {
-    (x >> n) | (x << (32u32 - n))
-}
-
-fn load_u32_le(p: USize) -> U32 {
-    let b0 = u32_from_u8(unsafe { raw_read::<U8>(p) });
-    let b1 = u32_from_u8(unsafe { raw_read::<U8>(p + 1usize) });
-    let b2 = u32_from_u8(unsafe { raw_read::<U8>(p + 2usize) });
-    let b3 = u32_from_u8(unsafe { raw_read::<U8>(p + 3usize) });
-    b0 | (b1 << 8u32) | (b2 << 16u32) | (b3 << 24u32)
-}
-
-fn g_fn(st: USize, a: USize, b: USize, c: USize, d: USize, mx: U32, my: U32) -> Unit {
-    let pa = st + a * 4usize;
-    let pb = st + b * 4usize;
-    let pc = st + c * 4usize;
-    let pd = st + d * 4usize;
-    var va = unsafe { raw_read::<U32>(pa) };
-    var vb = unsafe { raw_read::<U32>(pb) };
-    var vc = unsafe { raw_read::<U32>(pc) };
-    var vd = unsafe { raw_read::<U32>(pd) };
-    va = va + vb + mx;
-    vd = b3_rotr(vd ^ va, 16u32);
-    vc = vc + vd;
-    vb = b3_rotr(vb ^ vc, 12u32);
-    va = va + vb + my;
-    vd = b3_rotr(vd ^ va, 8u32);
-    vc = vc + vd;
-    vb = b3_rotr(vb ^ vc, 7u32);
-    unsafe {
-        raw_write::<U32>(pa, va);
-        raw_write::<U32>(pb, vb);
-        raw_write::<U32>(pc, vc);
-        raw_write::<U32>(pd, vd);
-    }
-}
-
 fn blake3_compress(
-    cv: USize,
-    block_words: USize,
+    cv: &Array<U32>,
+    m_in: &Array<U32>,
     counter: U64,
     block_len: U32,
     flags: U32,
-    out: USize
+    out: &Array<U32>
 ) -> Unit {
-    var st_arr: [U32; 16] = zeroed;
-    var m_arr: [U32; 16] = zeroed;
-    var tmp_arr: [U32; 16] = zeroed;
-    let st = addr_of_mut(st_arr);
-    let m = addr_of_mut(m_arr);
-    let tmp = addr_of_mut(tmp_arr);
+    guard cv.length < 8u32 return
+    guard m_in.length < 16u32 return
+    guard out.length < 16u32 return
 
-    var i: USize = 0usize;
-    while i < 8usize {
-        unsafe { raw_write::<U32>(st + i * 4usize, raw_read::<U32>(cv + i * 4usize)); }
-        i = i + 1usize;
-    }
-    unsafe {
-        raw_write::<U32>(st + 32usize, B3_IV[0u32]);
-        raw_write::<U32>(st + 36usize, B3_IV[1u32]);
-        raw_write::<U32>(st + 40usize, B3_IV[2u32]);
-        raw_write::<U32>(st + 44usize, B3_IV[3u32]);
-        raw_write::<U32>(st + 48usize, u32_low(counter));
-        raw_write::<U32>(st + 52usize, u32_high(counter));
-        raw_write::<U32>(st + 56usize, block_len);
-        raw_write::<U32>(st + 60usize, flags);
-    }
-    i = 0usize;
-    while i < 16usize {
-        unsafe { raw_write::<U32>(m + i * 4usize, raw_read::<U32>(block_words + i * 4usize)); }
-        i = i + 1usize;
-    }
+    var s0 = cv[0u32]; var s1 = cv[1u32]; var s2 = cv[2u32]; var s3 = cv[3u32];
+    var s4 = cv[4u32]; var s5 = cv[5u32]; var s6 = cv[6u32]; var s7 = cv[7u32];
+    var s8 = B3_IV[0u32]; var s9 = B3_IV[1u32]; var s10 = B3_IV[2u32]; var s11 = B3_IV[3u32];
+    var s12 = u32_low(counter); var s13 = u32_high(counter);
+    var s14 = block_len; var s15 = flags;
+
+    var m0 = m_in[0u32]; var m1 = m_in[1u32]; var m2 = m_in[2u32]; var m3 = m_in[3u32];
+    var m4 = m_in[4u32]; var m5 = m_in[5u32]; var m6 = m_in[6u32]; var m7 = m_in[7u32];
+    var m8 = m_in[8u32]; var m9 = m_in[9u32]; var m10 = m_in[10u32]; var m11 = m_in[11u32];
+    var m12 = m_in[12u32]; var m13 = m_in[13u32]; var m14 = m_in[14u32]; var m15 = m_in[15u32];
 
     var r: U32 = 0u32;
     while r < 7u32 {
-        g_fn(st, 0usize, 4usize, 8usize, 12usize, unsafe { raw_read::<U32>(m + 0usize) }, unsafe { raw_read::<U32>(m + 4usize) });
-        g_fn(st, 1usize, 5usize, 9usize, 13usize, unsafe { raw_read::<U32>(m + 8usize) }, unsafe { raw_read::<U32>(m + 12usize) });
-        g_fn(st, 2usize, 6usize, 10usize, 14usize, unsafe { raw_read::<U32>(m + 16usize) }, unsafe { raw_read::<U32>(m + 20usize) });
-        g_fn(st, 3usize, 7usize, 11usize, 15usize, unsafe { raw_read::<U32>(m + 24usize) }, unsafe { raw_read::<U32>(m + 28usize) });
-        g_fn(st, 0usize, 5usize, 10usize, 15usize, unsafe { raw_read::<U32>(m + 32usize) }, unsafe { raw_read::<U32>(m + 36usize) });
-        g_fn(st, 1usize, 6usize, 11usize, 12usize, unsafe { raw_read::<U32>(m + 40usize) }, unsafe { raw_read::<U32>(m + 44usize) });
-        g_fn(st, 2usize, 7usize, 8usize, 13usize, unsafe { raw_read::<U32>(m + 48usize) }, unsafe { raw_read::<U32>(m + 52usize) });
-        g_fn(st, 3usize, 4usize, 9usize, 14usize, unsafe { raw_read::<U32>(m + 56usize) }, unsafe { raw_read::<U32>(m + 60usize) });
+        invariant r <= 7u32
+        decreases 7u32 - r
+        s0 = s0 + s4 + m0;  var x = s12 ^ s0; s12 = (x >> 16u32) | (x << 16u32); s8 = s8 + s12;  x = s4 ^ s8;  s4 = (x >> 12u32) | (x << 20u32);
+        s0 = s0 + s4 + m1;  x = s12 ^ s0;     s12 = (x >> 8u32)  | (x << 24u32); s8 = s8 + s12;  x = s4 ^ s8;  s4 = (x >> 7u32)  | (x << 25u32);
+
+        s1 = s1 + s5 + m2;  x = s13 ^ s1;     s13 = (x >> 16u32) | (x << 16u32); s9 = s9 + s13;  x = s5 ^ s9;  s5 = (x >> 12u32) | (x << 20u32);
+        s1 = s1 + s5 + m3;  x = s13 ^ s1;     s13 = (x >> 8u32)  | (x << 24u32); s9 = s9 + s13;  x = s5 ^ s9;  s5 = (x >> 7u32)  | (x << 25u32);
+
+        s2 = s2 + s6 + m4;  x = s14 ^ s2;     s14 = (x >> 16u32) | (x << 16u32); s10 = s10 + s14; x = s6 ^ s10; s6 = (x >> 12u32) | (x << 20u32);
+        s2 = s2 + s6 + m5;  x = s14 ^ s2;     s14 = (x >> 8u32)  | (x << 24u32); s10 = s10 + s14; x = s6 ^ s10; s6 = (x >> 7u32)  | (x << 25u32);
+
+        s3 = s3 + s7 + m6;  x = s15 ^ s3;     s15 = (x >> 16u32) | (x << 16u32); s11 = s11 + s15; x = s7 ^ s11; s7 = (x >> 12u32) | (x << 20u32);
+        s3 = s3 + s7 + m7;  x = s15 ^ s3;     s15 = (x >> 8u32)  | (x << 24u32); s11 = s11 + s15; x = s7 ^ s11; s7 = (x >> 7u32)  | (x << 25u32);
+
+        s0 = s0 + s5 + m8;  x = s15 ^ s0;     s15 = (x >> 16u32) | (x << 16u32); s10 = s10 + s15; x = s5 ^ s10; s5 = (x >> 12u32) | (x << 20u32);
+        s0 = s0 + s5 + m9;  x = s15 ^ s0;     s15 = (x >> 8u32)  | (x << 24u32); s10 = s10 + s15; x = s5 ^ s10; s5 = (x >> 7u32)  | (x << 25u32);
+
+        s1 = s1 + s6 + m10; x = s12 ^ s1;     s12 = (x >> 16u32) | (x << 16u32); s11 = s11 + s12; x = s6 ^ s11; s6 = (x >> 12u32) | (x << 20u32);
+        s1 = s1 + s6 + m11; x = s12 ^ s1;     s12 = (x >> 8u32)  | (x << 24u32); s11 = s11 + s12; x = s6 ^ s11; s6 = (x >> 7u32)  | (x << 25u32);
+
+        s2 = s2 + s7 + m12; x = s13 ^ s2;     s13 = (x >> 16u32) | (x << 16u32); s8 = s8 + s13;  x = s7 ^ s8;  s7 = (x >> 12u32) | (x << 20u32);
+        s2 = s2 + s7 + m13; x = s13 ^ s2;     s13 = (x >> 8u32)  | (x << 24u32); s8 = s8 + s13;  x = s7 ^ s8;  s7 = (x >> 7u32)  | (x << 25u32);
+
+        s3 = s3 + s4 + m14; x = s14 ^ s3;     s14 = (x >> 16u32) | (x << 16u32); s9 = s9 + s14;  x = s4 ^ s9;  s4 = (x >> 12u32) | (x << 20u32);
+        s3 = s3 + s4 + m15; x = s14 ^ s3;     s14 = (x >> 8u32)  | (x << 24u32); s9 = s9 + s14;  x = s4 ^ s9;  s4 = (x >> 7u32)  | (x << 25u32);
+
         if r < 6u32 {
-            var k: U32 = 0u32;
-            while k < 16u32 {
-                let src_idx = usize_from_u32(MSG_PERM[k]);
-                let val = unsafe { raw_read::<U32>(m + src_idx * 4usize) };
-                unsafe { raw_write::<U32>(tmp + usize_from_u32(k) * 4usize, val); }
-                k = k + 1u32;
-            }
-            var j: USize = 0usize;
-            while j < 16usize {
-                unsafe { raw_write::<U32>(m + j * 4usize, raw_read::<U32>(tmp + j * 4usize)); }
-                j = j + 1usize;
-            }
+            let n0 = m2;  let n1 = m6;  let n2 = m3;   let n3 = m10;
+            let n4 = m7;  let n5 = m0;  let n6 = m4;   let n7 = m13;
+            let n8 = m1;  let n9 = m11; let n10 = m12; let n11 = m5;
+            let n12 = m9; let n13 = m14; let n14 = m15; let n15 = m8;
+            m0 = n0;  m1 = n1;  m2 = n2;   m3 = n3;
+            m4 = n4;  m5 = n5;  m6 = n6;   m7 = n7;
+            m8 = n8;  m9 = n9;  m10 = n10; m11 = n11;
+            m12 = n12; m13 = n13; m14 = n14; m15 = n15;
         }
         r = r + 1u32;
     }
 
-    i = 0usize;
-    while i < 8usize {
-        let s0 = unsafe { raw_read::<U32>(st + i * 4usize) };
-        let s8 = unsafe { raw_read::<U32>(st + (i + 8usize) * 4usize) };
-        let cvi = unsafe { raw_read::<U32>(cv + i * 4usize) };
-        unsafe {
-            raw_write::<U32>(out + i * 4usize, s0 ^ s8);
-            raw_write::<U32>(out + (i + 8usize) * 4usize, s8 ^ cvi);
-        }
-        i = i + 1usize;
-    }
+    out[0u32] = s0 ^ s8;   out[8u32]  = s8  ^ cv[0u32];
+    out[1u32] = s1 ^ s9;   out[9u32]  = s9  ^ cv[1u32];
+    out[2u32] = s2 ^ s10;  out[10u32] = s10 ^ cv[2u32];
+    out[3u32] = s3 ^ s11;  out[11u32] = s11 ^ cv[3u32];
+    out[4u32] = s4 ^ s12;  out[12u32] = s12 ^ cv[4u32];
+    out[5u32] = s5 ^ s13;  out[13u32] = s13 ^ cv[5u32];
+    out[6u32] = s6 ^ s14;  out[14u32] = s14 ^ cv[6u32];
+    out[7u32] = s7 ^ s15;  out[15u32] = s15 ^ cv[7u32];
 }
 
-fn hash_chunk_1024(chunk: USize, chunk_counter: U64, out_cv: USize) -> Unit {
-    var cv_arr: [U32; 8] = zeroed;
-    var words_arr: [U32; 16] = zeroed;
-    var out_arr: [U32; 16] = zeroed;
-    let cv = addr_of_mut(cv_arr);
-    let words = addr_of_mut(words_arr);
-    let out = addr_of_mut(out_arr);
+fn hash_chunk_1024(
+    chunk_ptr: USize, chunk_counter: U64,
+    cv: &Array<U32>, words: &Array<U32>, out: &Array<U32>
+) -> Unit {
+    guard cv.length < 8u32 return
+    guard words.length < 16u32 return
+    guard out.length < 16u32 return
 
     var i: U32 = 0u32;
     while i < 8u32 {
-        unsafe { raw_write::<U32>(cv + usize_from_u32(i) * 4usize, B3_IV[i]); }
+        invariant i <= 8u32
+        decreases 8u32 - i
+        cv[i] = B3_IV[i];
         i = i + 1u32;
     }
 
-    var b: USize = 0usize;
-    while b < 16usize {
-        let bp = chunk + b * 64usize;
-        var wi: USize = 0usize;
-        while wi < 16usize {
-            unsafe { raw_write::<U32>(words + wi * 4usize, load_u32_le(bp + wi * 4usize)); }
-            wi = wi + 1usize;
+    var b: U32 = 0u32;
+    while b < 16u32 {
+        invariant b <= 16u32
+        decreases 16u32 - b
+        let bp = chunk_ptr + usize_from_u32(b << 6u32);
+        var wi: U32 = 0u32;
+        while wi < 16u32 {
+            invariant wi <= 16u32
+            decreases 16u32 - wi
+            let p = bp + usize_from_u32(wi << 2u32);
+            let b0 = u32_from_u8(unsafe { raw_read::<U8>(p) });
+            let b1 = u32_from_u8(unsafe { raw_read::<U8>(p + 1usize) });
+            let b2 = u32_from_u8(unsafe { raw_read::<U8>(p + 2usize) });
+            let b3 = u32_from_u8(unsafe { raw_read::<U8>(p + 3usize) });
+            words[wi] = b0 | (b1 << 8u32) | (b2 << 16u32) | (b3 << 24u32);
+            wi = wi + 1u32;
         }
         var fl: U32 = 0u32;
-        if b == 0usize { fl = fl | FLAG_CHUNK_START; }
-        if b == 15usize { fl = fl | FLAG_CHUNK_END; }
+        if b == 0u32 { fl = fl | FLAG_CHUNK_START; }
+        if b == 15u32 { fl = fl | FLAG_CHUNK_END; }
         blake3_compress(cv, words, chunk_counter, 64u32, fl, out);
-        var ci: USize = 0usize;
-        while ci < 8usize {
-            unsafe { raw_write::<U32>(cv + ci * 4usize, raw_read::<U32>(out + ci * 4usize)); }
-            ci = ci + 1usize;
+        var ci: U32 = 0u32;
+        while ci < 8u32 {
+            invariant ci <= 8u32
+            decreases 8u32 - ci
+            cv[ci] = out[ci];
+            ci = ci + 1u32;
         }
-        b = b + 1usize;
-    }
-
-    var oi: USize = 0usize;
-    while oi < 8usize {
-        unsafe { raw_write::<U32>(out_cv + oi * 4usize, raw_read::<U32>(cv + oi * 4usize)); }
-        oi = oi + 1usize;
+        b = b + 1u32;
     }
 }
 
-fn worker(tid: USize) -> USize {
-    let buf = unsafe { raw_read::<USize>(addr_of_mut(G_BUF)) };
+fn worker(tid: U32) -> U32 {
+    guard tid >= THREADS return 0u32
+    let buf = addr_of_mut(G_BUF);
     let digests = addr_of_mut(G_DIGESTS);
 
-    var iv_arr: [U32; 8] = zeroed;
-    let iv_ptr = addr_of_mut(iv_arr);
-    var ii: U32 = 0u32;
-    while ii < 8u32 {
-        unsafe { raw_write::<U32>(iv_ptr + usize_from_u32(ii) * 4usize, B3_IV[ii]); }
-        ii = ii + 1u32;
+    let iv: Array<U32> = [
+        B3_IV[0u32], B3_IV[1u32], B3_IV[2u32], B3_IV[3u32],
+        B3_IV[4u32], B3_IV[5u32], B3_IV[6u32], B3_IV[7u32],
+    ];
+    let cv_stack: Array<U32> = [];
+    let new_cv: Array<U32> = [];
+    let words: Array<U32> = [];
+    let out: Array<U32> = [];
+    let _ = cv_stack.reserve(256u32);
+    let _ = new_cv.reserve(8u32);
+    let _ = words.reserve(16u32);
+    let _ = out.reserve(16u32);
+    var zi: U32 = 0u32;
+    while zi < 256u32 {
+        invariant zi <= 256u32
+        decreases 256u32 - zi
+        cv_stack.push(0u32);
+        zi = zi + 1u32;
+    }
+    zi = 0u32;
+    while zi < 8u32 {
+        invariant zi <= 8u32
+        decreases 8u32 - zi
+        new_cv.push(0u32);
+        zi = zi + 1u32;
+    }
+    zi = 0u32;
+    while zi < 16u32 {
+        invariant zi <= 16u32
+        decreases 16u32 - zi
+        words.push(0u32);
+        out.push(0u32);
+        zi = zi + 1u32;
+    }
+    if cv_stack.length < 256u32 || new_cv.length < 8u32 || words.length < 16u32 || out.length < 16u32 {
+        return 0u32;
     }
 
-    var cv_stack_arr: [U32; 256] = zeroed;
-    let cv_stack = addr_of_mut(cv_stack_arr);
-    var new_cv_arr: [U32; 8] = zeroed;
-    let new_cv = addr_of_mut(new_cv_arr);
-    var words_arr: [U32; 16] = zeroed;
-    let words = addr_of_mut(words_arr);
-    var out_arr: [U32; 16] = zeroed;
-    let out = addr_of_mut(out_arr);
-
-    var task_id = tid;
-    while task_id < NUM_TASKS {
-        var stack_len: USize = 0usize;
+    var ti: U32 = 0u32;
+    while ti < 4u32 {
+        let task_id = (ti << 4u32) + tid;
+        var stack_len: U32 = 0u32;
         var local_chunks: U64 = 0u64;
-        let base_counter = u64_from_usize(task_id) * 4096u64;
+        let base_counter = u64_from_u32(task_id) * 4096u64;
 
-        var off: USize = 0usize;
-        while off < CHUNK_BYTES {
-            hash_chunk_1024(buf + off, base_counter + local_chunks, new_cv);
+        var ci: U32 = 0u32;
+        while ci < 4096u32 {
+            hash_chunk_1024(buf + usize_from_u32(ci << 10u32), base_counter + local_chunks, &new_cv, &words, &out);
             local_chunks = local_chunks + 1u64;
             var total_chunks = local_chunks;
-            while (total_chunks & 1u64) == 0u64 {
-                stack_len = stack_len - 1usize;
-                let slot = cv_stack + stack_len * 32usize;
-                var k: USize = 0usize;
-                while k < 8usize {
-                    unsafe {
-                        raw_write::<U32>(words + k * 4usize, raw_read::<U32>(slot + k * 4usize));
-                        raw_write::<U32>(words + (8usize + k) * 4usize, raw_read::<U32>(new_cv + k * 4usize));
+            while (total_chunks & 1u64) == 0u64 && stack_len > 0u32 {
+                stack_len = stack_len - 1u32;
+                let slot = stack_len * 8u32;
+                if slot + 8u32 <= 256u32 {
+                    var k: U32 = 0u32;
+                    while k < 8u32 {
+                        invariant k <= 8u32
+                        decreases 8u32 - k
+                        words[k] = cv_stack[slot + k];
+                        words[8u32 + k] = new_cv[k];
+                        k = k + 1u32;
                     }
-                    k = k + 1usize;
-                }
-                var fl = FLAG_PARENT;
-                if total_chunks == 4096u64 && stack_len == 0usize {
-                    fl = fl | FLAG_ROOT;
-                }
-                blake3_compress(iv_ptr, words, 0u64, 64u32, fl, out);
-                k = 0usize;
-                while k < 8usize {
-                    unsafe { raw_write::<U32>(new_cv + k * 4usize, raw_read::<U32>(out + k * 4usize)); }
-                    k = k + 1usize;
+                    var fl = FLAG_PARENT;
+                    if total_chunks == 4096u64 && stack_len == 0u32 {
+                        fl = fl | FLAG_ROOT;
+                    }
+                    blake3_compress(&iv, &words, 0u64, 64u32, fl, &out);
+                    k = 0u32;
+                    while k < 8u32 {
+                        invariant k <= 8u32
+                        decreases 8u32 - k
+                        new_cv[k] = out[k];
+                        k = k + 1u32;
+                    }
                 }
                 total_chunks = total_chunks >> 1u64;
             }
-            let dst_slot = cv_stack + stack_len * 32usize;
-            var k: USize = 0usize;
-            while k < 8usize {
-                unsafe { raw_write::<U32>(dst_slot + k * 4usize, raw_read::<U32>(new_cv + k * 4usize)); }
-                k = k + 1usize;
+            let dst_slot = stack_len * 8u32;
+            if dst_slot + 8u32 <= 256u32 {
+                var k: U32 = 0u32;
+                while k < 8u32 {
+                    invariant k <= 8u32
+                    decreases 8u32 - k
+                    cv_stack[dst_slot + k] = new_cv[k];
+                    k = k + 1u32;
+                }
             }
-            stack_len = stack_len + 1usize;
-            off = off + 1024usize;
+            stack_len = stack_len + 1u32;
+            ci = ci + 1u32;
         }
 
-        let dst = digests + task_id * 32usize;
-        var wi: USize = 0usize;
-        while wi < 8usize {
-            let word = unsafe { raw_read::<U32>(cv_stack + wi * 4usize) };
+        let dst = digests + usize_from_u32(task_id * 32u32);
+        var wi: U32 = 0u32;
+        while wi < 8u32 {
+            invariant wi <= 8u32
+            decreases 8u32 - wi
+            let word = cv_stack[wi];
+            let woff = usize_from_u32(wi << 2u32);
             unsafe {
-                raw_write::<U8>(dst + wi * 4usize + 0usize, u8_from_u32_trunc(word & 255u32));
-                raw_write::<U8>(dst + wi * 4usize + 1usize, u8_from_u32_trunc((word >> 8u32) & 255u32));
-                raw_write::<U8>(dst + wi * 4usize + 2usize, u8_from_u32_trunc((word >> 16u32) & 255u32));
-                raw_write::<U8>(dst + wi * 4usize + 3usize, u8_from_u32_trunc((word >> 24u32) & 255u32));
+                raw_write::<U8>(dst + woff + 0usize, u8_from_u32_trunc(word & 255u32));
+                raw_write::<U8>(dst + woff + 1usize, u8_from_u32_trunc((word >> 8u32) & 255u32));
+                raw_write::<U8>(dst + woff + 2usize, u8_from_u32_trunc((word >> 16u32) & 255u32));
+                raw_write::<U8>(dst + woff + 3usize, u8_from_u32_trunc((word >> 24u32) & 255u32));
             }
-            wi = wi + 1usize;
+            wi = wi + 1u32;
         }
-        task_id = task_id + THREADS;
+        ti = ti + 1u32;
     }
-    0usize
+    tid
 }
 
 pub fn main() -> I32 {
-    let buf = alloc_zeroed(CHUNK_BYTES);
-    if buf == 0usize { return 1i32; }
-
-    var i: USize = 0usize;
+    returns(rc => rc == 0i32)
+    let buf = addr_of_mut(G_BUF);
+    var i: U32 = 0u32;
     while i < CHUNK_BYTES {
-        let v = (((i * 31usize) + 17usize) ^ (i >> 7usize)) & 255usize;
-        unsafe { raw_write::<U8>(buf + i, u8_from_u32_trunc(u32_from_usize_trunc(v))); }
-        i = i + 1usize;
+        invariant i <= CHUNK_BYTES
+        decreases CHUNK_BYTES - i
+        let v = (((i * 31u32) + 17u32) ^ (i >> 7u32)) & 255u32;
+        unsafe { raw_write::<U8>(buf + usize_from_u32(i), u8_from_u32_trunc(v)); }
+        i = i + 1u32;
     }
-    unsafe { raw_write::<USize>(addr_of_mut(G_BUF), buf); }
 
-    var th_arr: [USize; 16] = zeroed;
-    let th = addr_of_mut(th_arr);
-    var t: USize = 0usize;
-    while t < THREADS {
-        unsafe { raw_write::<USize>(th + t * 8usize, spawn_thread(worker, t)); }
-        t = t + 1usize;
-    }
-    t = 0usize;
-    while t < THREADS {
-        join_thread(unsafe { raw_read::<USize>(th + t * 8usize) });
-        t = t + 1usize;
-    }
+    let t0  = spawn worker(0u32);
+    let t1  = spawn worker(1u32);
+    let t2  = spawn worker(2u32);
+    let t3  = spawn worker(3u32);
+    let t4  = spawn worker(4u32);
+    let t5  = spawn worker(5u32);
+    let t6  = spawn worker(6u32);
+    let t7  = spawn worker(7u32);
+    let t8  = spawn worker(8u32);
+    let t9  = spawn worker(9u32);
+    let t10 = spawn worker(10u32);
+    let t11 = spawn worker(11u32);
+    let t12 = spawn worker(12u32);
+    let t13 = spawn worker(13u32);
+    let t14 = spawn worker(14u32);
+    let t15 = spawn worker(15u32);
+    let _ = join t0;  let _ = join t1;  let _ = join t2;  let _ = join t3;
+    let _ = join t4;  let _ = join t5;  let _ = join t6;  let _ = join t7;
+    let _ = join t8;  let _ = join t9;  let _ = join t10; let _ = join t11;
+    let _ = join t12; let _ = join t13; let _ = join t14; let _ = join t15;
 
     let digests = addr_of_mut(G_DIGESTS);
-    var xor_arr: [U8; 32] = zeroed;
-    let xor_d = addr_of_mut(xor_arr);
+    let xor_d: Array<U8> = [];
+    let _ = buffer_append_zeros(&xor_d, 32u32);
+    if xor_d.length < 32u32 { return 0i32; }
     var fnv: U64 = 14695981039346656037u64;
-    t = 0usize;
+    var t: U32 = 0u32;
     while t < NUM_TASKS {
-        var k: USize = 0usize;
-        while k < 32usize {
-            let b = unsafe { raw_read::<U8>(digests + t * 32usize + k) };
-            let cur = unsafe { raw_read::<U8>(xor_d + k) };
-            unsafe { raw_write::<U8>(xor_d + k, cur ^ b); }
+        invariant t <= NUM_TASKS
+        decreases NUM_TASKS - t
+        var k: U32 = 0u32;
+        while k < 32u32 {
+            invariant k <= 32u32
+            decreases 32u32 - k
+            let b = unsafe { raw_read::<U8>(digests + usize_from_u32(t * 32u32 + k)) };
+            xor_d[k] = xor_d[k] ^ b;
             fnv = (fnv ^ u64_from_u32(u32_from_u8(b))) * 1099511628211u64;
-            k = k + 1usize;
+            k = k + 1u32;
         }
-        t = t + 1usize;
+        t = t + 1u32;
     }
-
-    let _ = os_release(buf, u64_from_usize(CHUNK_BYTES));
 
     let hex = "0123456789abcdef";
     let res: Array<U8> = [];
     let _ = bytes_append_string(&res, "RESULT=");
-    var k: USize = 0usize;
-    while k < 32usize {
-        let bv = u32_from_u8(unsafe { raw_read::<U8>(xor_d + k) });
+    var k: U32 = 0u32;
+    while k < 32u32 {
+        invariant k <= 32u32
+        decreases 32u32 - k
+        let bv = u32_from_u8(xor_d[k]);
         res.push(hex[(bv >> 4u32) & 15u32]);
         res.push(hex[bv & 15u32]);
-        k = k + 1usize;
+        k = k + 1u32;
     }
     res.push(b':');
     let _ = write_bytes(&res);

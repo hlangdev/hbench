@@ -1,56 +1,44 @@
-extern "rt" {
-    fn os_reserve(count: U64, code: Bool) -> USize = "dd_os_reserve"
-    fn os_commit(base: USize, count: U64) -> Bool = "dd_os_commit"
-    fn os_release(base: USize, count: U64) -> Bool = "dd_os_release"
-}
+const LIMIT: U32 = 100000000u32
+const MAX_K: U32 = 49999999u32
+const NBYTES: U32 = 6250000u32
 
-fn alloc_zeroed(bytes: USize) -> USize {
-    let n = u64_from_usize(bytes);
-    let p = os_reserve(n, false);
-    if p != 0usize {
-        let _ = os_commit(p, n);
-    }
-    p
-}
+fn run_sieve(bits: &Array<U8>) -> U64 {
+    guard bits.length < NBYTES return 0u64
 
-pub fn main() -> I32 {
-    let limit: USize = 100000000usize;
-    let max_k: USize = (limit - 1usize) >> 1usize;
-    let nbytes: USize = (max_k >> 3usize) + 1usize;
-    let bits = alloc_zeroed(nbytes);
-    if bits == 0usize { return 1i32; }
-
-    var k: USize = 1usize;
-    while true {
-        let p = (k << 1usize) + 1usize;
-        if p * p > limit { break; }
-        let b = unsafe { raw_read::<U8>(bits + (k >> 3usize)) };
-        if ((u32_from_u8(b) >> u32_from_usize_trunc(k & 7usize)) & 1u32) == 0u32 {
-            var j = (p * p - 1usize) >> 1usize;
-            while j <= max_k {
-                let addr = bits + (j >> 3usize);
-                let cur = unsafe { raw_read::<U8>(addr) };
-                let mask = u8_from_u32_trunc(1u32 << u32_from_usize_trunc(j & 7usize));
-                unsafe { raw_write::<U8>(addr, cur | mask); }
+    var k: U32 = 1u32;
+    while k <= MAX_K {
+        invariant k <= MAX_K + 1u32
+        decreases MAX_K + 1u32 - k
+        let p = (k << 1u32) + 1u32;
+        if u64_from_u32(p) * u64_from_u32(p) > u64_from_u32(LIMIT) { break; }
+        let byte_idx = k >> 3u32;
+        if ((u32_from_u8(bits[byte_idx]) >> (k & 7u32)) & 1u32) == 0u32 {
+            var j = (p * p - 1u32) >> 1u32;
+            while j <= MAX_K {
+                let jidx = j >> 3u32;
+                let cur = bits[jidx];
+                let mask = u8_from_u32_trunc(1u32 << (j & 7u32));
+                bits[jidx] = cur | mask;
+                if j > MAX_K - p { break; }
                 j = j + p;
             }
         }
-        k = k + 1usize;
+        k = k + 1u32;
     }
 
     var count: U64 = 1u64;
     var xsum: U64 = 2u64;
-    k = 1usize;
-    while k <= max_k {
-        let b = unsafe { raw_read::<U8>(bits + (k >> 3usize)) };
-        if ((u32_from_u8(b) >> u32_from_usize_trunc(k & 7usize)) & 1u32) == 0u32 {
+    k = 1u32;
+    while k <= MAX_K {
+        invariant k <= MAX_K + 1u32
+        decreases MAX_K + 1u32 - k
+        let byte_idx = k >> 3u32;
+        if ((u32_from_u8(bits[byte_idx]) >> (k & 7u32)) & 1u32) == 0u32 {
             count = count + 1u64;
-            xsum = xsum ^ u64_from_usize((k << 1usize) + 1usize);
+            xsum = xsum ^ u64_from_u32((k << 1u32) + 1u32);
         }
-        k = k + 1usize;
+        k = k + 1u32;
     }
-
-    let _ = os_release(bits, u64_from_usize(nbytes));
 
     let w = Writer::stdout();
     let _ = w.write_str("RESULT=");
@@ -59,5 +47,14 @@ pub fn main() -> I32 {
     let _ = w.write_dec_u64(xsum);
     let _ = w.write_byte(b'\n');
     let _ = w.flush();
+    if count >= 1u64 { count } else { 1u64 }
+}
+
+pub fn main() -> I32 {
+    returns(rc => rc == 0i32 || rc == 1i32)
+    let bits: Array<U8> = [];
+    let _ = buffer_append_zeros(&bits, NBYTES);
+    if bits.length < NBYTES { return 1i32; }
+    let _ = run_sieve(&bits);
     0i32
 }

@@ -1,137 +1,112 @@
-extern "rt" {
-    fn os_reserve(count: U64, code: Bool) -> USize = "dd_os_reserve"
-    fn os_commit(base: USize, count: U64) -> Bool = "dd_os_commit"
-    fn os_release(base: USize, count: U64) -> Bool = "dd_os_release"
-}
+// Safe checked-Array intrusive free-list node pool with recursive tree build, check, and free.
+// Layout of `nodes` (524,288 U32 elements = 262,144 2-word slots):
+//   slot 0: nodes[0] = free_head (0 = empty), nodes[1] = next bump slot (starts at 1)
+//   slot i (1..262143): nodes[i*2] = left child (0 = leaf), nodes[i*2 + 1] = right child.
 
-const SLAB_BYTES: USize = 262144usize
+const POOL_SLOTS: U32 = 262144u32
+const POOL_WORDS: U32 = 524288u32
 
-struct NodePool {
-    mut free_head: USize
-    mut bump_cur: USize
-    mut bump_end: USize
-    mut slab_head: USize
-}
-
-fn pool_new() -> NodePool {
-    NodePool::{
-        free_head: 0usize
-        bump_cur: 0usize
-        bump_end: 0usize
-        slab_head: 0usize
-    }
-}
-
-fn pool_alloc(p: &NodePool) -> USize {
-    if p.free_head != 0usize {
-        let node = p.free_head;
-        p.free_head = unsafe { raw_read::<USize>(node) };
-        return node;
-    }
-    if p.bump_cur == p.bump_end {
-        let slab = os_reserve(u64_from_usize(SLAB_BYTES), false);
-        let _ = os_commit(slab, u64_from_usize(SLAB_BYTES));
-        unsafe { raw_write::<USize>(slab, p.slab_head); }
-        p.slab_head = slab;
-        p.bump_cur = slab + 16usize;
-        p.bump_end = slab + SLAB_BYTES;
-    }
-    let node = p.bump_cur;
-    p.bump_cur = node + 16usize;
-    node
-}
-
-fn pool_free(p: &NodePool, node: USize) -> Unit {
-    unsafe { raw_write::<USize>(node, p.free_head); }
-    p.free_head = node;
-}
-
-fn pool_destroy(p: &NodePool) -> Unit {
-    var s = p.slab_head;
-    while s != 0usize {
-        let nxt = unsafe { raw_read::<USize>(s) };
-        let _ = os_release(s, u64_from_usize(SLAB_BYTES));
-        s = nxt;
-    }
-}
-
-recursive fn make_tree(p: &NodePool, depth: I32) -> USize {
-    let n = pool_alloc(p);
-    if depth > 0i32 {
-        let l = make_tree(p, depth - 1i32);
-        let r = make_tree(p, depth - 1i32);
-        unsafe {
-            raw_write::<USize>(n, l);
-            raw_write::<USize>(n + 8usize, r);
-        }
+recursive fn make_tree(nodes: &Array<U32>, depth: U32) -> U32 {
+    decreases depth
+    if nodes.length < POOL_WORDS { return 0u32; }
+    var n = nodes[0u32];
+    if n != 0u32 && n < POOL_SLOTS {
+        nodes[0u32] = nodes[n << 1u32];
     } else {
-        unsafe {
-            raw_write::<USize>(n, 0usize);
-            raw_write::<USize>(n + 8usize, 0usize);
-        }
+        n = nodes[1u32];
+        if n >= POOL_SLOTS { return 0u32; }
+        nodes[1u32] = n + 1u32;
+    }
+    let idx = n << 1u32;
+    if depth > 0u32 {
+        let l = make_tree(nodes, depth - 1u32);
+        let r = make_tree(nodes, depth - 1u32);
+        nodes[idx] = l;
+        nodes[idx + 1u32] = r;
+    } else {
+        nodes[idx] = 0u32;
+        nodes[idx + 1u32] = 0u32;
     }
     n
 }
 
-recursive fn check_tree(n: USize) -> I64 {
-    let l = unsafe { raw_read::<USize>(n) };
-    if l == 0usize { return 1i64; }
-    let r = unsafe { raw_read::<USize>(n + 8usize) };
-    1i64 + check_tree(l) + check_tree(r)
+recursive fn check_tree(nodes: &Array<U32>, n: U32) -> U64 {
+    guard nodes.length < POOL_WORDS return 1u64
+    guard n == 0u32 return 1u64
+    guard n >= POOL_SLOTS return 1u64
+    let idx = n << 1u32;
+    let l = nodes[idx];
+    if l == 0u32 { return 1u64; }
+    let r = nodes[idx + 1u32];
+    prove idx + 1u32 < POOL_WORDS;
+    1u64 + check_tree(nodes, l) + check_tree(nodes, r)
 }
 
-recursive fn free_tree(p: &NodePool, n: USize) -> Unit {
-    if n == 0usize { return; }
-    let l = unsafe { raw_read::<USize>(n) };
-    if l != 0usize {
-        let r = unsafe { raw_read::<USize>(n + 8usize) };
-        free_tree(p, l);
-        free_tree(p, r);
+recursive fn free_tree(nodes: &Array<U32>, n: U32) -> Unit {
+    guard nodes.length < POOL_WORDS return
+    guard n == 0u32 return
+    guard n >= POOL_SLOTS return
+    let idx = n << 1u32;
+    let l = nodes[idx];
+    if l != 0u32 {
+        let r = nodes[idx + 1u32];
+        free_tree(nodes, l);
+        free_tree(nodes, r);
     }
-    pool_free(p, n);
+    nodes[idx] = nodes[0u32];
+    nodes[0u32] = n;
+    prove n >= 1u32;
 }
 
 pub fn main() -> I32 {
-    let min_depth: I32 = 4i32;
-    let max_depth: I32 = 16i32;
-    let stretch_depth: I32 = max_depth + 1i32;
+    returns(rc => rc == 0i32 || rc == 1i32)
+    let min_depth: U32 = 4u32;
+    let max_depth: U32 = 16u32;
+    let stretch_depth: U32 = max_depth + 1u32;
 
-    let pool = pool_new();
+    let nodes: Array<U32> = [];
+    let _ = buffer_append_zero_words(&nodes, POOL_WORDS);
+    if nodes.length < POOL_WORDS { return 1i32; }
+    nodes[0u32] = 0u32;
+    nodes[1u32] = 1u32;
 
-    let stretch = make_tree(&pool, stretch_depth);
-    let stretch_check = check_tree(stretch);
-    free_tree(&pool, stretch);
+    let stretch = make_tree(&nodes, stretch_depth);
+    let stretch_check = check_tree(&nodes, stretch);
+    free_tree(&nodes, stretch);
 
-    let long_lived = make_tree(&pool, max_depth);
+    let long_lived = make_tree(&nodes, max_depth);
 
-    var total_check: I64 = 0i64;
+    var total_check: U64 = 0u64;
     var depth = min_depth;
     while depth <= max_depth {
-        let shift = reinterpret::<U32>(max_depth - depth + min_depth);
+        invariant depth <= max_depth + 2u32
+        decreases max_depth + 2u32 - depth
+        let shift = max_depth - depth + min_depth;
         let iterations: U32 = 1u32 << shift;
-        var check: I64 = 0i64;
+        var check: U64 = 0u64;
         var i: U32 = 0u32;
         while i < iterations {
-            let t = make_tree(&pool, depth);
-            check = check + check_tree(t);
-            free_tree(&pool, t);
+            invariant i <= iterations
+            decreases iterations - i
+            let t = make_tree(&nodes, depth);
+            check = check + check_tree(&nodes, t);
+            free_tree(&nodes, t);
             i = i + 1u32;
         }
         total_check = total_check + check;
-        depth = depth + 2i32;
+        depth = depth + 2u32;
     }
 
-    let long_check = check_tree(long_lived);
-    free_tree(&pool, long_lived);
-    pool_destroy(&pool);
+    let long_check = check_tree(&nodes, long_lived);
+    free_tree(&nodes, long_lived);
 
     let w = Writer::stdout();
     let _ = w.write_str("RESULT=");
-    let _ = w.write_dec_i64(stretch_check);
+    let _ = w.write_dec_u64(stretch_check);
     let _ = w.write_byte(b':');
-    let _ = w.write_dec_i64(total_check);
+    let _ = w.write_dec_u64(total_check);
     let _ = w.write_byte(b':');
-    let _ = w.write_dec_i64(long_check);
+    let _ = w.write_dec_u64(long_check);
     let _ = w.write_byte(b'\n');
     let _ = w.flush();
     0i32

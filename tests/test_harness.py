@@ -89,6 +89,13 @@ class TestHbenchHarness(unittest.TestCase):
         filtered = bench_run.discover_benchmarks(["blake3"], "all")
         self.assertEqual([p.name for p in filtered], ["14_blake3", "19_mt_blake3"])
 
+    def test_dew_spec_uses_prove_strict_and_mt_workers(self) -> None:
+        specs = bench_run.get_lang_specs("gcc")
+        dew = specs["dew"]
+        cmd = dew["compile"](Path("bench.dew"), Path("bench_dew"))
+        self.assertIn("--prove-strict", cmd)
+        self.assertEqual(dew.get("env", {}).get("DEW_TASK_WORKERS"), "16")
+
     def test_run_py_check_only_c_and_h(self) -> None:
         proc = subprocess.run(
             [

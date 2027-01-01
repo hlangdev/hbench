@@ -110,7 +110,9 @@ isolate compiler arithmetic performance or compare identical memory-management
 policies.
 
 Parallel workloads request 16 workers. Fire's `parFor` worker pool caps at
-`MAX_THREADS = 8` (vs 16 threads in other ports). Koru compiles generated Zig
+`MAX_THREADS = 8` (vs 16 threads in other ports). Dewdrop uses portable scoped
+`spawn`/`join` tasks with `DEW_TASK_WORKERS=16` on MT workloads and recursive
+checked `Array`-backed free-list node pools on `08` and `20`. Koru compiles generated Zig
 via `koruc -OReleaseFast` (staged in `build/koru_<bench>/`) and uses manual
 allocation on `08` and `20`. OCaml uses native OCaml 5 domains
 (`Domain.spawn`). Ruby runs with `--yjit --yjit-call-threshold=1` when YJIT is
@@ -123,9 +125,12 @@ that fallback threads execute CPU work concurrently on every runtime.
 
 Release flags are toolchain defaults, not a normalized instruction-set or safety
 configuration. For example, Sweat 1.3.0 emits 512-bit AVX-512 (`%zmm`) by default
-on the Ryzen 9 7950X host while C, C++, H, and Rust target baseline `x86_64` SSE2;
-Rust, Go, C#, F#, Kotlin, Swift, Blood, and Sweat keep bounds checks on while C,
-C++, H (`--no-gc`), and D (`-boundscheck=off`) use unchecked compute indexing.
+on the Ryzen 9 7950X host and Dewdrop emits 256-bit x86-64-v3 (AVX2/FMA) by
+default while C, C++, H, and Rust target baseline `x86_64` SSE2;
+Rust, Go, C#, F#, Kotlin, Swift, Blood, and Sweat keep bounds checks on, Dewdrop
+compiles with `--prove-strict` to formally certify zero-`assume` bounds and guard
+elision on safe arrays, while C, C++, H (`--no-gc`), and D (`-boundscheck=off`)
+use unchecked compute indexing.
 Publish exact versions and flags, CPU, OS, warmup count, run count, and raw
 samples. Use matching hardware and runtime settings, avoid competing jobs, and
 repeat complete runs before interpreting small differences. Do not use

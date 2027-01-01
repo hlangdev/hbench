@@ -229,6 +229,13 @@ def make_conciseness_specs(cc: str) -> dict[str, dict]:
         "compile": lambda src, out: ["hlc", "-O2", str(src), "-o", str(out)],
     }
 
+    # For conciseness (not speed benchmarking), Dewdrop compiles without --prove-strict
+    # so prog.dew stays an apples-to-apples code-size comparison without proof annotations.
+    specs["dew"] = {
+        **specs["dew"],
+        "compile": lambda src, out: ["dew", "build", "--opt", "release", "-o", str(out), str(src)],
+    }
+
     # Override Blood and Koru staging to use conciseness build dir and prog.<ext>
     def build_koru(src: Path, out: Path) -> list[str]:
         stage_dir = BUILD_DIR / f"koru_{src.parent.name}"

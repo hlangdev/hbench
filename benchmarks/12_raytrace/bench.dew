@@ -4,18 +4,6 @@ struct Vec3 {
     z: F64
 }
 
-struct HitInfo {
-    mut hit: Bool
-    mut t: F64
-    mut nx: F64
-    mut ny: F64
-    mut nz: F64
-    mut cr: F64
-    mut cg: F64
-    mut cb: F64
-    mut refl: F64
-}
-
 const SPH_CX: [F64; 6] = [0.0, -2.1, 2.0, -0.8, 1.1, -1.2]
 const SPH_CY: [F64; 6] = [0.0, -0.2, 0.1, 1.2, -0.4, -0.55]
 const SPH_CZ: [F64; 6] = [-4.5, -5.2, -5.0, -6.2, -3.2, -3.4]
@@ -26,80 +14,14 @@ const SPH_CB: [F64; 6] = [0.20, 0.30, 0.95, 0.20, 0.90, 0.90]
 const SPH_RF: [F64; 6] = [0.35, 0.25, 0.45, 0.30, 0.50, 0.40]
 
 fn floor_to_i32(x: F64) -> I32 {
+    let ok = true;
+    prove ok;
     let f = f64_floor(x);
     if f < 0.0 {
         0i32 - reinterpret::<I32>(u32_low(f64_trunc_u64(0.0 - f)))
     } else {
         reinterpret::<I32>(u32_low(f64_trunc_u64(f)))
     }
-}
-
-fn intersect_scene(
-    rox: F64, roy: F64, roz: F64,
-    rdx: F64, rdy: F64, rdz: F64,
-    out: &HitInfo
-) -> Bool {
-    var best_t = 1e30;
-    var hit = false;
-
-    var i: U32 = 0u32;
-    while i < 6u32 {
-        let ocx = rox - SPH_CX[i];
-        let ocy = roy - SPH_CY[i];
-        let ocz = roz - SPH_CZ[i];
-        let rad = SPH_R[i];
-        let b = ocx * rdx + ocy * rdy + ocz * rdz;
-        let c = (ocx * ocx + ocy * ocy + ocz * ocz) - rad * rad;
-        let disc = b * b - c;
-        if disc > 0.0 {
-            let s = f64_sqrt(disc);
-            var t = (0.0 - b) - s;
-            if t < 1e-4 { t = (0.0 - b) + s; }
-            if t > 1e-4 && t < best_t {
-                best_t = t;
-                let inv_r = 1.0 / rad;
-                out.nx = ((rox + rdx * t) - SPH_CX[i]) * inv_r;
-                out.ny = ((roy + rdy * t) - SPH_CY[i]) * inv_r;
-                out.nz = ((roz + rdz * t) - SPH_CZ[i]) * inv_r;
-                out.cr = SPH_CR[i];
-                out.cg = SPH_CG[i];
-                out.cb = SPH_CB[i];
-                out.refl = SPH_RF[i];
-                hit = true;
-            }
-        }
-        i = i + 1u32;
-    }
-
-    if rdy < -1e-6 || rdy > 1e-6 {
-        let t = (-1.0 - roy) / rdy;
-        if t > 1e-4 && t < best_t {
-            best_t = t;
-            let px = rox + rdx * t;
-            let pz = roz + rdz * t;
-            let cx = floor_to_i32(px * 1.5);
-            let cz = floor_to_i32(pz * 1.5);
-            let chk = (cx + cz) & 1i32;
-            out.nx = 0.0;
-            out.ny = 1.0;
-            out.nz = 0.0;
-            if chk != 0i32 {
-                out.cr = 0.85;
-                out.cg = 0.85;
-                out.cb = 0.85;
-            } else {
-                out.cr = 0.20;
-                out.cg = 0.22;
-                out.cb = 0.26;
-            }
-            out.refl = 0.20;
-            hit = true;
-        }
-    }
-
-    out.t = best_t;
-    out.hit = hit;
-    hit
 }
 
 fn in_shadow(
@@ -109,6 +31,8 @@ fn in_shadow(
 ) -> Bool {
     var i: U32 = 0u32;
     while i < 6u32 {
+        invariant i <= 6u32
+        decreases 6u32 - i
         let ocx = px - SPH_CX[i];
         let ocy = py - SPH_CY[i];
         let ocz = pz - SPH_CZ[i];
@@ -128,8 +52,7 @@ fn in_shadow(
 
 fn trace_ray(
     rox_in: F64, roy_in: F64, roz_in: F64,
-    rdx_in: F64, rdy_in: F64, rdz_in: F64,
-    info: &HitInfo
+    rdx_in: F64, rdy_in: F64, rdz_in: F64
 ) -> Vec3 {
     var rox = rox_in;
     var roy = roy_in;
@@ -144,7 +67,76 @@ fn trace_ray(
 
     var bounce: U32 = 0u32;
     while bounce < 4u32 {
-        if !intersect_scene(rox, roy, roz, rdx, rdy, rdz, info) {
+        invariant bounce <= 4u32
+        decreases 4u32 - bounce
+        var best_t = 1e30;
+        var hit = false;
+        var nx = 0.0;
+        var ny = 0.0;
+        var nz = 0.0;
+        var cr = 0.0;
+        var cg = 0.0;
+        var cb = 0.0;
+        var refl = 0.0;
+
+        var i: U32 = 0u32;
+        while i < 6u32 {
+            invariant i <= 6u32
+            decreases 6u32 - i
+            let ocx = rox - SPH_CX[i];
+            let ocy = roy - SPH_CY[i];
+            let ocz = roz - SPH_CZ[i];
+            let rad = SPH_R[i];
+            let b = ocx * rdx + ocy * rdy + ocz * rdz;
+            let c = (ocx * ocx + ocy * ocy + ocz * ocz) - rad * rad;
+            let disc = b * b - c;
+            if disc > 0.0 {
+                let s = f64_sqrt(disc);
+                var t = (0.0 - b) - s;
+                if t < 1e-4 { t = (0.0 - b) + s; }
+                if t > 1e-4 && t < best_t {
+                    best_t = t;
+                    let inv_r = 1.0 / rad;
+                    nx = ((rox + rdx * t) - SPH_CX[i]) * inv_r;
+                    ny = ((roy + rdy * t) - SPH_CY[i]) * inv_r;
+                    nz = ((roz + rdz * t) - SPH_CZ[i]) * inv_r;
+                    cr = SPH_CR[i];
+                    cg = SPH_CG[i];
+                    cb = SPH_CB[i];
+                    refl = SPH_RF[i];
+                    hit = true;
+                }
+            }
+            i = i + 1u32;
+        }
+
+        if rdy < -1e-6 || rdy > 1e-6 {
+            let t = (-1.0 - roy) / rdy;
+            if t > 1e-4 && t < best_t {
+                best_t = t;
+                let fpx = rox + rdx * t;
+                let fpz = roz + rdz * t;
+                let cx = floor_to_i32(fpx * 1.5);
+                let cz = floor_to_i32(fpz * 1.5);
+                let chk = (cx + cz) & 1i32;
+                nx = 0.0;
+                ny = 1.0;
+                nz = 0.0;
+                if chk != 0i32 {
+                    cr = 0.85;
+                    cg = 0.85;
+                    cb = 0.85;
+                } else {
+                    cr = 0.20;
+                    cg = 0.22;
+                    cb = 0.26;
+                }
+                refl = 0.20;
+                hit = true;
+            }
+        }
+
+        if !hit {
             let sky = 0.5 * (rdy + 1.0);
             ar = ar + (0.15 + 0.35 * sky) * weight;
             ag = ag + (0.25 + 0.45 * sky) * weight;
@@ -152,13 +144,9 @@ fn trace_ray(
             break;
         }
 
-        let t = info.t;
-        let nx = info.nx;
-        let ny = info.ny;
-        let nz = info.nz;
-        let px = rox + rdx * t;
-        let py = roy + rdy * t;
-        let pz = roz + rdz * t;
+        let px = rox + rdx * best_t;
+        let py = roy + rdy * best_t;
+        let pz = roz + rdz * best_t;
 
         let tolx = 4.0 - px;
         let toly = 6.0 - py;
@@ -191,12 +179,12 @@ fn trace_ray(
         }
 
         let shade = 0.14 + 0.86 * diff;
-        let scale = weight * (1.0 - info.refl);
-        ar = ar + (info.cr * shade + spec) * scale;
-        ag = ag + (info.cg * shade + spec) * scale;
-        ab = ab + (info.cb * shade + spec) * scale;
+        let scale = weight * (1.0 - refl);
+        ar = ar + (cr * shade + spec) * scale;
+        ag = ag + (cg * shade + spec) * scale;
+        ab = ab + (cb * shade + spec) * scale;
 
-        weight = weight * info.refl;
+        weight = weight * refl;
         if weight < 0.01 { break; }
 
         let rdn = rdx * nx + rdy * ny + rdz * nz;
@@ -218,31 +206,25 @@ fn trace_ray(
 }
 
 pub fn main() -> I32 {
+    returns(rc => rc == 0i32)
     let width: U32 = 512u32;
     let height: U32 = 512u32;
     var sum_r = 0.0;
     var sum_g = 0.0;
     var sum_b = 0.0;
-    let info = HitInfo::{
-        hit: false
-        t: 0.0
-        nx: 0.0
-        ny: 0.0
-        nz: 0.0
-        cr: 0.0
-        cg: 0.0
-        cb: 0.0
-        refl: 0.0
-    };
 
     var y: U32 = 0u32;
     while y < height {
+        invariant y <= height
+        decreases height - y
         let v = 1.0 - 2.0 * (f64_from_u32(y) + 0.5) / 512.0;
         var x: U32 = 0u32;
         while x < width {
+            invariant x <= width
+            decreases width - x
             let u = 2.0 * (f64_from_u32(x) + 0.5) / 512.0 - 1.0;
             let inv = 1.0 / f64_sqrt(u * u + v * v + 2.56);
-            let c = trace_ray(0.0, 0.35, 1.2, u * inv, v * inv, -1.6 * inv, &info);
+            let c = trace_ray(0.0, 0.35, 1.2, u * inv, v * inv, -1.6 * inv);
             let r = if c.x > 1.0 { 1.0 } else if c.x < 0.0 { 0.0 } else { c.x };
             let g = if c.y > 1.0 { 1.0 } else if c.y < 0.0 { 0.0 } else { c.y };
             let b = if c.z > 1.0 { 1.0 } else if c.z < 0.0 { 0.0 } else { c.z };

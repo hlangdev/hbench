@@ -5,9 +5,9 @@ const OP_SPLIT: U8 = 3u8
 const OP_JMP:   U8 = 4u8
 const OP_MATCH: U8 = 5u8
 
-const NUM_STATES: USize = 29usize
+const NUM_STATES: U32 = 29u32
 const NUM_LINES: U32 = 400000u32
-const LINE_LEN: USize = 64usize
+const LINE_LEN: U32 = 64u32
 
 // Pattern: .*(err|warn)[0-9]+:[a-z]+(dx|vk)[0-9a-f]+
 const PROG_OP: [U8; 29] = [
@@ -69,178 +69,204 @@ struct GenBox {
     mut gen: U32
 }
 
-struct Rng {
-    mut state: U64
-}
-
-fn splitmix64(r: &Rng) -> U64 {
-    r.state = r.state + 0x9E3779B97F4A7C15u64;
-    var z = r.state;
+fn splitmix_step(state: U64) -> U64 {
+    returns(r => r >= 0u64)
+    var z = state;
     z = (z ^ (z >> 30u64)) * 0xBF58476D1CE4E5B9u64;
     z = (z ^ (z >> 27u64)) * 0x94D049BB133111EBu64;
     z ^ (z >> 31u64)
 }
 
-fn add_state(list: USize, len_in: U32, visited: USize, gen: U32, pc: U32) -> U32 {
-    var stack_arr: [U32; 64] = zeroed;
-    let stack = addr_of_mut(stack_arr);
-    var sp: USize = 1usize;
-    unsafe { raw_write::<U32>(stack, pc); }
+fn add_state(
+    list: &Array<U32>, len_in: U32,
+    visited: &Array<U32>, stack: &Array<U32>,
+    gen: U32, pc: U32
+) -> U32 {
+    guard list.length < NUM_STATES return len_in
+    guard visited.length < NUM_STATES return len_in
+    guard stack.length < 64u32 return len_in
+    var sp: U32 = 1u32;
+    stack[0u32] = pc;
     var len = len_in;
-    while sp > 0usize {
-        sp = sp - 1usize;
-        let s = unsafe { raw_read::<U32>(stack + sp * 4usize) };
-        let voff = usize_from_u32(s) * 4usize;
-        if unsafe { raw_read::<U32>(visited + voff) } == gen { continue; }
-        unsafe { raw_write::<U32>(visited + voff, gen); }
+    while sp > 0u32 {
+        sp = sp - 1u32;
+        if sp >= 64u32 { break; }
+        let s = stack[sp];
+        if s >= NUM_STATES { continue; }
+        if visited[s] == gen { continue; }
+        visited[s] = gen;
         let op = PROG_OP[s];
         if op == OP_SPLIT {
-            unsafe {
-                raw_write::<U32>(stack + sp * 4usize, PROG_Y[s]);
-                raw_write::<U32>(stack + (sp + 1usize) * 4usize, PROG_X[s]);
+            if sp + 1u32 < 64u32 {
+                stack[sp] = PROG_Y[s];
+                stack[sp + 1u32] = PROG_X[s];
+                sp = sp + 2u32;
             }
-            sp = sp + 2usize;
         } else if op == OP_JMP {
-            unsafe { raw_write::<U32>(stack + sp * 4usize, PROG_X[s]); }
-            sp = sp + 1usize;
+            stack[sp] = PROG_X[s];
+            sp = sp + 1u32;
         } else {
-            unsafe { raw_write::<U32>(list + usize_from_u32(len) * 4usize, s); }
-            len = len + 1u32;
+            if len < NUM_STATES {
+                list[len] = s;
+                len = len + 1u32;
+            }
         }
     }
+    if len > NUM_STATES { len = NUM_STATES; }
+    prove len <= NUM_STATES;
     len
 }
 
-fn nfa_match(line: USize, len: USize, visited: USize, gen_io: &GenBox) -> Bool {
-    var cur_arr: [U32; 29] = zeroed;
-    var nxt_arr: [U32; 29] = zeroed;
-    let cur = addr_of_mut(cur_arr);
-    let nxt = addr_of_mut(nxt_arr);
+fn nfa_match(
+    line: &Array<U8>, visited: &Array<U32>,
+    cur: &Array<U32>, nxt: &Array<U32>, stack: &Array<U32>,
+    gen_io: &GenBox
+) -> Bool {
+    guard line.length < LINE_LEN return false
+    guard visited.length < NUM_STATES return false
+    guard cur.length < NUM_STATES return false
+    guard nxt.length < NUM_STATES return false
+    guard stack.length < 64u32 return false
 
-    gen_io.gen = gen_io.gen + 1u32;
-    var cur_len = add_state(cur, 0u32, visited, gen_io.gen, 0u32);
+    var gen = gen_io.gen + 1u32;
+    var cur_len = add_state(cur, 0u32, visited, stack, gen, 0u32);
 
-    var i: USize = 0usize;
-    while i < len {
-        let ch = unsafe { raw_read::<U8>(line + i) };
+    var i: U32 = 0u32;
+    while i < LINE_LEN {
+        invariant i <= LINE_LEN
+        decreases LINE_LEN - i
+        let ch = line[i];
         var nxt_len: U32 = 0u32;
-        gen_io.gen = gen_io.gen + 1u32;
-        let gen = gen_io.gen;
+        gen = gen + 1u32;
         var k: U32 = 0u32;
-        while k < cur_len {
-            let s = unsafe { raw_read::<U32>(cur + usize_from_u32(k) * 4usize) };
-            let op = PROG_OP[s];
-            if op == OP_MATCH {
-                return true;
-            } else if op == OP_CHAR {
-                if ch == PROG_C1[s] {
-                    nxt_len = add_state(nxt, nxt_len, visited, gen, s + 1u32);
+        while k < cur_len && k < NUM_STATES {
+            invariant k <= NUM_STATES
+            decreases NUM_STATES - k
+            let s = cur[k];
+            if s < NUM_STATES {
+                let op = PROG_OP[s];
+                if op == OP_MATCH {
+                    gen_io.gen = gen;
+                    return true;
+                } else if op == OP_CHAR {
+                    if ch == PROG_C1[s] {
+                        nxt_len = add_state(nxt, nxt_len, visited, stack, gen, s + 1u32);
+                    }
+                } else if op == OP_RANGE {
+                    if ch >= PROG_C1[s] && ch <= PROG_C2[s] {
+                        nxt_len = add_state(nxt, nxt_len, visited, stack, gen, s + 1u32);
+                    }
+                } else if op == OP_ANY {
+                    nxt_len = add_state(nxt, nxt_len, visited, stack, gen, s + 1u32);
                 }
-            } else if op == OP_RANGE {
-                if ch >= PROG_C1[s] && ch <= PROG_C2[s] {
-                    nxt_len = add_state(nxt, nxt_len, visited, gen, s + 1u32);
-                }
-            } else if op == OP_ANY {
-                nxt_len = add_state(nxt, nxt_len, visited, gen, s + 1u32);
             }
             k = k + 1u32;
         }
         cur_len = nxt_len;
-        if cur_len == 0u32 { return false; }
+        if cur_len == 0u32 {
+            gen_io.gen = gen;
+            return false;
+        }
         k = 0u32;
-        while k < cur_len {
-            let off = usize_from_u32(k) * 4usize;
-            unsafe { raw_write::<U32>(cur + off, raw_read::<U32>(nxt + off)); }
+        while k < cur_len && k < NUM_STATES {
+            invariant k <= NUM_STATES
+            decreases NUM_STATES - k
+            cur[k] = nxt[k];
             k = k + 1u32;
         }
-        i = i + 1usize;
+        i = i + 1u32;
     }
 
+    gen_io.gen = gen;
     var k: U32 = 0u32;
-    while k < cur_len {
-        let s = unsafe { raw_read::<U32>(cur + usize_from_u32(k) * 4usize) };
-        if PROG_OP[s] == OP_MATCH { return true; }
+    while k < cur_len && k < NUM_STATES {
+        invariant k <= NUM_STATES
+        decreases NUM_STATES - k
+        let s = cur[k];
+        if s < NUM_STATES && PROG_OP[s] == OP_MATCH { return true; }
         k = k + 1u32;
     }
     false
 }
 
 pub fn main() -> I32 {
-    var line_arr: [U8; 64] = zeroed;
-    var vis_arr: [U32; 29] = zeroed;
-    let line = addr_of_mut(line_arr);
-    let visited = addr_of_mut(vis_arr);
-    let gen_box = GenBox::{ gen: 0u32 };
-    let rng = Rng::{ state: 0xCAFEBABE12345678u64 };
+    returns(rc => rc == 0i32 || rc == 1i32)
+    let line: Array<U8> = [];
+    let visited: Array<U32> = [];
+    let cur: Array<U32> = [];
+    let nxt: Array<U32> = [];
+    let stack: Array<U32> = [];
+    let _ = buffer_append_zeros(&line, LINE_LEN);
+    let _ = buffer_append_zero_words(&visited, NUM_STATES);
+    let _ = buffer_append_zero_words(&cur, NUM_STATES);
+    let _ = buffer_append_zero_words(&nxt, NUM_STATES);
+    let _ = buffer_append_zero_words(&stack, 64u32);
+    if line.length < LINE_LEN || visited.length < NUM_STATES || cur.length < NUM_STATES || nxt.length < NUM_STATES || stack.length < 64u32 {
+        return 1i32;
+    }
 
+    let gen_box = GenBox::{ gen: 0u32 };
+    var rng: U64 = 0xCAFEBABE12345678u64;
     var matches: U64 = 0u64;
     var checksum: U64 = 14695981039346656037u64;
     let hex = "0123456789abcdef";
 
     var idx: U32 = 0u32;
     while idx < NUM_LINES {
-        let r0 = splitmix64(&rng);
-        let r1 = splitmix64(&rng);
+        invariant idx <= NUM_LINES
+        decreases NUM_LINES - idx
+        rng = rng + 0x9E3779B97F4A7C15u64;
+        let r0 = splitmix_step(rng);
+        rng = rng + 0x9E3779B97F4A7C15u64;
+        let r1 = splitmix_step(rng);
         var i: U32 = 0u32;
-        while i < 64u32 {
+        while i < LINE_LEN {
+            invariant i <= LINE_LEN
+            decreases LINE_LEN - i
             let v = u32_low((r0 + u64_from_u32(i * 7u32 + idx)) % 26u64);
-            unsafe { raw_write::<U8>(line + usize_from_u32(i), u8_from_u32_trunc(97u32 + v)); }
+            line[i] = u8_from_u32_trunc(97u32 + v);
             i = i + 1u32;
         }
 
-        var pos = usize_from_u32(u32_low(r0 & 31u64));
+        var pos = u32_low(r0 & 31u64);
         let kind = u32_low((r0 >> 8u64) & 7u64);
         if kind < 5u32 {
             if (kind & 1u32) == 0u32 {
-                unsafe {
-                    raw_write::<U8>(line + pos, b'e');
-                    raw_write::<U8>(line + pos + 1usize, b'r');
-                    raw_write::<U8>(line + pos + 2usize, b'r');
-                }
-                pos = pos + 3usize;
+                line[pos] = b'e';
+                line[pos + 1u32] = b'r';
+                line[pos + 2u32] = b'r';
+                pos = pos + 3u32;
             } else {
-                unsafe {
-                    raw_write::<U8>(line + pos, b'w');
-                    raw_write::<U8>(line + pos + 1usize, b'a');
-                    raw_write::<U8>(line + pos + 2usize, b'r');
-                    raw_write::<U8>(line + pos + 3usize, b'n');
-                }
-                pos = pos + 4usize;
+                line[pos] = b'w';
+                line[pos + 1u32] = b'a';
+                line[pos + 2u32] = b'r';
+                line[pos + 3u32] = b'n';
+                pos = pos + 4u32;
             }
-            unsafe {
-                raw_write::<U8>(line + pos, u8_from_u32_trunc(48u32 + u32_low(r1 % 10u64)));
-                raw_write::<U8>(line + pos + 1usize, u8_from_u32_trunc(48u32 + u32_low((r1 >> 4u64) % 10u64)));
-                raw_write::<U8>(line + pos + 2usize, if kind == 4u32 { b'_' } else { b':' });
-                raw_write::<U8>(line + pos + 3usize, b's');
-                raw_write::<U8>(line + pos + 4usize, b'h');
-                raw_write::<U8>(line + pos + 5usize, b'd');
-            }
-            pos = pos + 6usize;
+            line[pos] = u8_from_u32_trunc(48u32 + u32_low(r1 % 10u64));
+            line[pos + 1u32] = u8_from_u32_trunc(48u32 + u32_low((r1 >> 4u64) % 10u64));
+            line[pos + 2u32] = if kind == 4u32 { b'_' } else { b':' };
+            line[pos + 3u32] = b's';
+            line[pos + 4u32] = b'h';
+            line[pos + 5u32] = b'd';
+            pos = pos + 6u32;
             let sel = r1 & 3u64;
             if sel == 0u64 {
-                unsafe {
-                    raw_write::<U8>(line + pos, b'd');
-                    raw_write::<U8>(line + pos + 1usize, b'x');
-                }
+                line[pos] = b'd';
+                line[pos + 1u32] = b'x';
             } else if sel == 1u64 {
-                unsafe {
-                    raw_write::<U8>(line + pos, b'v');
-                    raw_write::<U8>(line + pos + 1usize, b'k');
-                }
+                line[pos] = b'v';
+                line[pos + 1u32] = b'k';
             } else {
-                unsafe {
-                    raw_write::<U8>(line + pos, b'g');
-                    raw_write::<U8>(line + pos + 1usize, b'l');
-                }
+                line[pos] = b'g';
+                line[pos + 1u32] = b'l';
             }
-            pos = pos + 2usize;
-            unsafe {
-                raw_write::<U8>(line + pos, hex[u32_low((r1 >> 8u64) & 15u64)]);
-                raw_write::<U8>(line + pos + 1usize, hex[u32_low((r1 >> 12u64) & 15u64)]);
-            }
+            pos = pos + 2u32;
+            line[pos] = hex[u32_low((r1 >> 8u64) & 15u64)];
+            line[pos + 1u32] = hex[u32_low((r1 >> 12u64) & 15u64)];
         }
 
-        if nfa_match(line, LINE_LEN, visited, &gen_box) {
+        if nfa_match(&line, &visited, &cur, &nxt, &stack, &gen_box) {
             matches = matches + 1u64;
             checksum = (checksum ^ u64_from_u32(idx)) * 1099511628211u64;
         }

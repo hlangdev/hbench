@@ -1,265 +1,165 @@
-extern "rt" {
-    fn sys5(nr: I64, a1: U64, a2: U64, a3: U64, a4: U64, a5: U64) -> I64 = "dd_os_linux_syscall5"
-    fn thread_start(stack_top: USize, fn_ptr: USize, arg: USize, tid_ptr: USize, tls_ptr: USize) -> I64 = "dd_os_linux_thread_start"
-    fn os_reserve(count: U64, code: Bool) -> USize = "dd_os_reserve"
-    fn os_commit(base: USize, count: U64) -> Bool = "dd_os_commit"
-    fn os_release(base: USize, count: U64) -> Bool = "dd_os_release"
+// Portable scoped spawn/join binary trees using the exact same recursive
+// make_tree / check_tree / free_tree and safe Array<U32> free-list pool as 08_binary_trees.
+
+const MIN_DEPTH: U32 = 4u32
+const MAX_DEPTH: U32 = 16u32
+const ROUNDS: U32 = 2u32
+const THREADS: U32 = 16u32
+const POOL_SLOTS: U32 = 262144u32
+const POOL_WORDS: U32 = 524288u32
+
+static mut G_SUMS: [U64; 16] = zeroed
+
+recursive fn make_tree(nodes: &Array<U32>, depth: U32) -> U32 {
+    decreases depth
+    if nodes.length < POOL_WORDS { return 0u32; }
+    var n = nodes[0u32];
+    if n != 0u32 && n < POOL_SLOTS {
+        nodes[0u32] = nodes[n << 1u32];
+    } else {
+        n = nodes[1u32];
+        if n >= POOL_SLOTS { return 0u32; }
+        nodes[1u32] = n + 1u32;
+    }
+    let idx = n << 1u32;
+    if depth > 0u32 {
+        let l = make_tree(nodes, depth - 1u32);
+        let r = make_tree(nodes, depth - 1u32);
+        nodes[idx] = l;
+        nodes[idx + 1u32] = r;
+    } else {
+        nodes[idx] = 0u32;
+        nodes[idx + 1u32] = 0u32;
+    }
+    n
 }
 
-const MIN_DEPTH: I32 = 4i32
-const MAX_DEPTH: I32 = 16i32
-const ROUNDS: I32 = 2i32
-const THREADS: USize = 16usize
-const SLAB_BYTES: USize = 262144usize
-
-static mut G_SUMS: [I64; 16] = zeroed
-
-fn alloc_zeroed(bytes: USize) -> USize {
-    let n = u64_from_usize(bytes);
-    let p = os_reserve(n, false);
-    if p != 0usize {
-        let _ = os_commit(p, n);
-    }
-    p
+recursive fn check_tree(nodes: &Array<U32>, n: U32) -> U64 {
+    guard nodes.length < POOL_WORDS return 1u64
+    guard n == 0u32 return 1u64
+    guard n >= POOL_SLOTS return 1u64
+    let idx = n << 1u32;
+    let l = nodes[idx];
+    if l == 0u32 { return 1u64; }
+    let r = nodes[idx + 1u32];
+    prove idx + 1u32 < POOL_WORDS;
+    1u64 + check_tree(nodes, l) + check_tree(nodes, r)
 }
 
-fn spawn_thread(f: fn(USize) -> USize, arg: USize) -> USize {
-    let total: USize = 1048576usize;
-    let ctx_bytes: USize = 2097152usize;
-    let base = alloc_zeroed(total);
-    let ctx = alloc_zeroed(ctx_bytes);
-    let tls = base + total - 4096usize;
-    let stack_top = tls - 16usize;
-    unsafe {
-        raw_write::<USize>(ctx + 48usize, tls);
-        raw_write::<USize>(tls, tls);
-        raw_write::<USize>(tls + 8usize, ctx);
-        raw_write::<U32>(tls + 32usize, 1u32);
-        raw_write::<USize>(tls + 40usize, base);
-        raw_write::<USize>(tls + 48usize, total);
-        raw_write::<USize>(tls + 56usize, ctx);
-        raw_write::<USize>(tls + 64usize, ctx_bytes);
+recursive fn free_tree(nodes: &Array<U32>, n: U32) -> Unit {
+    guard nodes.length < POOL_WORDS return
+    guard n == 0u32 return
+    guard n >= POOL_SLOTS return
+    let idx = n << 1u32;
+    let l = nodes[idx];
+    if l != 0u32 {
+        let r = nodes[idx + 1u32];
+        free_tree(nodes, l);
+        free_tree(nodes, r);
     }
-    let _ = thread_start(stack_top, fn_ptr_address(f), arg, tls + 32usize, tls);
-    tls
+    nodes[idx] = nodes[0u32];
+    nodes[0u32] = n;
+    prove n >= 1u32;
 }
 
-fn join_thread(tls: USize) -> Unit {
-    let tid_addr = tls + 32usize;
-    var tid = unsafe { atomic_load::<U32>(tid_addr, 1u32) };
-    while tid != 0u32 {
-        let _ = sys5(202i64, u64_from_usize(tid_addr), 0u64, u64_from_u32(tid), 0u64, 0u64);
-        tid = unsafe { atomic_load::<U32>(tid_addr, 1u32) };
+fn worker(tid: U32) -> U32 {
+    guard tid >= THREADS return 0u32
+    let nodes: Array<U32> = [];
+    let _ = nodes.reserve(POOL_WORDS);
+    var zi: U32 = 0u32;
+    while zi < POOL_WORDS {
+        invariant zi <= POOL_WORDS
+        decreases POOL_WORDS - zi
+        nodes.push(0u32);
+        zi = zi + 1u32;
     }
-    let base = unsafe { raw_read::<USize>(tls + 40usize) };
-    let total = unsafe { raw_read::<USize>(tls + 48usize) };
-    let ctx = unsafe { raw_read::<USize>(tls + 56usize) };
-    let ctx_bytes = unsafe { raw_read::<USize>(tls + 64usize) };
-    let _ = os_release(ctx, u64_from_usize(ctx_bytes));
-    let _ = os_release(base, u64_from_usize(total));
-}
+    if nodes.length < POOL_WORDS { return 0u32; }
+    nodes[0u32] = 0u32;
+    nodes[1u32] = 1u32;
 
-// Per-thread slab + freelist layout at pool ptr (4 USize fields):
-// [0] free_head, [8] bump_cur, [16] bump_end, [24] slab_head
-fn pool_alloc(p: USize) -> USize {
-    let fh = unsafe { raw_read::<USize>(p) };
-    if fh != 0usize {
-        let nxt = unsafe { raw_read::<USize>(fh) };
-        unsafe { raw_write::<USize>(p, nxt); }
-        return fh;
-    }
-    var cur = unsafe { raw_read::<USize>(p + 8usize) };
-    let end = unsafe { raw_read::<USize>(p + 16usize) };
-    if cur == end {
-        let slab = alloc_zeroed(SLAB_BYTES);
-        let sh = unsafe { raw_read::<USize>(p + 24usize) };
-        unsafe {
-            raw_write::<USize>(slab, sh);
-            raw_write::<USize>(p + 24usize, slab);
-            raw_write::<USize>(p + 16usize, slab + SLAB_BYTES);
-        }
-        cur = slab + 16usize;
-    }
-    unsafe { raw_write::<USize>(p + 8usize, cur + 16usize); }
-    cur
-}
-
-fn pool_free(p: USize, node: USize) -> Unit {
-    let fh = unsafe { raw_read::<USize>(p) };
-    unsafe {
-        raw_write::<USize>(node, fh);
-        raw_write::<USize>(p, node);
-    }
-}
-
-fn pool_destroy(p: USize) -> Unit {
-    var s = unsafe { raw_read::<USize>(p + 24usize) };
-    while s != 0usize {
-        let nxt = unsafe { raw_read::<USize>(s) };
-        let _ = os_release(s, u64_from_usize(SLAB_BYTES));
-        s = nxt;
-    }
-}
-
-fn make_tree(p: USize, depth: I32) -> USize {
-    let root = pool_alloc(p);
-    if depth <= 0i32 {
-        unsafe {
-            raw_write::<USize>(root, 0usize);
-            raw_write::<USize>(root + 8usize, 0usize);
-        }
-        return root;
-    }
-    var st_node: [USize; 32] = zeroed;
-    var st_dep: [I32; 32] = zeroed;
-    let sn = addr_of_mut(st_node);
-    let sd = addr_of_mut(st_dep);
-    unsafe {
-        raw_write::<USize>(sn, root);
-        raw_write::<I32>(sd, depth);
-    }
-    var sp: USize = 1usize;
-    while sp > 0usize {
-        sp = sp - 1usize;
-        let cur = unsafe { raw_read::<USize>(sn + sp * 8usize) };
-        let d = unsafe { raw_read::<I32>(sd + sp * 4usize) };
-        let l = pool_alloc(p);
-        let r = pool_alloc(p);
-        unsafe {
-            raw_write::<USize>(cur, l);
-            raw_write::<USize>(cur + 8usize, r);
-        }
-        if d > 1i32 {
-            let nd = d - 1i32;
-            unsafe {
-                raw_write::<USize>(sn + sp * 8usize, r);
-                raw_write::<I32>(sd + sp * 4usize, nd);
-                raw_write::<USize>(sn + (sp + 1usize) * 8usize, l);
-                raw_write::<I32>(sd + (sp + 1usize) * 4usize, nd);
-            }
-            sp = sp + 2usize;
-        } else {
-            unsafe {
-                raw_write::<USize>(l, 0usize);
-                raw_write::<USize>(l + 8usize, 0usize);
-                raw_write::<USize>(r, 0usize);
-                raw_write::<USize>(r + 8usize, 0usize);
-            }
-        }
-    }
-    root
-}
-
-fn check_tree(root: USize) -> I64 {
-    var st: [USize; 32] = zeroed;
-    let sp_buf = addr_of_mut(st);
-    unsafe { raw_write::<USize>(sp_buf, root); }
-    var sp: USize = 1usize;
-    var count: I64 = 0i64;
-    while sp > 0usize {
-        sp = sp - 1usize;
-        let cur = unsafe { raw_read::<USize>(sp_buf + sp * 8usize) };
-        count = count + 1i64;
-        let l = unsafe { raw_read::<USize>(cur) };
-        if l != 0usize {
-            let r = unsafe { raw_read::<USize>(cur + 8usize) };
-            unsafe {
-                raw_write::<USize>(sp_buf + sp * 8usize, r);
-                raw_write::<USize>(sp_buf + (sp + 1usize) * 8usize, l);
-            }
-            sp = sp + 2usize;
-        }
-    }
-    count
-}
-
-fn free_tree(p: USize, root: USize) -> Unit {
-    if root == 0usize { return; }
-    var st: [USize; 32] = zeroed;
-    let sp_buf = addr_of_mut(st);
-    unsafe { raw_write::<USize>(sp_buf, root); }
-    var sp: USize = 1usize;
-    while sp > 0usize {
-        sp = sp - 1usize;
-        let cur = unsafe { raw_read::<USize>(sp_buf + sp * 8usize) };
-        let l = unsafe { raw_read::<USize>(cur) };
-        if l != 0usize {
-            let r = unsafe { raw_read::<USize>(cur + 8usize) };
-            unsafe {
-                raw_write::<USize>(sp_buf + sp * 8usize, r);
-                raw_write::<USize>(sp_buf + (sp + 1usize) * 8usize, l);
-            }
-            sp = sp + 2usize;
-        }
-        pool_free(p, cur);
-    }
-}
-
-fn worker(tid: USize) -> USize {
-    var pool_arr: [USize; 4] = zeroed;
-    let pool = addr_of_mut(pool_arr);
-    var sum: I64 = 0i64;
-
-    var r: I32 = 0i32;
+    var sum: U64 = 0u64;
+    var r: U32 = 0u32;
     while r < ROUNDS {
+        invariant r <= ROUNDS
+        decreases ROUNDS - r
         var depth = MIN_DEPTH;
         while depth <= MAX_DEPTH {
-            let shift = reinterpret::<U32>(MAX_DEPTH - depth + MIN_DEPTH);
+            invariant depth <= MAX_DEPTH + 2u32
+            decreases MAX_DEPTH + 2u32 - depth
+            let shift = MAX_DEPTH - depth + MIN_DEPTH;
             let iters: U32 = (1u32 << shift) >> 4u32;
             var i: U32 = 0u32;
             while i < iters {
-                let t = make_tree(pool, depth);
-                sum = sum + check_tree(t);
-                free_tree(pool, t);
+                invariant i <= iters
+                decreases iters - i
+                let t = make_tree(&nodes, depth);
+                sum = sum + check_tree(&nodes, t);
+                free_tree(&nodes, t);
                 i = i + 1u32;
             }
-            depth = depth + 2i32;
+            depth = depth + 2u32;
         }
-        r = r + 1i32;
+        r = r + 1u32;
     }
 
-    pool_destroy(pool);
-    unsafe { raw_write::<I64>(addr_of_mut(G_SUMS) + tid * 8usize, sum); }
-    0usize
+    unsafe { raw_write::<U64>(addr_of_mut(G_SUMS) + usize_from_u32(tid) * 8usize, sum); }
+    tid
 }
 
 pub fn main() -> I32 {
-    var main_pool_arr: [USize; 4] = zeroed;
-    let main_pool = addr_of_mut(main_pool_arr);
+    returns(rc => rc == 0i32 || rc == 1i32)
+    let nodes: Array<U32> = [];
+    let _ = buffer_append_zero_words(&nodes, POOL_WORDS);
+    if nodes.length < POOL_WORDS { return 1i32; }
+    nodes[0u32] = 0u32;
+    nodes[1u32] = 1u32;
 
-    let stretch = make_tree(main_pool, MAX_DEPTH + 1i32);
-    let stretch_check = check_tree(stretch);
-    free_tree(main_pool, stretch);
+    let stretch = make_tree(&nodes, MAX_DEPTH + 1u32);
+    let stretch_check = check_tree(&nodes, stretch);
+    free_tree(&nodes, stretch);
 
-    let long_lived = make_tree(main_pool, MAX_DEPTH);
+    let long_lived = make_tree(&nodes, MAX_DEPTH);
 
-    var th_arr: [USize; 16] = zeroed;
-    let th = addr_of_mut(th_arr);
-    var t: USize = 0usize;
+    let t0  = spawn worker(0u32);
+    let t1  = spawn worker(1u32);
+    let t2  = spawn worker(2u32);
+    let t3  = spawn worker(3u32);
+    let t4  = spawn worker(4u32);
+    let t5  = spawn worker(5u32);
+    let t6  = spawn worker(6u32);
+    let t7  = spawn worker(7u32);
+    let t8  = spawn worker(8u32);
+    let t9  = spawn worker(9u32);
+    let t10 = spawn worker(10u32);
+    let t11 = spawn worker(11u32);
+    let t12 = spawn worker(12u32);
+    let t13 = spawn worker(13u32);
+    let t14 = spawn worker(14u32);
+    let t15 = spawn worker(15u32);
+    let _ = join t0;  let _ = join t1;  let _ = join t2;  let _ = join t3;
+    let _ = join t4;  let _ = join t5;  let _ = join t6;  let _ = join t7;
+    let _ = join t8;  let _ = join t9;  let _ = join t10; let _ = join t11;
+    let _ = join t12; let _ = join t13; let _ = join t14; let _ = join t15;
+
+    var total_check: U64 = 0u64;
+    var t: U32 = 0u32;
     while t < THREADS {
-        unsafe { raw_write::<USize>(th + t * 8usize, spawn_thread(worker, t)); }
-        t = t + 1usize;
+        invariant t <= THREADS
+        decreases THREADS - t
+        total_check = total_check + unsafe { raw_read::<U64>(addr_of_mut(G_SUMS) + usize_from_u32(t) * 8usize) };
+        t = t + 1u32;
     }
 
-    var total_check: I64 = 0i64;
-    t = 0usize;
-    while t < THREADS {
-        join_thread(unsafe { raw_read::<USize>(th + t * 8usize) });
-        total_check = total_check + unsafe { raw_read::<I64>(addr_of_mut(G_SUMS) + t * 8usize) };
-        t = t + 1usize;
-    }
-
-    let long_check = check_tree(long_lived);
-    free_tree(main_pool, long_lived);
-    pool_destroy(main_pool);
+    let long_check = check_tree(&nodes, long_lived);
+    free_tree(&nodes, long_lived);
 
     let w = Writer::stdout();
     let _ = w.write_str("RESULT=");
-    let _ = w.write_dec_i64(stretch_check);
+    let _ = w.write_dec_u64(stretch_check);
     let _ = w.write_byte(b':');
-    let _ = w.write_dec_i64(total_check);
+    let _ = w.write_dec_u64(total_check);
     let _ = w.write_byte(b':');
-    let _ = w.write_dec_i64(long_check);
+    let _ = w.write_dec_u64(long_check);
     let _ = w.write_byte(b'\n');
     let _ = w.flush();
     0i32

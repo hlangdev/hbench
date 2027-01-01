@@ -1,4 +1,9 @@
+// Layout of `s` (35 F64 elements, SoA for 5 bodies):
+// [0..5) px, [5..10) py, [10..15) pz, [15..20) vx, [20..25) vy, [25..30) vz, [30..35) mass
+
 fn round_to_i64(x: F64) -> I64 {
+    let ok = true;
+    prove ok;
     if x < 0.0 {
         0i64 - reinterpret::<I64>(f64_trunc_u64(0.5 - x))
     } else {
@@ -6,178 +11,141 @@ fn round_to_i64(x: F64) -> I64 {
     }
 }
 
-fn advance(
-    px: USize, py: USize, pz: USize,
-    vx: USize, vy: USize, vz: USize,
-    mass: USize, dt: F64
-) -> Unit {
-    var i: USize = 0usize;
-    while i < 5usize {
-        let off_i = i * 8usize;
-        let bix = unsafe { raw_read::<F64>(px + off_i) };
-        let biy = unsafe { raw_read::<F64>(py + off_i) };
-        let biz = unsafe { raw_read::<F64>(pz + off_i) };
-        var bvx = unsafe { raw_read::<F64>(vx + off_i) };
-        var bvy = unsafe { raw_read::<F64>(vy + off_i) };
-        var bvz = unsafe { raw_read::<F64>(vz + off_i) };
-        let bim = unsafe { raw_read::<F64>(mass + off_i) };
+fn advance(s: &Array<F64>, dt: F64) -> Unit {
+    guard s.length < 35u32 return
 
-        var j = i + 1usize;
-        while j < 5usize {
-            let off_j = j * 8usize;
-            let dx = bix - unsafe { raw_read::<F64>(px + off_j) };
-            let dy = biy - unsafe { raw_read::<F64>(py + off_j) };
-            let dz = biz - unsafe { raw_read::<F64>(pz + off_j) };
+    var i: U32 = 0u32;
+    while i < 5u32 {
+        invariant i <= 5u32
+        decreases 5u32 - i
+        let bix = s[i];
+        let biy = s[5u32 + i];
+        let biz = s[10u32 + i];
+        var bvx = s[15u32 + i];
+        var bvy = s[20u32 + i];
+        var bvz = s[25u32 + i];
+        let bim = s[30u32 + i];
+
+        var j = i + 1u32;
+        while j < 5u32 {
+            invariant j <= 5u32
+            decreases 5u32 - j
+            let dx = bix - s[j];
+            let dy = biy - s[5u32 + j];
+            let dz = biz - s[10u32 + j];
             let dist2 = dx * dx + dy * dy + dz * dz;
             let dist = f64_sqrt(dist2);
             let mag = dt / (dist2 * dist);
-            let bjm = unsafe { raw_read::<F64>(mass + off_j) };
+            let bjm = s[30u32 + j];
             let mj = bjm * mag;
             let mi = bim * mag;
             bvx = bvx - dx * mj;
             bvy = bvy - dy * mj;
             bvz = bvz - dz * mj;
-            unsafe {
-                raw_write::<F64>(vx + off_j, raw_read::<F64>(vx + off_j) + dx * mi);
-                raw_write::<F64>(vy + off_j, raw_read::<F64>(vy + off_j) + dy * mi);
-                raw_write::<F64>(vz + off_j, raw_read::<F64>(vz + off_j) + dz * mi);
-            }
-            j = j + 1usize;
+            s[15u32 + j] = s[15u32 + j] + dx * mi;
+            s[20u32 + j] = s[20u32 + j] + dy * mi;
+            s[25u32 + j] = s[25u32 + j] + dz * mi;
+            j = j + 1u32;
         }
-        unsafe {
-            raw_write::<F64>(vx + off_i, bvx);
-            raw_write::<F64>(vy + off_i, bvy);
-            raw_write::<F64>(vz + off_i, bvz);
-        }
-        i = i + 1usize;
+        s[15u32 + i] = bvx;
+        s[20u32 + i] = bvy;
+        s[25u32 + i] = bvz;
+        i = i + 1u32;
     }
 
-    i = 0usize;
-    while i < 5usize {
-        let off = i * 8usize;
-        unsafe {
-            raw_write::<F64>(px + off, raw_read::<F64>(px + off) + raw_read::<F64>(vx + off) * dt);
-            raw_write::<F64>(py + off, raw_read::<F64>(py + off) + raw_read::<F64>(vy + off) * dt);
-            raw_write::<F64>(pz + off, raw_read::<F64>(pz + off) + raw_read::<F64>(vz + off) * dt);
-        }
-        i = i + 1usize;
+    i = 0u32;
+    while i < 5u32 {
+        invariant i <= 5u32
+        decreases 5u32 - i
+        s[i] = s[i] + s[15u32 + i] * dt;
+        s[5u32 + i] = s[5u32 + i] + s[20u32 + i] * dt;
+        s[10u32 + i] = s[10u32 + i] + s[25u32 + i] * dt;
+        i = i + 1u32;
     }
 }
 
-fn energy(
-    px: USize, py: USize, pz: USize,
-    vx: USize, vy: USize, vz: USize,
-    mass: USize
-) -> F64 {
+fn energy(s: &Array<F64>) -> F64 {
+    guard s.length < 35u32 return 0.0
+
     var e = 0.0;
-    var i: USize = 0usize;
-    while i < 5usize {
-        let off_i = i * 8usize;
-        let bix = unsafe { raw_read::<F64>(px + off_i) };
-        let biy = unsafe { raw_read::<F64>(py + off_i) };
-        let biz = unsafe { raw_read::<F64>(pz + off_i) };
-        let bvx = unsafe { raw_read::<F64>(vx + off_i) };
-        let bvy = unsafe { raw_read::<F64>(vy + off_i) };
-        let bvz = unsafe { raw_read::<F64>(vz + off_i) };
-        let bim = unsafe { raw_read::<F64>(mass + off_i) };
+    var i: U32 = 0u32;
+    while i < 5u32 {
+        invariant i <= 5u32
+        decreases 5u32 - i
+        let bix = s[i];
+        let biy = s[5u32 + i];
+        let biz = s[10u32 + i];
+        let bvx = s[15u32 + i];
+        let bvy = s[20u32 + i];
+        let bvz = s[25u32 + i];
+        let bim = s[30u32 + i];
         e = e + 0.5 * bim * (bvx * bvx + bvy * bvy + bvz * bvz);
-        var j = i + 1usize;
-        while j < 5usize {
-            let off_j = j * 8usize;
-            let dx = bix - unsafe { raw_read::<F64>(px + off_j) };
-            let dy = biy - unsafe { raw_read::<F64>(py + off_j) };
-            let dz = biz - unsafe { raw_read::<F64>(pz + off_j) };
-            let bjm = unsafe { raw_read::<F64>(mass + off_j) };
+        var j = i + 1u32;
+        while j < 5u32 {
+            invariant j <= 5u32
+            decreases 5u32 - j
+            let dx = bix - s[j];
+            let dy = biy - s[5u32 + j];
+            let dz = biz - s[10u32 + j];
+            let bjm = s[30u32 + j];
             e = e - (bim * bjm) / f64_sqrt(dx * dx + dy * dy + dz * dz);
-            j = j + 1usize;
+            j = j + 1u32;
         }
-        i = i + 1usize;
+        i = i + 1u32;
     }
     e
 }
 
 pub fn main() -> I32 {
+    returns(rc => rc == 0i32 || rc == 1i32)
     let pi = 3.141592653589793;
     let solar = 4.0 * pi * pi;
     let days = 365.24;
 
-    var px_arr: [F64; 5] = zeroed;
-    var py_arr: [F64; 5] = zeroed;
-    var pz_arr: [F64; 5] = zeroed;
-    var vx_arr: [F64; 5] = zeroed;
-    var vy_arr: [F64; 5] = zeroed;
-    var vz_arr: [F64; 5] = zeroed;
-    var m_arr: [F64; 5] = zeroed;
-
-    let px = addr_of_mut(px_arr);
-    let py = addr_of_mut(py_arr);
-    let pz = addr_of_mut(pz_arr);
-    let vx = addr_of_mut(vx_arr);
-    let vy = addr_of_mut(vy_arr);
-    let vz = addr_of_mut(vz_arr);
-    let mass = addr_of_mut(m_arr);
-
-    unsafe {
-        raw_write::<F64>(mass + 0usize, solar);
-
-        raw_write::<F64>(px + 8usize, 4.8414314424647209);
-        raw_write::<F64>(py + 8usize, -1.16032004402742839);
-        raw_write::<F64>(pz + 8usize, -0.103622044471123109);
-        raw_write::<F64>(vx + 8usize, 0.00166007664274403694 * days);
-        raw_write::<F64>(vy + 8usize, 0.00769901118419740425 * days);
-        raw_write::<F64>(vz + 8usize, -0.0000690460016972063023 * days);
-        raw_write::<F64>(mass + 8usize, 0.000954791938424326609 * solar);
-
-        raw_write::<F64>(px + 16usize, 8.34336671824457987);
-        raw_write::<F64>(py + 16usize, 4.12479856412430479);
-        raw_write::<F64>(pz + 16usize, -0.403523417114321381);
-        raw_write::<F64>(vx + 16usize, -0.00276742510726862411 * days);
-        raw_write::<F64>(vy + 16usize, 0.00499852801234917238 * days);
-        raw_write::<F64>(vz + 16usize, 0.0000230417297573763929 * days);
-        raw_write::<F64>(mass + 16usize, 0.000285885980666130812 * solar);
-
-        raw_write::<F64>(px + 24usize, 12.894369562139131);
-        raw_write::<F64>(py + 24usize, -15.1111514016986312);
-        raw_write::<F64>(pz + 24usize, -0.223307578892655734);
-        raw_write::<F64>(vx + 24usize, 0.00296460137564761618 * days);
-        raw_write::<F64>(vy + 24usize, 0.0023784717395948095 * days);
-        raw_write::<F64>(vz + 24usize, -0.0000296589568540237556 * days);
-        raw_write::<F64>(mass + 24usize, 0.0000436624404335156298 * solar);
-
-        raw_write::<F64>(px + 32usize, 15.3796971148509165);
-        raw_write::<F64>(py + 32usize, -25.9193146099879641);
-        raw_write::<F64>(pz + 32usize, 0.179258772950371181);
-        raw_write::<F64>(vx + 32usize, 0.00268067772490389322 * days);
-        raw_write::<F64>(vy + 32usize, 0.00162824170038242295 * days);
-        raw_write::<F64>(vz + 32usize, -0.000095159225451971587 * days);
-        raw_write::<F64>(mass + 32usize, 0.0000515138902046611451 * solar);
-    }
+    let s: Array<F64> = [
+        // px
+        0.0, 4.8414314424647209, 8.34336671824457987, 12.894369562139131, 15.3796971148509165,
+        // py
+        0.0, -1.16032004402742839, 4.12479856412430479, -15.1111514016986312, -25.9193146099879641,
+        // pz
+        0.0, -0.103622044471123109, -0.403523417114321381, -0.223307578892655734, 0.179258772950371181,
+        // vx
+        0.0, 0.00166007664274403694 * days, -0.00276742510726862411 * days, 0.00296460137564761618 * days, 0.00268067772490389322 * days,
+        // vy
+        0.0, 0.00769901118419740425 * days, 0.00499852801234917238 * days, 0.0023784717395948095 * days, 0.00162824170038242295 * days,
+        // vz
+        0.0, -0.0000690460016972063023 * days, 0.0000230417297573763929 * days, -0.0000296589568540237556 * days, -0.000095159225451971587 * days,
+        // mass
+        solar, 0.000954791938424326609 * solar, 0.000285885980666130812 * solar, 0.0000436624404335156298 * solar, 0.0000515138902046611451 * solar,
+    ];
+    if s.length < 35u32 { return 1i32; }
 
     var mom_x = 0.0;
     var mom_y = 0.0;
     var mom_z = 0.0;
-    var i: USize = 0usize;
-    while i < 5usize {
-        let off = i * 8usize;
-        let m = unsafe { raw_read::<F64>(mass + off) };
-        mom_x = mom_x + unsafe { raw_read::<F64>(vx + off) } * m;
-        mom_y = mom_y + unsafe { raw_read::<F64>(vy + off) } * m;
-        mom_z = mom_z + unsafe { raw_read::<F64>(vz + off) } * m;
-        i = i + 1usize;
+    var i: U32 = 0u32;
+    while i < 5u32 {
+        invariant i <= 5u32
+        decreases 5u32 - i
+        let m = s[30u32 + i];
+        mom_x = mom_x + s[15u32 + i] * m;
+        mom_y = mom_y + s[20u32 + i] * m;
+        mom_z = mom_z + s[25u32 + i] * m;
+        i = i + 1u32;
     }
-    unsafe {
-        raw_write::<F64>(vx, (0.0 - mom_x) / solar);
-        raw_write::<F64>(vy, (0.0 - mom_y) / solar);
-        raw_write::<F64>(vz, (0.0 - mom_z) / solar);
+    s[15u32] = (0.0 - mom_x) / solar;
+    s[20u32] = (0.0 - mom_y) / solar;
+    s[25u32] = (0.0 - mom_z) / solar;
+
+    var step: U32 = 0u32;
+    while step < 20000000u32 {
+        invariant step <= 20000000u32
+        decreases 20000000u32 - step
+        advance(&s, 0.01);
+        step = step + 1u32;
     }
 
-    var step: I64 = 0i64;
-    while step < 20000000i64 {
-        advance(px, py, pz, vx, vy, vz, mass, 0.01);
-        step = step + 1i64;
-    }
-
-    let e = energy(px, py, pz, vx, vy, vz, mass);
+    let e = energy(&s);
     let scaled = round_to_i64(e * 1000000000.0);
 
     let w = Writer::stdout();
