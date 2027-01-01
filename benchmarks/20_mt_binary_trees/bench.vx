@@ -1,0 +1,102 @@
+// Multithreaded binary trees: a stretch tree of depth 17 and a long-lived tree of depth 16 on the
+// main thread, then 16 workers that each make, for 2 rounds and each depth d in 4, 6, .., 16,
+// 2^(16-d+4) / 16 short-lived trees and sum their node counts.
+// Each tree's nodes live in a RefArena from std::arena. A worker has one arena for its
+// short-lived trees, cleared after each tree so that its memory is reused.
+import core::option;
+import core::result;
+import std::arena;
+import std::string;
+import std::sync::jobs;
+import std::vec;
+
+struct Node {
+  left : Option<&Node>,
+  right : Option<&Node>,
+}
+
+impl Copy for Node {}
+
+fn make_tree(a : &RefArena<Node>, depth : i32) -> &Node {
+  if depth > 0 {
+    let left = make_tree(a, depth - 1);
+    let right = make_tree(a, depth - 1);
+    return a.alloc(Node {
+      left : Option<&Node>::Some(left), right : Option<&Node>::Some(right)
+    });
+  }
+  return a.alloc(Node {
+    left : Option<&Node>::None(), right : Option<&Node>::None()
+  });
+}
+
+fn check_tree(n : &Node) -> i64 {
+  match &n.left {
+    Option<&Node>::Some(l) => {
+      match &n.right {
+        Option<&Node>::Some(r) => {
+          return 1 + check_tree(*l) + check_tree(*r);
+        },
+        Option<&Node>::None() => {
+          return 1;
+        }
+      }
+    },
+    Option<&Node>::None() => {
+      return 1;
+    }
+  }
+}
+
+// A function, so that the stretch tree's arena is freed before the long-lived tree is made.
+fn stretch(depth : i32) -> i64 {
+  let a = RefArena<Node>::new();
+  let t = make_tree(&a, depth);
+  return check_tree(t);
+}
+
+// The work of one worker: the sum of the node counts of its short-lived trees.
+fn work(min_depth : i32, max_depth : i32, threads : i32) -> i64 {
+  let mut a = RefArena<Node>::new();
+  let mut sum : i64 = 0;
+  for _r in 0..2 {
+    let mut depth = min_depth;
+    while depth <= max_depth {
+      let iters = (1 << (max_depth - depth + min_depth)) / threads;
+      for _i in 0..iters {
+        let t = make_tree(&a, depth);
+        sum += check_tree(t);
+        a.clear();
+      }
+      depth += 2;
+    }
+  }
+  return sum;
+}
+
+fn main() -> i32 {
+  let min_depth = 4;
+  let max_depth = 16;
+  let threads = 16;
+  let stretch_check = stretch(max_depth + 1);
+
+  let long_arena = RefArena<Node>::new();
+  let long_lived = make_tree(&long_arena, max_depth);
+
+  let mut tids = Vec<i32>::new();
+  for t in 0..threads {
+    tids.push(t);
+  }
+  let result : Result<Vec<i64>, RunJobsError> = run_jobs(&tids, 16i64, | _t : &i32 | -> i64 {
+    work(min_depth, max_depth, threads)
+  });
+  let sums = result.unwrap();
+  let mut total_check : i64 = 0;
+  for t in 0..sums.len() {
+    total_check += sums[t];
+  }
+
+  let long_check = check_tree(long_lived);
+  println!("RESULT={}:{}:{}", stretch_check, total_check, long_check);
+  return 0;
+}
