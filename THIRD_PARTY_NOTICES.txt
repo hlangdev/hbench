@@ -193,3 +193,8 @@ with or endorsed by them.
       LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
       OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
       WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+34. Vx (`site/public/logos/vx.svg`)
+    - Owner: Vx Project authors (`vx-lang/Vx`)
+    - Source: https://github.com/vx-lang/Vx/blob/main/www/favicon.svg
+    - License: Apache-2.0 WITH LLVM-exception.

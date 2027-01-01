@@ -50,6 +50,7 @@ LANG_PRETTY = {
     "ex": "Elixir",
     "dew": "Dewdrop",
     "mach": "Mach",
+    "vx": "Vx",
 }
 
 LANG_HEX = {
@@ -86,6 +87,7 @@ LANG_HEX = {
     "Elixir": "#8847b9",
     "Dewdrop": "#1b8a4b",
     "Mach": "#e11d90",
+    "Vx": "#7dd3fc",
 }
 
 
