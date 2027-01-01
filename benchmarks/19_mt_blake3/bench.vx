@@ -1,0 +1,354 @@
+// Multithreaded BLAKE3: 64 tasks, each hashing a 4 MiB buffer as 4096 chunks of 1 KiB with
+// its own chunk counter base, on 16 workers. Worker t runs tasks t, t+16, t+32, t+48.
+//
+// The 4096 chunks of a task form the BLAKE3 tree. The tree is cut into 16 subtrees of 256
+// chunks, one in each lane of the vectors: lane j hashes chunk j*256 + i at step i and merges
+// it into its own stack of chaining values, as the scalar code does for the whole task. The 16
+// subtree values are then merged pairwise up to the root. Each compression has the same inputs
+// as in the scalar code, so each chaining value is the same.
+import core::convert;
+import core::result;
+import core::simd;
+import core::slice;
+import std::string;
+import std::sync::jobs;
+import std::vec;
+
+// One quarter-round of the state. `rN` and `lN` are the shifts of a right rotation by N.
+macro_rules g {
+  ($a : ident , $b : ident , $c : ident , $d : ident , $x : expr , $y : expr) => {
+    $a = $a + $b + $x;
+    $d = $d ^ $a;
+    $d = ($d >> r16) | ($d << l16);
+    $c = $c + $d;
+    $b = $b ^ $c;
+    $b = ($b >> r12) | ($b << l12);
+    $a = $a + $b + $y;
+    $d = $d ^ $a;
+    $d = ($d >> r8) | ($d << l8);
+    $c = $c + $d;
+    $b = $b ^ $c;
+    $b = ($b >> r7) | ($b << l7);
+  };
+}
+
+// One round, with the message words in the order of this round.
+macro_rules round {
+  ($m0 : ident , $m1 : ident , $m2 : ident , $m3 : ident , $m4 : ident , $m5 : ident , $m6 : ident , $m7 : ident , $m8 : ident , $m9 : ident , $m10 : ident , $m11 : ident , $m12 : ident , $m13 : ident , $m14 : ident , $m15 : ident) => {
+    g!(s0, s4, s8, s12, $m0, $m1);
+    g!(s1, s5, s9, s13, $m2, $m3);
+    g!(s2, s6, s10, s14, $m4, $m5);
+    g!(s3, s7, s11, s15, $m6, $m7);
+    g!(s0, s5, s10, s15, $m8, $m9);
+    g!(s1, s6, s11, s12, $m10, $m11);
+    g!(s2, s7, s8, s13, $m12, $m13);
+    g!(s3, s4, s9, s14, $m14, $m15);
+  };
+}
+
+// The 7 rounds. The message permutation after each round is applied by naming the words in
+// the permuted order.
+macro_rules rounds {
+  () => {
+    round!(m0, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11, m12, m13, m14, m15);
+    round!(m2, m6, m3, m10, m7, m0, m4, m13, m1, m11, m12, m5, m9, m14, m15, m8);
+    round!(m3, m4, m10, m12, m13, m2, m7, m14, m6, m5, m9, m0, m11, m15, m8, m1);
+    round!(m10, m7, m12, m9, m14, m3, m13, m15, m4, m0, m11, m2, m5, m8, m1, m6);
+    round!(m12, m13, m9, m11, m15, m10, m14, m8, m7, m2, m5, m3, m0, m1, m6, m4);
+    round!(m9, m14, m11, m5, m8, m12, m15, m1, m13, m3, m0, m10, m2, m6, m4, m7);
+    round!(m11, m15, m5, m0, m1, m9, m8, m6, m14, m10, m2, m12, m3, m4, m7, m13);
+  };
+}
+
+// A chaining value of 16 lanes: word k of lane j is hk[j].
+struct Cv {
+  h0 : <16 x u32>,
+  h1 : <16 x u32>,
+  h2 : <16 x u32>,
+  h3 : <16 x u32>,
+  h4 : <16 x u32>,
+  h5 : <16 x u32>,
+  h6 : <16 x u32>,
+  h7 : <16 x u32>,
+}
+
+impl Copy for Cv {}
+
+fn iv16() -> Cv {
+  return Cv {
+    h0 : splat(0x6A09E667u32), h1 : splat(0xBB67AE85u32), h2 : splat(0x3C6EF372u32), h3 : splat(0xA54FF53Au32),
+    h4 : splat(0x510E527Fu32), h5 : splat(0x9B05688Cu32), h6 : splat(0x1F83D9ABu32), h7 : splat(0x5BE0CD19u32),
+  };
+}
+
+// The BLAKE3 compression in each of 16 lanes, giving the first 8 output words.
+fn compress16(cv : Cv, m0 : <16 x u32>, m1 : <16 x u32>, m2 : <16 x u32>, m3 : <16 x u32>, m4 : <16 x u32>, m5 : <16 x u32>, m6 : <16 x u32>, m7 : <16 x u32>, m8 : <16 x u32>, m9 : <16 x u32>, m10 : <16 x u32>, m11 : <16 x u32>, m12 : <16 x u32>, m13 : <16 x u32>, m14 : <16 x u32>, m15 : <16 x u32>, lo : <16 x u32>, hi : <16 x u32>, flags : u32) -> Cv {
+  let r16 : <16 x u32> = splat(16u32);
+  let l16 : <16 x u32> = splat(16u32);
+  let r12 : <16 x u32> = splat(12u32);
+  let l12 : <16 x u32> = splat(20u32);
+  let r8 : <16 x u32> = splat(8u32);
+  let l8 : <16 x u32> = splat(24u32);
+  let r7 : <16 x u32> = splat(7u32);
+  let l7 : <16 x u32> = splat(25u32);
+  let mut s0 = cv.h0;
+  let mut s1 = cv.h1;
+  let mut s2 = cv.h2;
+  let mut s3 = cv.h3;
+  let mut s4 = cv.h4;
+  let mut s5 = cv.h5;
+  let mut s6 = cv.h6;
+  let mut s7 = cv.h7;
+  let mut s8 : <16 x u32> = splat(0x6A09E667u32);
+  let mut s9 : <16 x u32> = splat(0xBB67AE85u32);
+  let mut s10 : <16 x u32> = splat(0x3C6EF372u32);
+  let mut s11 : <16 x u32> = splat(0xA54FF53Au32);
+  let mut s12 = lo;
+  let mut s13 = hi;
+  let mut s14 : <16 x u32> = splat(64u32);
+  let mut s15 : <16 x u32> = splat(flags);
+  rounds!();
+  return Cv { h0 : s0 ^ s8, h1 : s1 ^ s9, h2 : s2 ^ s10, h3 : s3 ^ s11, h4 : s4 ^ s12, h5 : s5 ^ s13, h6 : s6 ^ s14, h7 : s7 ^ s15 };
+}
+
+// A chaining value of one lane.
+struct W8 {
+  w0 : u32,
+  w1 : u32,
+  w2 : u32,
+  w3 : u32,
+  w4 : u32,
+  w5 : u32,
+  w6 : u32,
+  w7 : u32,
+}
+
+impl Copy for W8 {}
+
+// The parent of chaining values `a` and `b`: one compression with the key IV, counter 0, a
+// block of 64 bytes and the flags.
+fn parent1(a : W8, b : W8, flags : u32) -> W8 {
+  let r16 = 16u32;
+  let l16 = 16u32;
+  let r12 = 12u32;
+  let l12 = 20u32;
+  let r8 = 8u32;
+  let l8 = 24u32;
+  let r7 = 7u32;
+  let l7 = 25u32;
+  let m0 = a.w0;
+  let m1 = a.w1;
+  let m2 = a.w2;
+  let m3 = a.w3;
+  let m4 = a.w4;
+  let m5 = a.w5;
+  let m6 = a.w6;
+  let m7 = a.w7;
+  let m8 = b.w0;
+  let m9 = b.w1;
+  let m10 = b.w2;
+  let m11 = b.w3;
+  let m12 = b.w4;
+  let m13 = b.w5;
+  let m14 = b.w6;
+  let m15 = b.w7;
+  let mut s0 = 0x6A09E667u32;
+  let mut s1 = 0xBB67AE85u32;
+  let mut s2 = 0x3C6EF372u32;
+  let mut s3 = 0xA54FF53Au32;
+  let mut s4 = 0x510E527Fu32;
+  let mut s5 = 0x9B05688Cu32;
+  let mut s6 = 0x1F83D9ABu32;
+  let mut s7 = 0x5BE0CD19u32;
+  let mut s8 = 0x6A09E667u32;
+  let mut s9 = 0xBB67AE85u32;
+  let mut s10 = 0x3C6EF372u32;
+  let mut s11 = 0xA54FF53Au32;
+  let mut s12 = 0u32;
+  let mut s13 = 0u32;
+  let mut s14 = 64u32;
+  let mut s15 = flags;
+  rounds!();
+  return W8 { w0 : s0 ^ s8, w1 : s1 ^ s9, w2 : s2 ^ s10, w3 : s3 ^ s11, w4 : s4 ^ s12, w5 : s5 ^ s13, w6 : s6 ^ s14, w7 : s7 ^ s15 };
+}
+
+// Word `at` of chunk j*256 of the buffer in lane j, for j = 0 .. 15.
+fn gather(w : &Slice<i32>, at : i32) -> <16 x u32> {
+  let mut v : <16 x i32> = splat(0i32);
+  v[0] = w[at];
+  v[1] = w[at + 65536];
+  v[2] = w[at + 131072];
+  v[3] = w[at + 196608];
+  v[4] = w[at + 262144];
+  v[5] = w[at + 327680];
+  v[6] = w[at + 393216];
+  v[7] = w[at + 458752];
+  v[8] = w[at + 524288];
+  v[9] = w[at + 589824];
+  v[10] = w[at + 655360];
+  v[11] = w[at + 720896];
+  v[12] = w[at + 786432];
+  v[13] = w[at + 851968];
+  v[14] = w[at + 917504];
+  v[15] = w[at + 983040];
+  return v as u32;
+}
+
+fn store_cv(st : &mut Vec<i32>, at : i32, c : Cv) -> void {
+  st.set_lanes16(at, c.h0 as i32);
+  st.set_lanes16(at + 16, c.h1 as i32);
+  st.set_lanes16(at + 32, c.h2 as i32);
+  st.set_lanes16(at + 48, c.h3 as i32);
+  st.set_lanes16(at + 64, c.h4 as i32);
+  st.set_lanes16(at + 80, c.h5 as i32);
+  st.set_lanes16(at + 96, c.h6 as i32);
+  st.set_lanes16(at + 112, c.h7 as i32);
+}
+
+fn load_cv(st : &Vec<i32>, at : i32) -> Cv {
+  return Cv {
+    h0 : st.lanes16(at) as u32, h1 : st.lanes16(at + 16) as u32, h2 : st.lanes16(at + 32) as u32, h3 : st.lanes16(at + 48) as u32,
+    h4 : st.lanes16(at + 64) as u32, h5 : st.lanes16(at + 80) as u32, h6 : st.lanes16(at + 96) as u32, h7 : st.lanes16(at + 112) as u32,
+  };
+}
+
+// The chaining value of lane `j` of the values stored at `at`.
+fn lane_cv(st : &Vec<i32>, at : i32, j : i32) -> W8 {
+  return W8 {
+    w0 : st[at + j] as u32, w1 : st[at + 16 + j] as u32, w2 : st[at + 32 + j] as u32, w3 : st[at + 48 + j] as u32,
+    w4 : st[at + 64 + j] as u32, w5 : st[at + 80 + j] as u32, w6 : st[at + 96 + j] as u32, w7 : st[at + 112 + j] as u32,
+  };
+}
+
+// The root chaining value of task `task`. `st` holds the stack, 8 vectors per entry.
+fn hash_task(w : &Slice<i32>, task : i32, st : &mut Vec<i32>) -> W8 {
+  let base = (task as u64) * 4096u64;
+  let mut lane_base : <16 x u64> = splat(base);
+  lane_base[1] = base + 256u64;
+  lane_base[2] = base + 512u64;
+  lane_base[3] = base + 768u64;
+  lane_base[4] = base + 1024u64;
+  lane_base[5] = base + 1280u64;
+  lane_base[6] = base + 1536u64;
+  lane_base[7] = base + 1792u64;
+  lane_base[8] = base + 2048u64;
+  lane_base[9] = base + 2304u64;
+  lane_base[10] = base + 2560u64;
+  lane_base[11] = base + 2816u64;
+  lane_base[12] = base + 3072u64;
+  lane_base[13] = base + 3328u64;
+  lane_base[14] = base + 3584u64;
+  lane_base[15] = base + 3840u64;
+  let zero : <16 x u32> = splat(0u32);
+  let mut sl : i32 = 0;
+  for i in 0..256 {
+    let ctr = lane_base + splat(i as u64);
+    let lo = ctr as u32;
+    let hi = (ctr >> splat(32u64)) as u32;
+    let mut cv = iv16();
+    for b in 0..16 {
+      let at = i * 256 + b * 16;
+      let mut flags = 0u32;
+      if b == 0 {
+        flags = 1u32;
+      }
+      if b == 15 {
+        flags = flags | 2u32;
+      }
+      cv = compress16(cv, gather(w, at), gather(w, at + 1), gather(w, at + 2), gather(w, at + 3), gather(w, at + 4), gather(w, at + 5), gather(w, at + 6), gather(w, at + 7), gather(w, at + 8), gather(w, at + 9), gather(w, at + 10), gather(w, at + 11), gather(w, at + 12), gather(w, at + 13), gather(w, at + 14), gather(w, at + 15), lo, hi, flags);
+    }
+    let mut total = i + 1;
+    while (total & 1) == 0 {
+      sl -= 1;
+      let l = load_cv(st, sl * 128);
+      cv = compress16(iv16(), l.h0, l.h1, l.h2, l.h3, l.h4, l.h5, l.h6, l.h7, cv.h0, cv.h1, cv.h2, cv.h3, cv.h4, cv.h5, cv.h6, cv.h7, zero, zero, 4u32);
+      total = total >> 1;
+    }
+    store_cv(st, sl * 128, cv);
+    sl += 1;
+  }
+  // The 16 subtree values, merged pairwise. The reference's ROOT test compares the shifted
+  // count with 4096, which never holds, so no merge has the ROOT flag.
+  let mut nodes = Vec<W8>::with_capacity(16);
+  for j in 0..16 {
+    nodes.push(lane_cv(st, 0, j));
+  }
+  let mut n = 16;
+  while n > 1 {
+    for p in 0..n / 2 {
+      nodes[p] = parent1(nodes[2 * p], nodes[2 * p + 1], 4u32);
+    }
+    n = n / 2;
+  }
+  return nodes[0];
+}
+
+fn hex_digit(d : u8) -> u8 {
+  if d < 10u8 {
+    return 48u8 + d;
+  }
+  return 87u8 + d;
+}
+
+fn main() -> i32 {
+  // The 4 MiB buffer as little-endian words: the same bytes in memory as a byte buffer.
+  let nwords : i32 = 1048576;
+  let mut words = Vec<i32>::with_capacity(nwords);
+  for k in 0..nwords {
+    let mut word : u32 = 0u32;
+    for q in 0..4 {
+      let i = (k as u64) * 4u64 + (q as u64);
+      let byte = ((i * 31u64 + 17u64) ^ (i >> 7u64)) & 0xFFu64;
+      word = word | ((byte as u32) << ((q * 8) as u32));
+    }
+    words.push(word as i32);
+  }
+  let mut tids = Vec<i32>::new();
+  for t in 0..16 {
+    tids.push(t);
+  }
+  let result : Result<Vec<Vec<u32>>, RunJobsError> = run_jobs(&tids, 16i64, | t : &i32 | -> Vec<u32> {
+    let w = words.slice(0, nwords);
+    let mut st = Vec<i32>::with_capacity(9 * 128);
+    for _k in 0..9 * 128 {
+      st.push(0i32);
+    }
+    let mut out = Vec<u32>::with_capacity(32);
+    let mut task = *t;
+    while task < 64 {
+      let r = hash_task(&w, task, &mut st);
+      out.push(r.w0);
+      out.push(r.w1);
+      out.push(r.w2);
+      out.push(r.w3);
+      out.push(r.w4);
+      out.push(r.w5);
+      out.push(r.w6);
+      out.push(r.w7);
+      task += 16;
+    }
+    out
+  });
+  let parts = result.unwrap();
+  let mut xor_d = Vec<u8>::with_capacity(32);
+  for _k in 0..32 {
+    xor_d.push(0u8);
+  }
+  let mut fnv : u64 = 14695981039346656037u64;
+  for t in 0..64 {
+    let p = parts.get_ref(t % 16);
+    for k in 0..32 {
+      let word = p[(t / 16) * 8 + k / 4];
+      let b = ((word >> ((k % 4) * 8) as u32) & 0xFFu32) as u8;
+      xor_d[k] = xor_d[k] ^ b;
+      fnv = (fnv ^ u64::from(b)) * 1099511628211u64;
+    }
+  }
+  let mut s = String::new();
+  for k in 0..32 {
+    s.push_ascii(hex_digit(xor_d[k] >> 4u8));
+    s.push_ascii(hex_digit(xor_d[k] & 15u8));
+  }
+  println!("RESULT={}:{}", s, fnv);
+  return 0;
+}
