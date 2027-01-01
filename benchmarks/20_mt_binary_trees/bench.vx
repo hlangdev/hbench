@@ -17,10 +17,12 @@ struct Node {
 
 impl Copy for Node {}
 
+// The right subtree is made first, so the arena holds the nodes in the reverse of the order
+// that `check_tree` visits them, and the check reads memory in one pass.
 fn make_tree(a : &RefArena<Node>, depth : i32) -> &Node {
   if depth > 0 {
-    let left = make_tree(a, depth - 1);
     let right = make_tree(a, depth - 1);
+    let left = make_tree(a, depth - 1);
     return a.alloc(Node {
       left : Option<&Node>::Some(left), right : Option<&Node>::Some(right)
     });
