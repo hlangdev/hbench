@@ -2,7 +2,6 @@
 // Worker t renders rows t, t+16, t+32, ... into its own bit-packed rows.
 import core::convert;
 import core::result;
-import core::simd;
 import std::string;
 import std::sync::jobs;
 import std::vec;
@@ -14,10 +13,6 @@ struct Part {
   rows : Vec<u8>,
 }
 
-// The 8 pixels of one output byte are the 8 lanes of a vector. Lane k is pixel 7 - k of the
-// byte, so the lanes still inside give the byte as a bitmask. Each lane does the same steps as
-// the scalar loop. A step counts the lanes that are still inside before it, which adds up to
-// the step count of each pixel. Four bytes are worked on together, so that their steps overlap.
 fn render(tid : i32) -> Part {
   let width : i32 = 4096;
   let height : i32 = 4096;
@@ -25,13 +20,6 @@ fn render(tid : i32) -> Part {
   let row_bytes = width >> 3;
   let inv_w = 2.0f64 / f64::from(width);
   let inv_h = 2.0f64 / f64::from(height);
-  let mut crs = Vec<f64>::with_capacity(width);
-  for x in 0..width {
-    let px = (x & !7) + 7 - (x & 7);
-    crs.push(f64::from(px) * inv_w - 1.5);
-  }
-  let four : <8 x f64> = splat(4.0f64);
-  let zero : <8 x f64> = splat(0.0f64);
   let mut rows = Vec<u8>::with_capacity(row_bytes * (height / threads));
   let mut inside : u64 = 0u64;
   let mut total : u64 = 0u64;
@@ -39,67 +27,34 @@ fn render(tid : i32) -> Part {
   let mut y = tid;
   while y < height {
     let ci = f64::from(y) * inv_h - 1.0;
-    let civ : <8 x f64> = splat(ci);
-    let mut rh : u64 = 14695981039346656037u64 ^ (((y as u64) + 1u64) * 0x9E3779B97F4A7C15u64);
-    let mut xb : i32 = 0;
-    while xb < row_bytes {
-      let cr0 = crs.lanes8(xb * 8);
-      let cr1 = crs.lanes8(xb * 8 + 8);
-      let cr2 = crs.lanes8(xb * 8 + 16);
-      let cr3 = crs.lanes8(xb * 8 + 24);
-      let mut zr0 = zero;
-      let mut zi0 = zero;
-      let mut zr1 = zero;
-      let mut zi1 = zero;
-      let mut zr2 = zero;
-      let mut zi2 = zero;
-      let mut zr3 = zero;
-      let mut zi3 = zero;
-      let mut live0 : u64 = 255u64;
-      let mut live1 : u64 = 255u64;
-      let mut live2 : u64 = 255u64;
-      let mut live3 : u64 = 255u64;
-      let mut steps : u64 = 0u64;
+    let mut acc : u8 = 0u8;
+    let mut rh : u64 = 14695981039346656037u64 ^ ((y as u64) + 1u64).wrapping_mul(0x9E3779B97F4A7C15u64);
+    for x in 0..width {
+      let cr = f64::from(x) * inv_w - 1.5;
+      let mut zr = 0.0f64;
+      let mut zi = 0.0f64;
       let mut it : i32 = 0;
       while it < 256 {
-        let rr0 = zr0 * zr0;
-        let ii0 = zi0 * zi0;
-        let rr1 = zr1 * zr1;
-        let ii1 = zi1 * zi1;
-        let rr2 = zr2 * zr2;
-        let ii2 = zi2 * zi2;
-        let rr3 = zr3 * zr3;
-        let ii3 = zi3 * zi3;
-        live0 = live0 & (rr0 + ii0 <= four).to_bitmask();
-        live1 = live1 & (rr1 + ii1 <= four).to_bitmask();
-        live2 = live2 & (rr2 + ii2 <= four).to_bitmask();
-        live3 = live3 & (rr3 + ii3 <= four).to_bitmask();
-        let any = live0 | live1 | live2 | live3;
-        if any == 0u64 {
+        let zr2 = zr * zr;
+        let zi2 = zi * zi;
+        if zr2 + zi2 > 4.0 {
           break;
         }
-        steps += u64::from(live0.count_ones() + live1.count_ones() + live2.count_ones() + live3.count_ones());
-        zi0 = (zr0 + zr0) * zi0 + civ;
-        zr0 = rr0 - ii0 + cr0;
-        zi1 = (zr1 + zr1) * zi1 + civ;
-        zr1 = rr1 - ii1 + cr1;
-        zi2 = (zr2 + zr2) * zi2 + civ;
-        zr2 = rr2 - ii2 + cr2;
-        zi3 = (zr3 + zr3) * zi3 + civ;
-        zr3 = rr3 - ii3 + cr3;
+        zi = 2.0 * zr * zi + ci;
+        zr = zr2 - zi2 + cr;
         it += 1;
       }
-      total += steps;
-      inside += u64::from(live0.count_ones() + live1.count_ones() + live2.count_ones() + live3.count_ones());
-      rows.push(live0 as u8);
-      rows.push(live1 as u8);
-      rows.push(live2 as u8);
-      rows.push(live3 as u8);
-      rh = (rh ^ live0) * 1099511628211u64;
-      rh = (rh ^ live1) * 1099511628211u64;
-      rh = (rh ^ live2) * 1099511628211u64;
-      rh = (rh ^ live3) * 1099511628211u64;
-      xb += 4;
+      total += it as u64;
+      acc = acc << 1u8;
+      if it == 256 {
+        acc = acc | 1u8;
+        inside += 1u64;
+      }
+      if (x & 7) == 7 {
+        rows.push(acc);
+        rh = (rh ^ u64::from(acc)).wrapping_mul(1099511628211u64);
+        acc = 0u8;
+      }
     }
     xh = xh ^ rh;
     y += threads;
