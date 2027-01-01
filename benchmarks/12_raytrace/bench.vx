@@ -1,0 +1,224 @@
+// Whitted-style ray tracer: 512x512 pixels, 6 spheres and a checkered floor plane, one point
+// light with hard shadows, Blinn specular and up to 4 reflection bounces. Prints the sums of the
+// clamped color channels, scaled by 100 and rounded.
+import core::convert;
+import core::num;
+import std::string;
+import std::vec;
+
+struct Vec3 {
+  x : f64,
+  y : f64,
+  z : f64,
+}
+
+impl Copy for Vec3 {}
+
+fn v3(x : f64, y : f64, z : f64) -> Vec3 {
+  return Vec3 { x : x, y : y, z : z };
+}
+
+fn vadd(a : Vec3, b : Vec3) -> Vec3 {
+  return v3(a.x + b.x, a.y + b.y, a.z + b.z);
+}
+
+fn vsub(a : Vec3, b : Vec3) -> Vec3 {
+  return v3(a.x - b.x, a.y - b.y, a.z - b.z);
+}
+
+fn vmul(a : Vec3, s : f64) -> Vec3 {
+  return v3(a.x * s, a.y * s, a.z * s);
+}
+
+fn vdot(a : Vec3, b : Vec3) -> f64 {
+  return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+
+fn vnorm(a : Vec3) -> Vec3 {
+  let inv = 1.0 / vdot(a, a).sqrt();
+  return vmul(a, inv);
+}
+
+struct Sphere {
+  center : Vec3,
+  radius : f64,
+  color : Vec3,
+  refl : f64,
+}
+
+impl Copy for Sphere {}
+
+fn sphere(cx : f64, cy : f64, cz : f64, r : f64, red : f64, green : f64, blue : f64, refl : f64) -> Sphere {
+  return Sphere { center : v3(cx, cy, cz), radius : r, color : v3(red, green, blue), refl : refl };
+}
+
+fn make_spheres() -> Vec<Sphere> {
+  let mut s = Vec<Sphere>::with_capacity(6);
+  s.push(sphere(0.0, 0.0, -4.5, 1.0, 0.90, 0.25, 0.20, 0.35));
+  s.push(sphere(-2.1, -0.2, -5.2, 0.8, 0.20, 0.85, 0.30, 0.25));
+  s.push(sphere(2.0, 0.1, -5.0, 0.9, 0.20, 0.45, 0.95, 0.45));
+  s.push(sphere(-0.8, 1.2, -6.2, 0.7, 0.95, 0.85, 0.20, 0.30));
+  s.push(sphere(1.1, -0.4, -3.2, 0.45, 0.85, 0.30, 0.90, 0.50));
+  s.push(sphere(-1.2, -0.55, -3.4, 0.35, 0.25, 0.90, 0.90, 0.40));
+  return s;
+}
+
+// The nearest hit of a ray: its distance, the normal, the color and the reflectivity there.
+struct Hit {
+  hit : bool,
+  t : f64,
+  n : Vec3,
+  col : Vec3,
+  refl : f64,
+}
+
+fn intersect_scene(spheres : &Vec<Sphere>, ro : Vec3, rd : Vec3) -> Hit {
+  let mut h = Hit { hit : false, t : 1e30, n : v3(0.0, 0.0, 0.0), col : v3(0.0, 0.0, 0.0), refl : 0.0 };
+  for i in 0..6 {
+    let s = spheres[i];
+    let oc = vsub(ro, s.center);
+    let b = vdot(oc, rd);
+    let c = vdot(oc, oc) - s.radius * s.radius;
+    let disc = b * b - c;
+    if disc > 0.0 {
+      let sq = disc.sqrt();
+      let mut t = -b - sq;
+      if t < 1e-4 {
+        t = -b + sq;
+      }
+      if t > 1e-4 && t < h.t {
+        h.t = t;
+        let p = vadd(ro, vmul(rd, t));
+        h.n = vmul(vsub(p, s.center), 1.0 / s.radius);
+        h.col = s.color;
+        h.refl = s.refl;
+        h.hit = true;
+      }
+    }
+  }
+  if rd.y < -1e-6 || rd.y > 1e-6 {
+    let t = (-1.0 - ro.y) / rd.y;
+    if t > 1e-4 && t < h.t {
+      h.t = t;
+      let p = vadd(ro, vmul(rd, t));
+      let cx = (p.x * 1.5).floor() as i32;
+      let cz = (p.z * 1.5).floor() as i32;
+      let chk = (cx + cz) & 1;
+      h.n = v3(0.0, 1.0, 0.0);
+      if chk != 0 {
+        h.col = v3(0.85, 0.85, 0.85);
+      } else {
+        h.col = v3(0.20, 0.22, 0.26);
+      }
+      h.refl = 0.20;
+      h.hit = true;
+    }
+  }
+  return h;
+}
+
+fn in_shadow(spheres : &Vec<Sphere>, p : Vec3, ldir : Vec3, max_d : f64) -> bool {
+  for i in 0..6 {
+    let s = spheres[i];
+    let oc = vsub(p, s.center);
+    let b = vdot(oc, ldir);
+    let c = vdot(oc, oc) - s.radius * s.radius;
+    let disc = b * b - c;
+    if disc > 0.0 {
+      let sq = disc.sqrt();
+      let t = -b - sq;
+      if t > 1e-4 && t < max_d {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+fn trace_ray(spheres : &Vec<Sphere>, ro0 : Vec3, rd0 : Vec3) -> Vec3 {
+  let light_pos = v3(4.0, 6.0, -1.0);
+  let mut ro = ro0;
+  let mut rd = rd0;
+  let mut accum = v3(0.0, 0.0, 0.0);
+  let mut weight : f64 = 1.0;
+  for _bounce in 0..4 {
+    let h = intersect_scene(spheres, ro, rd);
+    if !h.hit {
+      let sky = 0.5 * (rd.y + 1.0);
+      let bg = v3(0.15 + 0.35 * sky, 0.25 + 0.45 * sky, 0.45 + 0.50 * sky);
+      accum = vadd(accum, vmul(bg, weight));
+      break;
+    }
+    let n = h.n;
+    let p = vadd(ro, vmul(rd, h.t));
+    let to_l = vsub(light_pos, p);
+    let ldist = vdot(to_l, to_l).sqrt();
+    let ldir = vmul(to_l, 1.0 / ldist);
+
+    let mut diff : f64 = 0.0;
+    let mut spec : f64 = 0.0;
+    if !in_shadow(spheres, vadd(p, vmul(n, 1e-4)), ldir, ldist) {
+      let ndl = vdot(n, ldir);
+      if ndl > 0.0 {
+        diff = ndl;
+        let hvec = vnorm(vsub(ldir, rd));
+        let ndh = vdot(n, hvec);
+        if ndh > 0.0 {
+          let p2 = ndh * ndh;
+          let p4 = p2 * p2;
+          let p8 = p4 * p4;
+          let p16 = p8 * p8;
+          spec = p16 * p16 * 0.6;
+        }
+      }
+    }
+
+    let shade = 0.14 + 0.86 * diff;
+    let local_c = v3(h.col.x * shade + spec, h.col.y * shade + spec, h.col.z * shade + spec);
+    accum = vadd(accum, vmul(local_c, weight * (1.0 - h.refl)));
+    weight *= h.refl;
+    if weight < 0.01 {
+      break;
+    }
+    let rdn = vdot(rd, n);
+    rd = vnorm(vsub(rd, vmul(n, 2.0 * rdn)));
+    ro = vadd(p, vmul(n, 1e-4));
+  }
+  return accum;
+}
+
+fn clamp01(x : f64) -> f64 {
+  if x > 1.0 {
+    return 1.0;
+  }
+  if x < 0.0 {
+    return 0.0;
+  }
+  return x;
+}
+
+fn main() -> i32 {
+  let w = 512;
+  let hgt = 512;
+  let spheres = make_spheres();
+  let mut sum_r : f64 = 0.0;
+  let mut sum_g : f64 = 0.0;
+  let mut sum_b : f64 = 0.0;
+  let cam = v3(0.0, 0.35, 1.2);
+  for y in 0..hgt {
+    let v = 1.0 - 2.0 * (f64::from(y) + 0.5) / f64::from(hgt);
+    for x in 0..w {
+      let u = 2.0 * (f64::from(x) + 0.5) / f64::from(w) - 1.0;
+      let rd = vnorm(v3(u, v, -1.6));
+      let c = trace_ray(&spheres, cam, rd);
+      sum_r += clamp01(c.x);
+      sum_g += clamp01(c.y);
+      sum_b += clamp01(c.z);
+    }
+  }
+  let qr = (sum_r * 100.0 + 0.5) as i64;
+  let qg = (sum_g * 100.0 + 0.5) as i64;
+  let qb = (sum_b * 100.0 + 0.5) as i64;
+  println!("RESULT={}:{}:{}", qr, qg, qb);
+  return 0;
+}
