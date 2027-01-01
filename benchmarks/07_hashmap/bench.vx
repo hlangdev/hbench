@@ -1,4 +1,6 @@
 // Open-addressing hash map with linear probing and tombstones: 2M inserts, 500k deletes, 2M lookups.
+import core::ptr;
+import core::slice;
 import std::string;
 import std::vec;
 
@@ -9,29 +11,28 @@ fn mix64(x0 : u64) -> u64 {
   return x ^ (x >> 31u64);
 }
 
-// State per slot: 0 empty, 1 full, 2 deleted.
+// State per slot: 0 empty, 1 full, 2 deleted. The key of slot i is kv[2i] and its value
+// kv[2i + 1], so a probe that finds its key has the value in the same cache line. Every slot
+// index is masked with `cap - 1`, so the probes read and write the vectors unchecked.
 struct HashMap {
-  keys : Vec<u64>,
-  vals : Vec<u64>,
+  kv : Vec<u64>,
   states : Vec<u8>,
   cap : u64,
   count : u64,
   used : u64,
 }
 
-fn filled<T>(n : i32, v : T) -> Vec<T> {
-  let mut out = Vec<T>::with_capacity(n);
-  for _i in 0..n {
-    out.push(v);
-  }
+// Keys and values are written before they are read, so they start uninitialized, as from malloc.
+fn uninit(n : i32) -> Vec<u64> {
+  let mut out = Vec<u64>::with_capacity(n);
+  unsafe { out.set_len(n); }
   return out;
 }
 
 fn hm_new(cap : u64) -> HashMap {
   return HashMap {
-    keys : filled(cap as i32, 0u64),
-    vals : filled(cap as i32, 0u64),
-    states : filled(cap as i32, 0u8),
+    kv : uninit((cap * 2u64) as i32),
+    states : unsafe { Vec<u8>::zeroed(cap as i32) },
     cap : cap,
     count : 0u64,
     used : 0u64,
@@ -41,9 +42,11 @@ fn hm_new(cap : u64) -> HashMap {
 fn hm_rehash(m : &mut HashMap, new_cap : u64) -> void {
   let mut next = hm_new(new_cap);
   let ocap = m.cap as i32;
+  let states = m.states.slice(0, ocap);
+  let kv = m.kv.slice(0, 2 * ocap);
   for i in 0..ocap {
-    if m.states[i] == 1u8 {
-      hm_put(&mut next, m.keys[i], m.vals[i]);
+    if states[i] == 1u8 {
+      hm_put(&mut next, kv[2 * i], kv[2 * i + 1]);
     }
   }
   *m = next;
@@ -58,22 +61,25 @@ fn hm_put(m : &mut HashMap, key : u64, val : u64) -> void {
   let mut idx = mix64(key) & mask;
   let none = 0xFFFFFFFFFFFFFFFFu64;
   let mut first_tomb = none;
+  let sp = m.states.as_mut_ptr();
+  let kp = m.kv.as_mut_ptr();
   loop {
-    let i = idx as i32;
-    let st = m.states[i];
+    let st = unsafe { read(add(sp as *const u8, idx as usize)) };
     if st == 0u8 {
-      let target = if first_tomb != none { first_tomb as i32 } else { i };
+      let target = if first_tomb != none { first_tomb } else { idx };
       if first_tomb == none {
         m.used += 1u64;
       }
-      m.keys[target] = key;
-      m.vals[target] = val;
-      m.states[target] = 1u8;
+      unsafe {
+        write(add_mut(kp, (2u64 * target) as usize), key);
+        write(add_mut(kp, (2u64 * target + 1u64) as usize), val);
+        write(add_mut(sp, target as usize), 1u8);
+      }
       m.count += 1u64;
       return;
     }
-    if st == 1u8 && m.keys[i] == key {
-      m.vals[i] = val;
+    if st == 1u8 && unsafe { read(add(kp as *const u64, (2u64 * idx) as usize)) } == key {
+      unsafe { write(add_mut(kp, (2u64 * idx + 1u64) as usize), val); }
       return;
     }
     if st == 2u8 && first_tomb == none {
@@ -86,14 +92,15 @@ fn hm_put(m : &mut HashMap, key : u64, val : u64) -> void {
 fn hm_get(m : &HashMap, key : u64, out : &mut u64) -> bool {
   let mask = m.cap - 1u64;
   let mut idx = mix64(key) & mask;
+  let sp = m.states.as_ptr();
+  let kp = m.kv.as_ptr();
   loop {
-    let i = idx as i32;
-    let st = m.states[i];
+    let st = unsafe { read(add(sp, idx as usize)) };
     if st == 0u8 {
       return false;
     }
-    if st == 1u8 && m.keys[i] == key {
-      *out = m.vals[i];
+    if st == 1u8 && unsafe { read(add(kp, (2u64 * idx) as usize)) } == key {
+      *out = unsafe { read(add(kp, (2u64 * idx + 1u64) as usize)) };
       return true;
     }
     idx = (idx + 1u64) & mask;
@@ -103,14 +110,15 @@ fn hm_get(m : &HashMap, key : u64, out : &mut u64) -> bool {
 fn hm_del(m : &mut HashMap, key : u64) -> bool {
   let mask = m.cap - 1u64;
   let mut idx = mix64(key) & mask;
+  let sp = m.states.as_mut_ptr();
+  let kp = m.kv.as_ptr();
   loop {
-    let i = idx as i32;
-    let st = m.states[i];
+    let st = unsafe { read(add(sp as *const u8, idx as usize)) };
     if st == 0u8 {
       return false;
     }
-    if st == 1u8 && m.keys[i] == key {
-      m.states[i] = 2u8;
+    if st == 1u8 && unsafe { read(add(kp, (2u64 * idx) as usize)) } == key {
+      unsafe { write(add_mut(sp, idx as usize), 2u8); }
       m.count -= 1u64;
       return true;
     }
