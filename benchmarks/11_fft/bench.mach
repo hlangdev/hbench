@@ -1,5 +1,5 @@
 use A: std.allocator;
-use std.allocator.page;
+use std.allocator.heap;
 use std.print;
 use std.runtime;
 use std.types.error.err;
@@ -103,9 +103,15 @@ fun fft_inplace(re: *f64, im: *f64, n: usize) {
 
 #[symbol("main")]
 fun main(argc: i64, argv: **u8) i64 {
-    var a:    A.Allocator;
-    val made: err[A.Error] = page.make(?a);
-    if (sel made.err) { ret 1; }
+    var src: heap.Source;
+    var h:   heap.Heap;
+    var a:   A.Allocator;
+    heap.native_source(?src);
+    val err_init: err[A.Error] = heap.init(?h, ?src, 0);
+    if (sel err_init.err) { ret 1; }
+    fin { heap.dnit(?h); }
+    val err_alloc: err[A.Error] = heap.allocator_owned(?a, ?h);
+    if (sel err_alloc.err) { ret 1; }
 
     val mre: res[*f64, A.Error] = A.allocate[f64](?a, FFT_N);
     if (sel mre.err) { ret 1; }
