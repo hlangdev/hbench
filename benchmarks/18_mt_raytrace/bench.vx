@@ -1,229 +1,200 @@
 // Multithreaded ray tracer: 6 spheres and a checkered floor, 1024x1024 pixels, 4x4 samples per
 // pixel, up to 4 bounces, 16 workers. Worker t traces rows t, t+16, t+32, ...
-//
-// The 16 samples of a pixel are traced as two packets of 8 rays, one ray in each lane of a
-// vector. Each lane does the operations of the scalar tracer in the same order, and a mask
-// keeps the lanes whose ray has ended from changing their color, so each ray gets the same
-// color as when traced alone. The colors are then added in sample order.
 import core::convert;
 import core::result;
-import core::simd;
 import std::string;
 import std::sync::jobs;
 import std::vec;
 
-// Eight 3-vectors, one in each lane.
-struct P3 {
-  x : <8 x f64>,
-  y : <8 x f64>,
-  z : <8 x f64>,
+struct V3 {
+  x : f64,
+  y : f64,
+  z : f64,
 }
 
-impl Copy for P3 {}
+impl Copy for V3 {}
 
-fn p3(x : <8 x f64>, y : <8 x f64>, z : <8 x f64>) -> P3 {
-  return P3 { x : x, y : y, z : z };
+fn v3(x : f64, y : f64, z : f64) -> V3 {
+  return V3 { x : x, y : y, z : z };
 }
 
-fn add(a : P3, b : P3) -> P3 {
-  return p3(a.x + b.x, a.y + b.y, a.z + b.z);
+fn add(a : V3, b : V3) -> V3 {
+  return v3(a.x + b.x, a.y + b.y, a.z + b.z);
 }
 
-fn sub(a : P3, b : P3) -> P3 {
-  return p3(a.x - b.x, a.y - b.y, a.z - b.z);
+fn sub(a : V3, b : V3) -> V3 {
+  return v3(a.x - b.x, a.y - b.y, a.z - b.z);
 }
 
-fn mul(a : P3, s : <8 x f64>) -> P3 {
-  return p3(a.x * s, a.y * s, a.z * s);
+fn mul(a : V3, s : f64) -> V3 {
+  return v3(a.x * s, a.y * s, a.z * s);
 }
 
-fn dot(a : P3, b : P3) -> <8 x f64> {
+fn dot(a : V3, b : V3) -> f64 {
   return a.x * b.x + a.y * b.y + a.z * b.z;
 }
 
-fn norm(a : P3) -> P3 {
-  let one : <8 x f64> = splat(1.0f64);
-  return mul(a, one / dot(a, a).sqrt());
+fn norm(a : V3) -> V3 {
+  return mul(a, 1.0 / dot(a, a).sqrt());
 }
 
-fn sel(m : <8 x bool>, a : P3, b : P3) -> P3 {
-  return p3(m.select(a.x, b.x), m.select(a.y, b.y), m.select(a.z, b.z));
+struct Sphere {
+  center : V3,
+  radius : f64,
+  color : V3,
+  refl : f64,
 }
 
-fn all3(x : f64, y : f64, z : f64) -> P3 {
-  return p3(splat(x), splat(y), splat(z));
-}
+impl Copy for Sphere {}
 
-// The nearest hit so far of each lane, and the sphere it is on.
-struct Near {
-  t : <8 x f64>,
-  hit : <8 x bool>,
-  center : P3,
-  inv_r : <8 x f64>,
-  color : P3,
-  refl : <8 x f64>,
-}
-
-impl Copy for Near {}
-
-// The scene test of one sphere. A lane takes the sphere when its hit is strictly nearer, as the
-// scalar loop over the spheres in order does.
-fn near_sphere(st : Near, ro : P3, rd : P3, cx : f64, cy : f64, cz : f64, r : f64, cr : f64, cg : f64, cb : f64, refl : f64) -> Near {
-  let center = all3(cx, cy, cz);
-  let oc = sub(ro, center);
-  let b = dot(oc, rd);
-  let rr : <8 x f64> = splat(r * r);
-  let c = dot(oc, oc) - rr;
-  let disc = b * b - c;
-  let zero : <8 x f64> = splat(0.0f64);
-  let pos = disc > zero;
-  if !pos.any() {
-    return st;
+fn sphere(i : i32) -> Sphere {
+  if i == 0 {
+    return Sphere { center : v3(0.0, 0.0, -4.5), radius : 1.0, color : v3(0.90, 0.25, 0.20), refl : 0.35 };
   }
-  let eps : <8 x f64> = splat(1e-4f64);
-  let sq = disc.sqrt();
-  let t1 = -b - sq;
-  let t2 = -b + sq;
-  let t = (t1 < eps).select(t2, t1);
-  let ok = pos & (t > eps) & (t < st.t);
-  let inv : <8 x f64> = splat(1.0 / r);
-  let rf : <8 x f64> = splat(refl);
-  return Near {
-    t : ok.select(t, st.t),
-    hit : st.hit | ok,
-    center : sel(ok, center, st.center),
-    inv_r : ok.select(inv, st.inv_r),
-    color : sel(ok, all3(cr, cg, cb), st.color),
-    refl : ok.select(rf, st.refl),
-  };
-}
-
-// Whether the sphere is between the point and the light, in each lane.
-fn blocks(p : P3, ldir : P3, max_d : <8 x f64>, cx : f64, cy : f64, cz : f64, r : f64) -> <8 x bool> {
-  let oc = sub(p, all3(cx, cy, cz));
-  let b = dot(oc, ldir);
-  let rr : <8 x f64> = splat(r * r);
-  let c = dot(oc, oc) - rr;
-  let disc = b * b - c;
-  let zero : <8 x f64> = splat(0.0f64);
-  let pos = disc > zero;
-  if !pos.any() {
-    return pos;
+  if i == 1 {
+    return Sphere { center : v3(-2.1, -0.2, -5.2), radius : 0.8, color : v3(0.20, 0.85, 0.30), refl : 0.25 };
   }
-  let eps : <8 x f64> = splat(1e-4f64);
-  let t = -b - disc.sqrt();
-  return pos & (t > eps) & (t < max_d);
+  if i == 2 {
+    return Sphere { center : v3(2.0, 0.1, -5.0), radius : 0.9, color : v3(0.20, 0.45, 0.95), refl : 0.45 };
+  }
+  if i == 3 {
+    return Sphere { center : v3(-0.8, 1.2, -6.2), radius : 0.7, color : v3(0.95, 0.85, 0.20), refl : 0.30 };
+  }
+  if i == 4 {
+    return Sphere { center : v3(1.1, -0.4, -3.2), radius : 0.45, color : v3(0.85, 0.30, 0.90), refl : 0.50 };
+  }
+  return Sphere { center : v3(-1.2, -0.55, -3.4), radius : 0.35, color : v3(0.25, 0.90, 0.90), refl : 0.40 };
 }
 
-// floor(x) of each lane, exact for |x| < 2^51: adding and taking away 1.5 * 2^52 rounds x to
-// an integer, and 1 is taken away where that went up.
-fn floor8(x : <8 x f64>) -> <8 x f64> {
-  let big : <8 x f64> = splat(6755399441055744.0f64);
-  let one : <8 x f64> = splat(1.0f64);
-  let zero : <8 x f64> = splat(0.0f64);
-  let r = (x + big) - big;
-  return r - (r > x).select(one, zero);
+struct Hit {
+  hit : bool,
+  t : f64,
+  n : V3,
+  col : V3,
+  refl : f64,
 }
 
-// The colors of 8 rays from `ro` in the directions `rd`.
-fn trace(ro0 : P3, rd0 : P3) -> P3 {
-  let zero : <8 x f64> = splat(0.0f64);
-  let one : <8 x f64> = splat(1.0f64);
-  let eps : <8 x f64> = splat(1e-4f64);
-  let half : <8 x f64> = splat(0.5f64);
-  let light = all3(4.0, 6.0, -1.0);
+impl Copy for Hit {}
+
+fn intersect_scene(ro : V3, rd : V3) -> Hit {
+  let mut h = Hit { hit : false, t : 1e30, n : v3(0.0, 0.0, 0.0), col : v3(0.0, 0.0, 0.0), refl : 0.0 };
+  for i in 0..6 {
+    let s = sphere(i);
+    let oc = sub(ro, s.center);
+    let b = dot(oc, rd);
+    let c = dot(oc, oc) - s.radius * s.radius;
+    let disc = b * b - c;
+    if disc > 0.0 {
+      let sq = disc.sqrt();
+      let mut t = -b - sq;
+      if t < 1e-4 {
+        t = -b + sq;
+      }
+      if t > 1e-4 && t < h.t {
+        h.t = t;
+        let p = add(ro, mul(rd, t));
+        h.n = mul(sub(p, s.center), 1.0 / s.radius);
+        h.col = s.color;
+        h.refl = s.refl;
+        h.hit = true;
+      }
+    }
+  }
+  if rd.y < -1e-6 || rd.y > 1e-6 {
+    let t = (-1.0 - ro.y) / rd.y;
+    if t > 1e-4 && t < h.t {
+      h.t = t;
+      let p = add(ro, mul(rd, t));
+      let cx = (p.x * 1.5).floor() as i32;
+      let cz = (p.z * 1.5).floor() as i32;
+      h.n = v3(0.0, 1.0, 0.0);
+      if ((cx + cz) & 1) != 0 {
+        h.col = v3(0.85, 0.85, 0.85);
+      } else {
+        h.col = v3(0.20, 0.22, 0.26);
+      }
+      h.refl = 0.20;
+      h.hit = true;
+    }
+  }
+  return h;
+}
+
+fn in_shadow(p : V3, ldir : V3, max_d : f64) -> bool {
+  for i in 0..6 {
+    let s = sphere(i);
+    let oc = sub(p, s.center);
+    let b = dot(oc, ldir);
+    let c = dot(oc, oc) - s.radius * s.radius;
+    let disc = b * b - c;
+    if disc > 0.0 {
+      let t = -b - disc.sqrt();
+      if t > 1e-4 && t < max_d {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+fn trace_ray(ro0 : V3, rd0 : V3) -> V3 {
+  let light_pos = v3(4.0, 6.0, -1.0);
   let mut ro = ro0;
   let mut rd = rd0;
-  let mut accum = all3(0.0, 0.0, 0.0);
-  let mut weight : <8 x f64> = splat(1.0f64);
-  let mut live = one > zero;
+  let mut accum = v3(0.0, 0.0, 0.0);
+  let mut weight = 1.0f64;
   for _bounce in 0..4 {
-    let mut st = Near {
-      t : splat(1e30f64), hit : zero > one, center : all3(0.0, 0.0, 0.0), inv_r : zero,
-      color : all3(0.0, 0.0, 0.0), refl : zero,
-    };
-    st = near_sphere(st, ro, rd, 0.0, 0.0, -4.5, 1.0, 0.90, 0.25, 0.20, 0.35);
-    st = near_sphere(st, ro, rd, -2.1, -0.2, -5.2, 0.8, 0.20, 0.85, 0.30, 0.25);
-    st = near_sphere(st, ro, rd, 2.0, 0.1, -5.0, 0.9, 0.20, 0.45, 0.95, 0.45);
-    st = near_sphere(st, ro, rd, -0.8, 1.2, -6.2, 0.7, 0.95, 0.85, 0.20, 0.30);
-    st = near_sphere(st, ro, rd, 1.1, -0.4, -3.2, 0.45, 0.85, 0.30, 0.90, 0.50);
-    st = near_sphere(st, ro, rd, -1.2, -0.55, -3.4, 0.35, 0.25, 0.90, 0.90, 0.40);
-    let mut t = st.t;
-    // The normal of a sphere hit, from the point at its distance.
-    let ps = add(ro, mul(rd, t));
-    let mut n = mul(sub(ps, st.center), st.inv_r);
-    let mut col = st.color;
-    let mut refl = st.refl;
-    // The floor.
-    let lo : <8 x f64> = splat(-1e-6f64);
-    let hi : <8 x f64> = splat(1e-6f64);
-    let tp = (splat(-1.0f64) - ro.y) / rd.y;
-    let floor = ((rd.y < lo) | (rd.y > hi)) & (tp > eps) & (tp < t);
-    if floor.any() {
-      t = floor.select(tp, t);
-      let pp = add(ro, mul(rd, tp));
-      let k : <8 x f64> = splat(1.5f64);
-      let s = floor8(pp.x * k) + floor8(pp.z * k);
-      let h = s * half;
-      let odd = floor8(h) != h;
-      n = sel(floor, all3(0.0, 1.0, 0.0), n);
-      col = sel(floor, sel(odd, all3(0.85, 0.85, 0.85), all3(0.20, 0.22, 0.26)), col);
-      let fr : <8 x f64> = splat(0.20f64);
-      refl = floor.select(fr, refl);
-    }
-    let hit = st.hit | floor;
-    // Lanes that miss add the sky and end.
-    let miss = live & !hit;
-    if miss.any() {
-      let sky = half * (rd.y + one);
-      let bg = p3(splat(0.15f64) + splat(0.35f64) * sky, splat(0.25f64) + splat(0.45f64) * sky, splat(0.45f64) + splat(0.50f64) * sky);
-      accum = sel(miss, add(accum, mul(bg, weight)), accum);
-    }
-    live = live & hit;
-    if !live.any() {
+    let h = intersect_scene(ro, rd);
+    if !h.hit {
+      let sky = 0.5 * (rd.y + 1.0);
+      let bg = v3(0.15 + 0.35 * sky, 0.25 + 0.45 * sky, 0.45 + 0.50 * sky);
+      accum = add(accum, mul(bg, weight));
       break;
     }
-    let p = add(ro, mul(rd, t));
-    let to_l = sub(light, p);
+    let n = h.n;
+    let p = add(ro, mul(rd, h.t));
+    let to_l = sub(light_pos, p);
     let ldist = dot(to_l, to_l).sqrt();
-    let ldir = mul(to_l, one / ldist);
-    let sp = add(p, mul(n, eps));
-    let shadow = blocks(sp, ldir, ldist, 0.0, 0.0, -4.5, 1.0) | blocks(sp, ldir, ldist, -2.1, -0.2, -5.2, 0.8) | blocks(sp, ldir, ldist, 2.0, 0.1, -5.0, 0.9) | blocks(sp, ldir, ldist, -0.8, 1.2, -6.2, 0.7) | blocks(sp, ldir, ldist, 1.1, -0.4, -3.2, 0.45) | blocks(sp, ldir, ldist, -1.2, -0.55, -3.4, 0.35);
-    let ndl = dot(n, ldir);
-    let lit = !shadow & (ndl > zero);
-    let diff = lit.select(ndl, zero);
-    let hvec = norm(sub(ldir, rd));
-    let ndh = dot(n, hvec);
-    let p2 = ndh * ndh;
-    let p4 = p2 * p2;
-    let p8 = p4 * p4;
-    let p16 = p8 * p8;
-    let spec = (lit & (ndh > zero)).select(p16 * p16 * splat(0.6f64), zero);
-    let shade = splat(0.14f64) + splat(0.86f64) * diff;
-    let local_c = p3(col.x * shade + spec, col.y * shade + spec, col.z * shade + spec);
-    accum = sel(live, add(accum, mul(local_c, weight * (one - refl))), accum);
-    weight = live.select(weight * refl, weight);
-    live = live & !(weight < splat(0.01f64));
-    if !live.any() {
+    let ldir = mul(to_l, 1.0 / ldist);
+    let mut diff = 0.0f64;
+    let mut spec = 0.0f64;
+    if !in_shadow(add(p, mul(n, 1e-4)), ldir, ldist) {
+      let ndl = dot(n, ldir);
+      if ndl > 0.0 {
+        diff = ndl;
+        let hvec = norm(sub(ldir, rd));
+        let ndh = dot(n, hvec);
+        if ndh > 0.0 {
+          let p2 = ndh * ndh;
+          let p4 = p2 * p2;
+          let p8 = p4 * p4;
+          let p16 = p8 * p8;
+          spec = p16 * p16 * 0.6;
+        }
+      }
+    }
+    let shade = 0.14 + 0.86 * diff;
+    let local_c = v3(h.col.x * shade + spec, h.col.y * shade + spec, h.col.z * shade + spec);
+    accum = add(accum, mul(local_c, weight * (1.0 - h.refl)));
+    weight = weight * h.refl;
+    if weight < 0.01 {
       break;
     }
-    let two : <8 x f64> = splat(2.0f64);
     let rdn = dot(rd, n);
-    rd = norm(sub(rd, mul(n, two * rdn)));
-    ro = add(p, mul(n, eps));
+    rd = norm(sub(rd, mul(n, 2.0 * rdn)));
+    ro = add(p, mul(n, 1e-4));
   }
   return accum;
 }
 
-fn clamp01(v : <8 x f64>) -> <8 x f64> {
-  let one : <8 x f64> = splat(1.0f64);
-  let zero : <8 x f64> = splat(0.0f64);
-  return (v > one).select(one, (v < zero).select(zero, v));
-}
-
-// acc + v[0] + v[1] + ... + v[7], added in lane order.
-fn add_lanes(acc : f64, v : <8 x f64>) -> f64 {
-  return acc + v[0] + v[1] + v[2] + v[3] + v[4] + v[5] + v[6] + v[7];
+fn clamp01(v : f64) -> f64 {
+  if v > 1.0 {
+    return 1.0;
+  }
+  if v < 0.0 {
+    return 0.0;
+  }
+  return v;
 }
 
 // The red, green and blue sums of rows tid, tid+16, ..., three values per row.
@@ -231,45 +202,29 @@ fn render(tid : i32) -> Vec<f64> {
   let width : i32 = 1024;
   let height : i32 = 1024;
   let aa : i32 = 4;
-  let cam = all3(0.0, 0.35, 1.2);
+  let cam = v3(0.0, 0.35, 1.2);
   let inv_aa = 1.0 / f64::from(aa * aa);
-  // Lane k of a packet is sample sx = k % 4 of sample row k / 4 of the packet.
-  let mut sxs : <8 x f64> = splat(0.0f64);
-  let mut sys : <8 x f64> = splat(0.0f64);
-  sxs[1] = 1.0;
-  sxs[2] = 2.0;
-  sxs[3] = 3.0;
-  sxs[5] = 1.0;
-  sxs[6] = 2.0;
-  sxs[7] = 3.0;
-  sys[4] = 1.0;
-  sys[5] = 1.0;
-  sys[6] = 1.0;
-  sys[7] = 1.0;
-  let fa : <8 x f64> = splat(f64::from(aa));
-  let fw : <8 x f64> = splat(f64::from(width));
-  let fh : <8 x f64> = splat(f64::from(height));
-  let half : <8 x f64> = splat(0.5f64);
-  let one : <8 x f64> = splat(1.0f64);
-  let two : <8 x f64> = splat(2.0f64);
-  let dz : <8 x f64> = splat(-1.6f64);
   let mut out = Vec<f64>::with_capacity(3 * height / 16);
   let mut y = tid;
   while y < height {
-    let fy : <8 x f64> = splat(f64::from(y));
-    let v0 = one - two * (fy + (sys + half) / fa) / fh;
-    let v1 = one - two * (fy + (sys + splat(2.0f64) + half) / fa) / fh;
     let mut rr = 0.0f64;
     let mut rg = 0.0f64;
     let mut rb = 0.0f64;
     for x in 0..width {
-      let fx : <8 x f64> = splat(f64::from(x));
-      let u = two * (fx + (sxs + half) / fa) / fw - one;
-      let c0 = trace(cam, norm(p3(u, v0, dz)));
-      let c1 = trace(cam, norm(p3(u, v1, dz)));
-      let pr = add_lanes(add_lanes(0.0, clamp01(c0.x)), clamp01(c1.x));
-      let pg = add_lanes(add_lanes(0.0, clamp01(c0.y)), clamp01(c1.y));
-      let pb = add_lanes(add_lanes(0.0, clamp01(c0.z)), clamp01(c1.z));
+      let mut pr = 0.0f64;
+      let mut pg = 0.0f64;
+      let mut pb = 0.0f64;
+      for sy in 0..aa {
+        let v = 1.0 - 2.0 * (f64::from(y) + (f64::from(sy) + 0.5) / f64::from(aa)) / f64::from(height);
+        for sx in 0..aa {
+          let u = 2.0 * (f64::from(x) + (f64::from(sx) + 0.5) / f64::from(aa)) / f64::from(width) - 1.0;
+          let rd = norm(v3(u, v, -1.6));
+          let c = trace_ray(cam, rd);
+          pr += clamp01(c.x);
+          pg += clamp01(c.y);
+          pb += clamp01(c.z);
+        }
+      }
       rr += pr * inv_aa;
       rg += pg * inv_aa;
       rb += pb * inv_aa;
