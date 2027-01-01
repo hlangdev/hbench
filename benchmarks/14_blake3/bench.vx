@@ -106,20 +106,70 @@ fn msg_word(t : &Vec<i32>, k : i32) -> <16 x u32> {
   return t.lanes16(k * 16) as u32;
 }
 
-// The chaining values of the 16 chunks from word `base` of the buffer, with counters from
-// `counter`. Lane j of out.sK is word K of the value of chunk j.
-// `t` is scratch space for 256 words, and `iota` has j in lane j. The counter is a multiple of
-// 16, so the low words of the 16 counters do not carry into the high word.
-fn hash_chunks16(wp : *const u8, base : usize, counter : u64, t : &mut Vec<i32>, iota : <16 x u32>,
-                 out : &mut State) -> void {
-  let lo : <16 x u32> = splat(counter as u32) + iota;
-  let hi : <16 x u32> = splat((counter >> 32u64) as u32);
-  let mut cv = State {
+// 16 compressions, one per lane: the chaining value in cv.s0 to cv.s7, the message `m`, the
+// counter words `lo` and `hi`, 64-byte blocks and `flags`. Gives the new chaining value in
+// s0 to s7.
+fn compress16(cv : &State, m0 : Msg, lo : <16 x u32>, hi : <16 x u32>, flags : u32) -> State {
+  let mut m = m0;
+  let mut s = State {
+    s0 : cv.s0, s1 : cv.s1, s2 : cv.s2, s3 : cv.s3, s4 : cv.s4, s5 : cv.s5, s6 : cv.s6, s7 : cv.s7,
+    s8 : splat(IV[0]), s9 : splat(IV[1]), s10 : splat(IV[2]), s11 : splat(IV[3]),
+    s12 : lo, s13 : hi, s14 : splat(64u32), s15 : splat(flags),
+  };
+  for r in 0..7 {
+    round(&mut s, &m);
+    if r < 6 {
+      m = permute(&m);
+    }
+  }
+  let z : <16 x u32> = splat(0u32);
+  return State {
+    s0 : s.s0 ^ s.s8, s1 : s.s1 ^ s.s9, s2 : s.s2 ^ s.s10, s3 : s.s3 ^ s.s11,
+    s4 : s.s4 ^ s.s12, s5 : s.s5 ^ s.s13, s6 : s.s6 ^ s.s14, s7 : s.s7 ^ s.s15,
+    s8 : z, s9 : z, s10 : z, s11 : z, s12 : z, s13 : z, s14 : z, s15 : z,
+  };
+}
+
+fn iv_state() -> State {
+  let z : <16 x u32> = splat(0u32);
+  return State {
     s0 : splat(IV[0]), s1 : splat(IV[1]), s2 : splat(IV[2]), s3 : splat(IV[3]),
     s4 : splat(IV[4]), s5 : splat(IV[5]), s6 : splat(IV[6]), s7 : splat(IV[7]),
-    s8 : splat(0u32), s9 : splat(0u32), s10 : splat(0u32), s11 : splat(0u32),
-    s12 : splat(0u32), s13 : splat(0u32), s14 : splat(0u32), s15 : splat(0u32),
+    s8 : z, s9 : z, s10 : z, s11 : z, s12 : z, s13 : z, s14 : z, s15 : z,
   };
+}
+
+// The 16 message vectors from t[k * 16 + j], word k of lane j.
+fn load_msg(t : &Vec<i32>) -> Msg {
+  return Msg {
+    m0 : msg_word(t, 0), m1 : msg_word(t, 1), m2 : msg_word(t, 2), m3 : msg_word(t, 3),
+    m4 : msg_word(t, 4), m5 : msg_word(t, 5), m6 : msg_word(t, 6), m7 : msg_word(t, 7),
+    m8 : msg_word(t, 8), m9 : msg_word(t, 9), m10 : msg_word(t, 10), m11 : msg_word(t, 11),
+    m12 : msg_word(t, 12), m13 : msg_word(t, 13), m14 : msg_word(t, 14), m15 : msg_word(t, 15),
+  };
+}
+
+// Word k of the chaining value in lane j to t[k * 16 + j].
+fn store_cv(cv : &State, t : &mut Vec<i32>) -> void {
+  t.set_lanes16(0, cv.s0 as i32);
+  t.set_lanes16(16, cv.s1 as i32);
+  t.set_lanes16(32, cv.s2 as i32);
+  t.set_lanes16(48, cv.s3 as i32);
+  t.set_lanes16(64, cv.s4 as i32);
+  t.set_lanes16(80, cv.s5 as i32);
+  t.set_lanes16(96, cv.s6 as i32);
+  t.set_lanes16(112, cv.s7 as i32);
+}
+
+// The chaining values of the 16 chunks from word `base` of the buffer, with counters from
+// `counter`, to cvs[k * 16 + j] for word k of chunk j. `t` is scratch space for 256 words, and
+// `iota` has j in lane j. The counter is a multiple of 16, so the low words of the 16 counters
+// do not carry into the high word.
+fn hash_chunks16(wp : *const u8, base : usize, counter : u64, t : &mut Vec<i32>, iota : <16 x u32>,
+                 cvs : &mut Vec<i32>) -> void {
+  let lo : <16 x u32> = splat(counter as u32) + iota;
+  let hi : <16 x u32> = splat((counter >> 32u64) as u32);
+  let mut cv = iv_state();
   for b in 0..16 {
     // Word i of block b of chunk j goes to t[i * 16 + j].
     let w = base + (b as usize) * 16;
@@ -128,12 +178,6 @@ fn hash_chunks16(wp : *const u8, base : usize, counter : u64, t : &mut Vec<i32>,
         t[i * 16 + j] = load_u32_le(wp, (w + (j as usize) * 256 + (i as usize)) * 4) as i32;
       }
     }
-    let mut m = Msg {
-      m0 : msg_word(t, 0), m1 : msg_word(t, 1), m2 : msg_word(t, 2), m3 : msg_word(t, 3),
-      m4 : msg_word(t, 4), m5 : msg_word(t, 5), m6 : msg_word(t, 6), m7 : msg_word(t, 7),
-      m8 : msg_word(t, 8), m9 : msg_word(t, 9), m10 : msg_word(t, 10), m11 : msg_word(t, 11),
-      m12 : msg_word(t, 12), m13 : msg_word(t, 13), m14 : msg_word(t, 14), m15 : msg_word(t, 15),
-    };
     let mut fl = 0u32;
     if b == 0 {
       fl = fl | CHUNK_START;
@@ -141,27 +185,23 @@ fn hash_chunks16(wp : *const u8, base : usize, counter : u64, t : &mut Vec<i32>,
     if b == 15 {
       fl = fl | CHUNK_END;
     }
-    let mut s = State {
-      s0 : cv.s0, s1 : cv.s1, s2 : cv.s2, s3 : cv.s3, s4 : cv.s4, s5 : cv.s5, s6 : cv.s6, s7 : cv.s7,
-      s8 : splat(IV[0]), s9 : splat(IV[1]), s10 : splat(IV[2]), s11 : splat(IV[3]),
-      s12 : lo, s13 : hi, s14 : splat(64u32), s15 : splat(fl),
-    };
-    for r in 0..7 {
-      round(&mut s, &m);
-      if r < 6 {
-        m = permute(&m);
-      }
-    }
-    cv.s0 = s.s0 ^ s.s8;
-    cv.s1 = s.s1 ^ s.s9;
-    cv.s2 = s.s2 ^ s.s10;
-    cv.s3 = s.s3 ^ s.s11;
-    cv.s4 = s.s4 ^ s.s12;
-    cv.s5 = s.s5 ^ s.s13;
-    cv.s6 = s.s6 ^ s.s14;
-    cv.s7 = s.s7 ^ s.s15;
+    cv = compress16(&cv, load_msg(t), lo, hi, fl);
   }
-  *out = cv;
+  store_cv(&cv, cvs);
+}
+
+// Merges the 2n chaining values in cvs (word k of value j at cvs[k * 16 + j]) in pairs, one
+// pair per lane, and writes the n parents back the same way. `t` is scratch space.
+fn merge_pairs(cvs : &mut Vec<i32>, n : i32, t : &mut Vec<i32>) -> void {
+  for k in 0..8 {
+    for j in 0..n {
+      t[k * 16 + j] = cvs[k * 16 + 2 * j];
+      t[(k + 8) * 16 + j] = cvs[k * 16 + 2 * j + 1];
+    }
+  }
+  let z : <16 x u32> = splat(0u32);
+  let cv = compress16(&iv_state(), load_msg(t), z, z, PARENT);
+  store_cv(&cv, cvs);
 }
 
 fn g(st : &mut Tensor<u32, [16]>, a : i32, b : i32, c : i32, d : i32, mx : u32, my : u32) -> void {
@@ -234,8 +274,10 @@ fn main() -> i32 {
   // The buffer as little-endian words, read in place.
   let wp = buf.as_ptr();
   let mut t = Vec<i32>::with_capacity(256);
+  let mut cvs = Vec<i32>::with_capacity(256);
   for _i in 0..256 {
     t.push(0);
+    cvs.push(0);
   }
   let mut iota_v = Vec<i32>::with_capacity(16);
   for j in 0..16 {
@@ -247,50 +289,42 @@ fn main() -> i32 {
   let mut cv_stack : Tensor<u32, [432]> = Tensor<u32, [432]>::new();
   let mut stack_len = 0;
   let mut chunk_counter = 0u64;
-  let z : <16 x u32> = splat(0u32);
-  let mut cvs = State {
-    s0 : z, s1 : z, s2 : z, s3 : z, s4 : z, s5 : z, s6 : z, s7 : z,
-    s8 : z, s9 : z, s10 : z, s11 : z, s12 : z, s13 : z, s14 : z, s15 : z,
-  };
   for _rep in 0..128 {
     let mut off = 0;
     while off < buf_len {
       hash_chunks16(wp, (off / 4) as usize, chunk_counter, &mut t, iota, &mut cvs);
-      // Word k of the value of chunk j to t[k * 16 + j].
-      t.set_lanes16(0, cvs.s0 as i32);
-      t.set_lanes16(16, cvs.s1 as i32);
-      t.set_lanes16(32, cvs.s2 as i32);
-      t.set_lanes16(48, cvs.s3 as i32);
-      t.set_lanes16(64, cvs.s4 as i32);
-      t.set_lanes16(80, cvs.s5 as i32);
-      t.set_lanes16(96, cvs.s6 as i32);
-      t.set_lanes16(112, cvs.s7 as i32);
-      for j in 0..LANES {
-        let mut new_cv : Tensor<u32, [8]> = Tensor<u32, [8]>::new();
-        for k in 0..8 {
-          new_cv[k] = t[k * 16 + j] as u32;
-        }
-        chunk_counter += 1u64;
-        let mut total_chunks = chunk_counter;
-        while (total_chunks & 1u64) == 0u64 {
-          let mut words : Tensor<u32, [16]> = Tensor<u32, [16]>::new();
-          stack_len -= 1;
-          for i in 0..8 {
-            words[i] = cv_stack[stack_len * 8 + i];
-            words[8 + i] = new_cv[i];
-          }
-          let mut fl = PARENT;
-          if total_chunks == 131072u64 && stack_len == 0 {
-            fl = fl | ROOT;
-          }
-          compress_parent(&words, fl, &mut new_cv);
-          total_chunks = total_chunks >> 1u64;
-        }
-        for i in 0..8 {
-          cv_stack[stack_len * 8 + i] = new_cv[i];
-        }
-        stack_len += 1;
+      // The 15 merges inside the group, level by level. The stack below holds only values of
+      // earlier groups, so none of them is a merge with an empty stack at 131072 chunks, and
+      // none takes the ROOT flag.
+      merge_pairs(&mut cvs, 8, &mut t);
+      merge_pairs(&mut cvs, 4, &mut t);
+      merge_pairs(&mut cvs, 2, &mut t);
+      merge_pairs(&mut cvs, 1, &mut t);
+      let mut new_cv : Tensor<u32, [8]> = Tensor<u32, [8]>::new();
+      for k in 0..8 {
+        new_cv[k] = cvs[k * 16] as u32;
       }
+      // Then the merges with the stack, as the loop after the group's last chunk makes them.
+      chunk_counter += 16u64;
+      let mut total_chunks = chunk_counter >> 4u64;
+      while (total_chunks & 1u64) == 0u64 {
+        let mut words : Tensor<u32, [16]> = Tensor<u32, [16]>::new();
+        stack_len -= 1;
+        for i in 0..8 {
+          words[i] = cv_stack[stack_len * 8 + i];
+          words[8 + i] = new_cv[i];
+        }
+        let mut fl = PARENT;
+        if total_chunks == 131072u64 && stack_len == 0 {
+          fl = fl | ROOT;
+        }
+        compress_parent(&words, fl, &mut new_cv);
+        total_chunks = total_chunks >> 1u64;
+      }
+      for i in 0..8 {
+        cv_stack[stack_len * 8 + i] = new_cv[i];
+      }
+      stack_len += 1;
       off += 1024 * LANES;
     }
   }
