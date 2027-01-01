@@ -19,12 +19,12 @@ fn mul_rows(a : &Vec<f64>, b : &Vec<f64>, r0 : i32, rows : i32) -> Vec<f64> {
     let ci = ii * n;
     for k in 0..n {
       let aik = a[ai + k];
-      let av : <4 x f64> = splat(aik);
-      let bk = k * n;
+      let av : <8 x f64> = splat(aik);
+      let bk = b.slice(k * n, k * n + n);
       let mut j : i32 = 0;
       while j < n {
-        c.set_lanes4(ci + j, c.lanes4(ci + j) + av * b.lanes4(bk + j));
-        j += 4;
+        c.set_lanes8(ci + j, c.lanes8(ci + j) + av * bk.lanes8(j));
+        j += 8;
       }
     }
   }
