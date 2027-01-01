@@ -1,0 +1,177 @@
+import core::convert;
+import core::option;
+import core::result;
+import std::hash_map;
+import std::io;
+import std::root;
+import std::string;
+import std::vec;
+
+struct Group {
+  service : String,
+  errors : i64,
+  bytes : i64,
+  lats : Vec<i64>,
+}
+
+impl Group {
+  fn p95(self : &Group) -> i64 {
+    let count = i64::from(self.lats.len());
+    let idx = (95 * count + 99) / 100 - 1;
+    return self.lats[idx.clamp(0, count - 1) as i32];
+  }
+}
+
+fn is_space(b : u8) -> bool {
+  return b == 32u8 || b == 9u8 || b == 13u8;
+}
+
+// The value of text[from..to] when it is a non-empty run of digits, or -1.
+fn parse_num(text : &Vec<u8>, from : i32, to : i32) -> i64 {
+  if from == to {
+    return -1;
+  }
+  for i in from..to {
+    if text[i] < 48u8 || text[i] > 57u8 {
+      return -1;
+    }
+  }
+  return i64::parse(text, from, to).unwrap();
+}
+
+// True when a comes before b: errors descending, p95 descending, service ascending.
+fn before(a : &Group, b : &Group) -> bool {
+  if a.errors != b.errors {
+    return a.errors > b.errors;
+  }
+  if a.p95() != b.p95() {
+    return a.p95() > b.p95();
+  }
+  let x = a.service.to_bytes();
+  let y = b.service.to_bytes();
+  let mut i = 0;
+  while i < x.len() && i < y.len() && x[i] == y[i] {
+    i += 1;
+  }
+  return if i < x.len() && i < y.len() { x[i] < y[i] } else { x.len() < y.len() };
+}
+
+fn main(root : Root) -> i32 {
+  let mut input = root.stdin;
+  let mut bytes = Vec<u8>::new();
+  input.read_to_end(&mut bytes).unwrap();
+  let text = String::from_utf8(&bytes).unwrap();
+  let header = String::from_literal("ts,env,service,path,status,latency_ms,bytes");
+  let mut header_seen = false;
+  let mut matched : i64 = 0;
+  let mut filtered : i64 = 0;
+  let mut malformed : i64 = 0;
+  let mut groups = Vec<Group>::new();
+  let mut index = HashMap<String, i32>::new();
+
+  let mut start = 0;
+  while start < bytes.len() {
+    let mut from = start;
+    let mut to = start;
+    while to < bytes.len() && bytes[to] != 10u8 {
+      to += 1;
+    }
+    start = to + 1;
+    while from < to && is_space(bytes[from]) {
+      from += 1;
+    }
+    while to > from && is_space(bytes[to - 1]) {
+      to -= 1;
+    }
+    if from == to || bytes[from] == 35u8 {
+      continue;
+    }
+    if !header_seen && text.byte_range(from, to).unwrap() == header {
+      header_seen = true;
+      continue;
+    }
+    // cuts[k] is the comma before field k, and cuts[7] the end of the line.
+    let mut cuts = Vec<i32>::new();
+    cuts.push(from - 1);
+    for i in from..to {
+      if bytes[i] == 44u8 {
+        cuts.push(i);
+      }
+    }
+    cuts.push(to);
+    if cuts.len() != 8 {
+      malformed += 1;
+      continue;
+    }
+    let mut fields = Vec<String>::new();
+    for k in 0..7 {
+      fields.push(text.byte_range(cuts[k] + 1, cuts[k + 1]).unwrap());
+    }
+    let ts = parse_num(&bytes, cuts[0] + 1, cuts[1]);
+    let status = parse_num(&bytes, cuts[4] + 1, cuts[5]);
+    let lat = parse_num(&bytes, cuts[5] + 1, cuts[6]);
+    let nbytes = parse_num(&bytes, cuts[6] + 1, cuts[7]);
+    if ts < 0 || lat < 0 || nbytes < 0 || status < 100 || status > 599 {
+      malformed += 1;
+      continue;
+    }
+    if fields[1].len() == 0 || fields[2].len() == 0 || fields[3].len() == 0 {
+      malformed += 1;
+      continue;
+    }
+    if fields[1] != String::from_literal("prod") || fields[3] == String::from_literal("/health") {
+      filtered += 1;
+      continue;
+    }
+    matched += 1;
+    let next = groups.len();
+    let gi = *index.get_or_insert(fields[2].byte_range(0, fields[2].len()).unwrap(), next);
+    if gi == next {
+      groups.push(Group {
+        service : fields[2].byte_range(0, fields[2].len()).unwrap(), errors : 0, bytes : 0, lats : Vec<i64>::new()
+      });
+    }
+    let g = &mut groups[gi];
+    if status >= 500 {
+      g.errors += 1;
+    }
+    g.bytes += nbytes;
+    g.lats.push(lat);
+  }
+
+  for gi in 0..groups.len() {
+    let lats = &mut groups[gi].lats;
+    for i in 1..lats.len() {
+      let mut j = i;
+      while j > 0 && lats[j - 1] > lats[j] {
+        lats.swap(j - 1, j);
+        j -= 1;
+      }
+    }
+  }
+  for i in 1..groups.len() {
+    let mut j = i;
+    while j > 0 && before(&groups[j], &groups[j - 1]) {
+      groups.swap(j - 1, j);
+      j -= 1;
+    }
+  }
+
+  print!("RESULT={{\"matched\":{},\"filtered\":{},\"malformed\":{},\"services\":[", matched, filtered, malformed);
+  for i in 0..groups.len() {
+    let g = &groups[i];
+    let count = i64::from(g.lats.len());
+    let mut sum : i64 = 0;
+    for k in 0..g.lats.len() {
+      sum += g.lats[k];
+    }
+    if i > 0 {
+      print!(",");
+    }
+    print!("{{\"service\":\"{}\",\"count\":{},\"errors\":{},\"bytes\":{},", g.service, count, g.errors, g.bytes);
+    print!("\"min_ms\":{},\"avg_ms\":{},", g.lats[0], sum / count);
+    print!("\"p95_ms\":{},\"max_ms\":{}}}", g.p95(), g.lats[g.lats.len() - 1]);
+  }
+  println!("]}}");
+  return 0;
+}
