@@ -3,6 +3,7 @@
 import "std/test" as test
 import "levenshtein" as lev
 import "runner" as runner
+import "std/str" as str
 
 def test_parse_langs_and_metadata() -> Void
   langs = runner.parse_langs_csv(" C , rs , , Go , H ")
@@ -34,6 +35,7 @@ def test_parse_langs_and_metadata() -> Void
   test.assert_eq_str(runner.lang_tool("ex", "gcc"), "elixir", "ex tool")
   test.assert_eq_str(runner.lang_tool("dew", "gcc"), "dew", "dew tool")
   test.assert_eq_str(runner.lang_tool("mach", "gcc"), "mach", "mach tool")
+  test.assert(str.ends_with(runner.lang_tool("vx", "gcc"), "vxc"), "vx tool resolves to vxc")
   test.assert_eq_str(runner.lang_tool("c3", "gcc"), "c3c", "c3 tool")
   test.assert_eq_str(runner.lang_tool("zig", "gcc"), "zig", "zig tool")
   test.assert_eq_str(runner.lang_tool("swt", "gcc"), "sweat", "swt tool")
@@ -54,6 +56,7 @@ def test_parse_langs_and_metadata() -> Void
   test.assert_eq_str(runner.lang_ext("ex"), "ex", "ex extension")
   test.assert_eq_str(runner.lang_ext("dew"), "dew", "dew extension")
   test.assert_eq_str(runner.lang_ext("mach"), "mach", "mach extension")
+  test.assert_eq_str(runner.lang_ext("vx"), "vx", "vx extension")
   test.assert_eq_str(runner.lang_ext("c3"), "c3", "c3 extension")
   test.assert_eq_str(runner.lang_ext("cpp"), "cpp", "cpp extension")
   test.assert_eq_str(runner.lang_ext("scala"), "scala", "scala extension")
@@ -80,6 +83,7 @@ def test_parse_langs_and_metadata() -> Void
   test.assert_eq_str(runner.lang_label("ex", "gcc"), "Elixir (elixir)", "ex label")
   test.assert_eq_str(runner.lang_label("dew", "gcc"), "Dewdrop (dew)", "dew label")
   test.assert_eq_str(runner.lang_label("mach", "gcc"), "Mach (mach)", "mach label")
+  test.assert_eq_str(runner.lang_label("vx", "gcc"), "Vx (vxc)", "vx label")
   test.assert_eq_str(runner.lang_label("c3", "gcc"), "C3 (c3c)", "c3 label")
   test.assert_eq_str(runner.lang_label("cpp", "gcc"), "C++ (g++)", "cpp label gcc")
   test.assert_eq_str(runner.lang_label("cpp", "clang"), "C++ (clang++)", "cpp label clang")

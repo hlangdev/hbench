@@ -266,6 +266,10 @@ def lang_short_code(idx: I32) -> String
     return "Dew"
   elsif idx == 27
     return "Mch"
+  elsif idx == 28
+    return "C3"
+  elsif idx == 29
+    return "Vx"
   end
   "?"
 end

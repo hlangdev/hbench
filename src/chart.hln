@@ -119,6 +119,8 @@ def lang_pretty_name(code: String) -> String
     return "Dewdrop"
   elsif code == "mach"
     return "Mach"
+  elsif code == "vx"
+    return "Vx"
   end
   code
 end
@@ -190,6 +192,8 @@ def lang_hex_color(name: String) -> String
     return "#1b8a4b"
   elsif name == "Mach"
     return "#e11d90"
+  elsif name == "Vx"
+    return "#7dd3fc"
   end
   "#73b3e6"
 end

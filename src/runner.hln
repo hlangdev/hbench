@@ -65,6 +65,7 @@ class RunOptions
     @langs.push("dew")
     @langs.push("mach")
     @langs.push("c3")
+    @langs.push("vx")
     @targets = Array[String].new()
     @warmup = 1
     @runs = 5
@@ -288,7 +289,7 @@ def print_benchmark_list(root_dir: String) -> Void
     i += 1
   end
   puts("\nTotal: #{names.len} benchmarks (ST: 01-15, MT: 16-20)")
-  puts("Languages: c,cpp,c3,zig,rs,d,v,go,cs,scala,h,hv,swt,blood,ocaml,rb,php,fire,koru,nim,ts,fs,hs,kt,swift,dart,ex,dew,mach")
+  puts("Languages: c,cpp,c3,zig,rs,d,v,go,cs,scala,h,hv,swt,blood,ocaml,rb,php,fire,koru,nim,ts,fs,hs,kt,swift,dart,ex,dew,mach,vx")
 end
 
 def cxx_tool(cc: String) -> String
@@ -355,6 +356,8 @@ def lang_tool(lang: String, cc: String) -> String
     return "dew"
   elsif lang == "mach"
     return "mach"
+  elsif lang == "vx"
+    return vx_compiler()
   elsif lang == "c3"
     return "c3c"
   end
@@ -433,6 +436,8 @@ def lang_label(lang: String, cc: String) -> String
     return "Mach (mach)"
   elsif lang == "c3"
     return "C3 (c3c)"
+  elsif lang == "vx"
+    return "Vx (vxc)"
   end
   lang
 end
@@ -923,6 +928,29 @@ def fmt_f3(v: F64) -> String
   "#{prefix}#{whole}.#{fstr}"
 end
 
+# VXC, else vxc on PATH, else VX_HOME/bin/vxc (VX_HOME defaults to ~/.vx, the installer's prefix).
+def vx_compiler() -> String
+  env_vxc = env.get("VXC")
+  if env_vxc != nil and env_vxc.len > 0
+    return env_vxc
+  end
+  on_path = process.look_path("vxc")
+  if on_path != nil
+    return on_path
+  end
+  vx_home = ".vx"
+  env_home = env.get("VX_HOME")
+  if env_home != nil and env_home.len > 0
+    vx_home = env_home
+  else
+    h_opt = env.home_dir()
+    if h_opt != nil and h_opt.len > 0
+      vx_home = path.join(h_opt, ".vx")
+    end
+  end
+  path.join(path.join(vx_home, "bin"), "vxc")
+end
+
 def compile_bench_lang_timed(lang: String, cc: String, src: String, out_bin: String, dn: DotnetInfo, out_ms: Ptr[F64]) -> Bool
   out_ms.* = 0.0
   prog = lang_tool(lang, cc)
@@ -1226,6 +1254,15 @@ def compile_bench_lang_timed(lang: String, cc: String, src: String, out_bin: Str
     argv.push("compile")
     argv.push("-O3")
     argv.push("-g0")
+    argv.push(src)
+    argv.push("-o")
+    argv.push(out_bin)
+  elsif lang == "vx"
+    # Release toolchains bundle LLVM; emit-exe compiles and links in one step.
+    prog = vx_compiler()
+    argv.push("-O3")
+    argv.push("--action")
+    argv.push("emit-exe")
     argv.push(src)
     argv.push("-o")
     argv.push(out_bin)
@@ -2668,7 +2705,7 @@ def parse_langs_csv(raw: String) -> Array[String]
 end
 
 def prompt_run_settings(reader: io.BufReader, opts: RunOptions) -> Bool
-  l_opt = read_prompt(reader, "Languages [c,cpp,c3,zig,rs,d,v,go,cs,scala,h,hv,swt,blood,ocaml,rb,php,fire,koru,nim,ts,fs,hs,kt,swift,dart,ex,dew,mach]: ")
+  l_opt = read_prompt(reader, "Languages [c,cpp,c3,zig,rs,d,v,go,cs,scala,h,hv,swt,blood,ocaml,rb,php,fire,koru,nim,ts,fs,hs,kt,swift,dart,ex,dew,mach,vx]: ")
   if l_opt == nil
     return false
   end
