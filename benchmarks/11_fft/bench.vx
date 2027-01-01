@@ -1,0 +1,97 @@
+// Iterative radix-2 complex FFT of 262,144 points, 12 passes over fresh inputs, then sums of
+// every 17th output.
+import core::convert;
+import core::num;
+import std::string;
+import std::vec;
+
+const PI : f64 = 3.14159265358979323846;
+
+fn fft_inplace(re : &mut Vec<f64>, im : &mut Vec<f64>, n : i32) -> void {
+  let mut j = 0;
+  for i in 1..n {
+    let mut bit = n >> 1;
+    while (j & bit) != 0 {
+      j = j ^ bit;
+      bit = bit >> 1;
+    }
+    j = j ^ bit;
+    if i < j {
+      let tr = re[i];
+      re[i] = re[j];
+      re[j] = tr;
+      let ti = im[i];
+      im[i] = im[j];
+      im[j] = ti;
+    }
+  }
+
+  let mut len = 2;
+  while len <= n {
+    let half = len >> 1;
+    let ang = -2.0 * PI / f64::from(len);
+    let wlen_r = ang.cos();
+    let wlen_i = ang.sin();
+    let mut i = 0;
+    while i < n {
+      let mut wr : f64 = 1.0;
+      let mut wi : f64 = 0.0;
+      for k in 0..half {
+        let u = i + k;
+        let v = u + half;
+        let vr = re[v] * wr - im[v] * wi;
+        let vi = re[v] * wi + im[v] * wr;
+        let ur = re[u];
+        let ui = im[u];
+        re[u] = ur + vr;
+        im[u] = ui + vi;
+        re[v] = ur - vr;
+        im[v] = ui - vi;
+        let nwr = wr * wlen_r - wi * wlen_i;
+        let nwi = wr * wlen_i + wi * wlen_r;
+        wr = nwr;
+        wi = nwi;
+      }
+      i += len;
+    }
+    len = len << 1;
+  }
+}
+
+fn round_scaled(v : f64) -> i64 {
+  let mut r : f64 = 0.5;
+  if v < 0.0 {
+    r = -0.5;
+  }
+  return (v * 100.0 + r) as i64;
+}
+
+fn main() -> i32 {
+  let n : i32 = 262144;
+  let passes : i32 = 12;
+  let mut re = Vec<f64>::with_capacity(n);
+  let mut im = Vec<f64>::with_capacity(n);
+  for _i in 0..n {
+    re.push(0.0);
+    im.push(0.0);
+  }
+  let mut sum_r : f64 = 0.0;
+  let mut sum_i : f64 = 0.0;
+  for p in 0..passes {
+    for i in 0..n {
+      let v1 = (i * 73 + p * 31 + 19) & 1023;
+      let v2 = (i * 19 + p * 97 + 7) & 1023;
+      re[i] = (f64::from(v1) - 512.0) / 512.0;
+      im[i] = (f64::from(v2) - 512.0) / 1024.0;
+    }
+    fft_inplace(&mut re, &mut im, n);
+    let mut i = 0;
+    while i < n {
+      sum_r += re[i];
+      sum_i += im[i];
+      i += 17;
+    }
+  }
+  println!("RESULT={}:{}", round_scaled(sum_r), round_scaled(sum_i));
+  return 0;
+}
