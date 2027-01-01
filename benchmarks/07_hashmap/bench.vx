@@ -1,0 +1,143 @@
+// Open-addressing hash map with linear probing and tombstones: 2M inserts, 500k deletes, 2M lookups.
+import std::string;
+import std::vec;
+
+fn mix64(x0 : u64) -> u64 {
+  let mut x = x0 + 0x9E3779B97F4A7C15u64;
+  x = (x ^ (x >> 30u64)) * 0xBF58476D1CE4E5B9u64;
+  x = (x ^ (x >> 27u64)) * 0x94D049BB133111EBu64;
+  return x ^ (x >> 31u64);
+}
+
+// State per slot: 0 empty, 1 full, 2 deleted.
+struct HashMap {
+  keys : Vec<u64>,
+  vals : Vec<u64>,
+  states : Vec<u8>,
+  cap : u64,
+  count : u64,
+  used : u64,
+}
+
+fn filled<T>(n : i32, v : T) -> Vec<T> {
+  let mut out = Vec<T>::with_capacity(n);
+  for _i in 0..n {
+    out.push(v);
+  }
+  return out;
+}
+
+fn hm_new(cap : u64) -> HashMap {
+  return HashMap {
+    keys : filled(cap as i32, 0u64),
+    vals : filled(cap as i32, 0u64),
+    states : filled(cap as i32, 0u8),
+    cap : cap,
+    count : 0u64,
+    used : 0u64,
+  };
+}
+
+fn hm_rehash(m : &mut HashMap, new_cap : u64) -> void {
+  let mut next = hm_new(new_cap);
+  let ocap = m.cap as i32;
+  for i in 0..ocap {
+    if m.states[i] == 1u8 {
+      hm_put(&mut next, m.keys[i], m.vals[i]);
+    }
+  }
+  *m = next;
+}
+
+fn hm_put(m : &mut HashMap, key : u64, val : u64) -> void {
+  if (m.used + 1u64) * 10u64 >= m.cap * 7u64 {
+    let next_cap = if m.count * 2u64 < m.cap { m.cap } else { m.cap * 2u64 };
+    hm_rehash(m, next_cap);
+  }
+  let mask = m.cap - 1u64;
+  let mut idx = mix64(key) & mask;
+  let none = 0xFFFFFFFFFFFFFFFFu64;
+  let mut first_tomb = none;
+  loop {
+    let i = idx as i32;
+    let st = m.states[i];
+    if st == 0u8 {
+      let target = if first_tomb != none { first_tomb as i32 } else { i };
+      if first_tomb == none {
+        m.used += 1u64;
+      }
+      m.keys[target] = key;
+      m.vals[target] = val;
+      m.states[target] = 1u8;
+      m.count += 1u64;
+      return;
+    }
+    if st == 1u8 && m.keys[i] == key {
+      m.vals[i] = val;
+      return;
+    }
+    if st == 2u8 && first_tomb == none {
+      first_tomb = idx;
+    }
+    idx = (idx + 1u64) & mask;
+  }
+}
+
+fn hm_get(m : &HashMap, key : u64, out : &mut u64) -> bool {
+  let mask = m.cap - 1u64;
+  let mut idx = mix64(key) & mask;
+  loop {
+    let i = idx as i32;
+    let st = m.states[i];
+    if st == 0u8 {
+      return false;
+    }
+    if st == 1u8 && m.keys[i] == key {
+      *out = m.vals[i];
+      return true;
+    }
+    idx = (idx + 1u64) & mask;
+  }
+}
+
+fn hm_del(m : &mut HashMap, key : u64) -> bool {
+  let mask = m.cap - 1u64;
+  let mut idx = mix64(key) & mask;
+  loop {
+    let i = idx as i32;
+    let st = m.states[i];
+    if st == 0u8 {
+      return false;
+    }
+    if st == 1u8 && m.keys[i] == key {
+      m.states[i] = 2u8;
+      m.count -= 1u64;
+      return true;
+    }
+    idx = (idx + 1u64) & mask;
+  }
+}
+
+fn main() -> i32 {
+  let mut m = hm_new(16u64);
+  for i in 0u64..1500000u64 {
+    hm_put(&mut m, mix64(i + 1u64), i * 3u64 + 7u64);
+  }
+  for i in 0u64..500000u64 {
+    hm_del(&mut m, mix64(i + 1u64));
+  }
+  for i in 1500000u64..2000000u64 {
+    hm_put(&mut m, mix64(i + 1u64), i * 3u64 + 7u64);
+  }
+  let mut found = 0u64;
+  let mut vsum = 0u64;
+  for i in 0u64..2000000u64 {
+    let mut v = 0u64;
+    if hm_get(&m, mix64(i + 1u64), &mut v) {
+      found += 1u64;
+      vsum += v;
+    }
+  }
+  println!("RESULT={}:{}:{}", m.count, found, vsum);
+  return 0;
+}
