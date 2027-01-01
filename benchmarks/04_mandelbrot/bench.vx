@@ -1,0 +1,69 @@
+// Mandelbrot set on a 2048x2048 grid, 256 iterations, packed into a 1-bit-per-pixel image,
+// then the inside count and the FNV-1a hash of the image bytes.
+import core::convert;
+import core::simd;
+import std::string;
+import std::vec;
+
+// The 8 pixels of one image byte are the 8 lanes of the vectors: lane k is pixel 7 - k, so bit k
+// of the mask is bit k of the byte. Each lane runs the reference loop: it escapes at the first
+// iteration where zr^2 + zi^2 > 4. A lane that escaped stays escaped, so the iterations it keeps
+// running change nothing, and the loop stops once all 8 lanes have escaped.
+fn byte_of_8(cr : <8 x f64>, ci : f64, max_iter : i32) -> u8 {
+  let civ : <8 x f64> = splat(ci);
+  let four : <8 x f64> = splat(4.0f64);
+  let two : <8 x f64> = splat(2.0f64);
+  let mut zr : <8 x f64> = splat(0.0f64);
+  let mut zi : <8 x f64> = splat(0.0f64);
+  let mut out : <8 x bool> = splat(false);
+  let mut iter = 0;
+  while iter < max_iter {
+    for _s in 0..8 {
+      let zr2 = zr * zr;
+      let zi2 = zi * zi;
+      out = out | (zr2 + zi2 > four);
+      zi = two * zr * zi + civ;
+      zr = zr2 - zi2 + cr;
+    }
+    if out.all() {
+      return 0u8;
+    }
+    iter += 8;
+  }
+  return (out ^ splat(true)).to_bitmask() as u8;
+}
+
+fn main() -> i32 {
+  let w : i32 = 2048;
+  let h : i32 = 2048;
+  let max_iter : i32 = 256;
+  let row_bytes = w >> 3;
+  let mut img = Vec<u8>::with_capacity(row_bytes * h);
+  let inv_w : f64 = 2.0 / f64::from(w);
+  let inv_h : f64 = 2.0 / f64::from(h);
+  let mut inside : u64 = 0u64;
+  for y in 0..h {
+    let ci = f64::from(y) * inv_h - 1.0;
+    for xb in 0..row_bytes {
+      let x = xb * 8;
+      let mut cr : <8 x f64> = splat(0.0f64);
+      cr[0] = f64::from(x + 7) * inv_w - 1.5;
+      cr[1] = f64::from(x + 6) * inv_w - 1.5;
+      cr[2] = f64::from(x + 5) * inv_w - 1.5;
+      cr[3] = f64::from(x + 4) * inv_w - 1.5;
+      cr[4] = f64::from(x + 3) * inv_w - 1.5;
+      cr[5] = f64::from(x + 2) * inv_w - 1.5;
+      cr[6] = f64::from(x + 1) * inv_w - 1.5;
+      cr[7] = f64::from(x) * inv_w - 1.5;
+      let bits = byte_of_8(cr, ci, max_iter);
+      inside += u64::from(bits.count_ones());
+      img.push(bits);
+    }
+  }
+  let mut hash : u64 = 14695981039346656037u64;
+  for i in 0..img.len() {
+    hash = (hash ^ u64::from(img[i])).wrapping_mul(1099511628211u64);
+  }
+  println!("RESULT={}:{}", inside, hash);
+  return 0;
+}
