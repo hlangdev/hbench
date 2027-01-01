@@ -5,17 +5,17 @@ import core::simd;
 import std::string;
 import std::vec;
 
-// The 8 pixels of one image byte are the 8 lanes of the vectors: lane k is pixel 7 - k, so bit k
-// of the mask is bit k of the byte. Each lane runs the reference loop: it escapes at the first
-// iteration where zr^2 + zi^2 > 4. A lane that escaped stays escaped, so the iterations it keeps
-// running change nothing, and the loop stops once all 8 lanes have escaped.
-fn byte_of_8(cr : <8 x f64>, ci : f64, max_iter : i32) -> u8 {
-  let civ : <8 x f64> = splat(ci);
-  let four : <8 x f64> = splat(4.0f64);
-  let two : <8 x f64> = splat(2.0f64);
-  let mut zr : <8 x f64> = splat(0.0f64);
-  let mut zi : <8 x f64> = splat(0.0f64);
-  let mut out : <8 x bool> = splat(false);
+// The 32 pixels of 4 image bytes are the 32 lanes of the vectors: lane k is pixel 31 - k, so
+// bit k of the mask is bit k of the bytes. Each lane runs the reference loop: it escapes at the
+// first iteration where zr^2 + zi^2 > 4. A lane that escaped stays escaped, so the iterations it
+// keeps running change nothing, and the loop stops once all lanes have escaped.
+fn bits_of_32(cr : <32 x f64>, ci : f64, max_iter : i32) -> u32 {
+  let civ : <32 x f64> = splat(ci);
+  let four : <32 x f64> = splat(4.0f64);
+  let two : <32 x f64> = splat(2.0f64);
+  let mut zr : <32 x f64> = splat(0.0f64);
+  let mut zi : <32 x f64> = splat(0.0f64);
+  let mut out : <32 x bool> = splat(false);
   let mut iter = 0;
   while iter < max_iter {
     for _s in 0..8 {
@@ -26,11 +26,11 @@ fn byte_of_8(cr : <8 x f64>, ci : f64, max_iter : i32) -> u8 {
       zr = zr2 - zi2 + cr;
     }
     if out.all() {
-      return 0u8;
+      return 0u32;
     }
     iter += 8;
   }
-  return (out ^ splat(true)).to_bitmask() as u8;
+  return (out ^ splat(true)).to_bitmask() as u32;
 }
 
 fn main() -> i32 {
@@ -44,20 +44,48 @@ fn main() -> i32 {
   let mut inside : u64 = 0u64;
   for y in 0..h {
     let ci = f64::from(y) * inv_h - 1.0;
-    for xb in 0..row_bytes {
-      let x = xb * 8;
-      let mut cr : <8 x f64> = splat(0.0f64);
-      cr[0] = f64::from(x + 7) * inv_w - 1.5;
-      cr[1] = f64::from(x + 6) * inv_w - 1.5;
-      cr[2] = f64::from(x + 5) * inv_w - 1.5;
-      cr[3] = f64::from(x + 4) * inv_w - 1.5;
-      cr[4] = f64::from(x + 3) * inv_w - 1.5;
-      cr[5] = f64::from(x + 2) * inv_w - 1.5;
-      cr[6] = f64::from(x + 1) * inv_w - 1.5;
-      cr[7] = f64::from(x) * inv_w - 1.5;
-      let bits = byte_of_8(cr, ci, max_iter);
+    let mut x = 0;
+    while x < w {
+      let mut cr : <32 x f64> = splat(0.0f64);
+      cr[0] = f64::from(x + 31) * inv_w - 1.5;
+      cr[1] = f64::from(x + 30) * inv_w - 1.5;
+      cr[2] = f64::from(x + 29) * inv_w - 1.5;
+      cr[3] = f64::from(x + 28) * inv_w - 1.5;
+      cr[4] = f64::from(x + 27) * inv_w - 1.5;
+      cr[5] = f64::from(x + 26) * inv_w - 1.5;
+      cr[6] = f64::from(x + 25) * inv_w - 1.5;
+      cr[7] = f64::from(x + 24) * inv_w - 1.5;
+      cr[8] = f64::from(x + 23) * inv_w - 1.5;
+      cr[9] = f64::from(x + 22) * inv_w - 1.5;
+      cr[10] = f64::from(x + 21) * inv_w - 1.5;
+      cr[11] = f64::from(x + 20) * inv_w - 1.5;
+      cr[12] = f64::from(x + 19) * inv_w - 1.5;
+      cr[13] = f64::from(x + 18) * inv_w - 1.5;
+      cr[14] = f64::from(x + 17) * inv_w - 1.5;
+      cr[15] = f64::from(x + 16) * inv_w - 1.5;
+      cr[16] = f64::from(x + 15) * inv_w - 1.5;
+      cr[17] = f64::from(x + 14) * inv_w - 1.5;
+      cr[18] = f64::from(x + 13) * inv_w - 1.5;
+      cr[19] = f64::from(x + 12) * inv_w - 1.5;
+      cr[20] = f64::from(x + 11) * inv_w - 1.5;
+      cr[21] = f64::from(x + 10) * inv_w - 1.5;
+      cr[22] = f64::from(x + 9) * inv_w - 1.5;
+      cr[23] = f64::from(x + 8) * inv_w - 1.5;
+      cr[24] = f64::from(x + 7) * inv_w - 1.5;
+      cr[25] = f64::from(x + 6) * inv_w - 1.5;
+      cr[26] = f64::from(x + 5) * inv_w - 1.5;
+      cr[27] = f64::from(x + 4) * inv_w - 1.5;
+      cr[28] = f64::from(x + 3) * inv_w - 1.5;
+      cr[29] = f64::from(x + 2) * inv_w - 1.5;
+      cr[30] = f64::from(x + 1) * inv_w - 1.5;
+      cr[31] = f64::from(x + 0) * inv_w - 1.5;
+      let bits = bits_of_32(cr, ci, max_iter);
       inside += u64::from(bits.count_ones());
-      img.push(bits);
+      img.push((bits >> 24u32) as u8);
+      img.push((bits >> 16u32) as u8);
+      img.push((bits >> 8u32) as u8);
+      img.push(bits as u8);
+      x += 32;
     }
   }
   let mut hash : u64 = 14695981039346656037u64;
