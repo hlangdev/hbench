@@ -22,6 +22,23 @@ fn at(p : &Parser, i : i64) -> u8 {
   return unsafe { p.buf[i] };
 }
 
+// The 8 bytes from `i` as a little-endian word. The caller checks that they are in the buffer.
+fn load8(p : &Parser, i : i64) -> u64 {
+  let mut w : u64 = 0u64;
+  for k in 0..8i64 {
+    w = w | (u64::from(at(p, i + k)) << ((k as u64) << 3u64));
+  }
+  return w;
+}
+
+// The value of 8 decimal digits, each byte of `t` one digit from 0 to 9, the first digit in the
+// lowest byte.
+fn swar_digits(t : u64) -> u64 {
+  let a = (t * 10u64 + (t >> 8u64)) & 0x00FF00FF00FF00FFu64;
+  let b = (a * 100u64 + (a >> 16u64)) & 0x0000FFFF0000FFFFu64;
+  return (b * 10000u64 + (b >> 32u64)) & 0xFFFFFFFFu64;
+}
+
 fn skip_ws(p : &Parser, pos0 : i64) -> i64 {
   let mut pos = pos0;
   while pos < p.len {
@@ -108,7 +125,22 @@ fn parse_number(p : &mut Parser, pos0 : i64) -> i64 {
     pos += 1;
   }
   let mut iv : i64 = 0;
-  while pos < p.len {
+  // 1 to 7 digits followed by a non-digit within the next 8 bytes: their value in a few word
+  // operations, which give the same integer as the digit loop below.
+  let mut done = false;
+  if pos + 8 <= p.len {
+    let t = load8(p, pos) ^ 0x3030303030303030u64;
+    let nd = (t | (t + 0x0606060606060606u64)) & 0xF0F0F0F0F0F0F0F0u64;
+    if nd != 0u64 {
+      let k = nd.trailing_zeros() >> 3u64;
+      if k != 0u64 {
+        iv = swar_digits(t << ((8u64 - k) << 3u64)) as i64;
+        pos += k as i64;
+      }
+      done = true;
+    }
+  }
+  while !done && pos < p.len {
     let c = at(p, pos);
     if c >= 48u8 && c <= 57u8 {
       iv = iv * 10 + i64::from(c - 48u8);
