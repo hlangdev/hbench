@@ -144,6 +144,45 @@ class TestHbenchHarness(unittest.TestCase):
         self.assertIn("parity   : OK (RESULT=5761455:17422162)", proc.stdout)
         self.assertIn("parity   : OK (RESULT=2000000:148533203)", proc.stdout)
 
+    def test_vx_toolchain_honors_environment_overrides(self) -> None:
+        with patch.dict(os.environ, {"VX_HOME": "/opt/vx", "PATH": "/nonexistent"}, clear=True):
+            vx = bench_run.vx_toolchain()
+        self.assertEqual(vx["home"], "/opt/vx")
+        self.assertEqual(vx["vxc"], str(Path("/opt/vx") / "bin" / "vxc"))
+        with patch.dict(os.environ, {"VXC": "/opt/other/vxc", "PATH": "/nonexistent"}, clear=True):
+            self.assertEqual(bench_run.vx_toolchain()["vxc"], "/opt/other/vxc")
+        specs = bench_run.get_lang_specs("gcc")
+        self.assertEqual(specs["vx"]["ext"], "vx")
+        self.assertEqual(specs["vx"]["label"], "Vx (vxc)")
+        cmd = specs["vx"]["compile"](Path("bench.vx"), Path("out"))
+        self.assertEqual(cmd[1:], ["-O3", "--action", "emit-exe", "bench.vx", "-o", "out"])
+
+    def test_run_py_check_only_with_vx(self) -> None:
+        vxc = bench_run.vx_toolchain()["vxc"]
+        if not (shutil.which(vxc) or os.access(vxc, os.X_OK)):
+            self.skipTest("requires vxc (VXC, on PATH, or VX_HOME/bin/vxc)")
+        proc = subprocess.run(
+            [
+                sys.executable,
+                str(SCRIPTS_DIR / "run.py"),
+                "--langs",
+                "c,vx",
+                "--only",
+                "01_sieve",
+                "--only",
+                "17_mt_matmul",
+                "--check-only",
+            ],
+            cwd=ROOT,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + "\n" + proc.stderr)
+        self.assertIn("parity   : OK (RESULT=5761455:17422162)", proc.stdout)
+        self.assertIn("parity   : OK (RESULT=2000000:148533203)", proc.stdout)
+
     def test_run_py_check_only_with_zig(self) -> None:
         if not shutil.which("zig"):
             self.skipTest("requires zig compiler in PATH")

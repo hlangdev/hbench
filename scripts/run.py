@@ -322,6 +322,17 @@ def has_ruby_yjit() -> bool:
         return False
 
 
+def vx_toolchain() -> dict[str, str]:
+    """Locate the Vx compiler of an installed release toolchain.
+
+    VXC names the compiler; otherwise `vxc` on PATH, then VX_HOME/bin/vxc (VX_HOME defaults to
+    ~/.vx, where the release installer puts it). Release toolchains bundle their LLVM.
+    """
+    home = Path(os.environ.get("VX_HOME", str(Path.home() / ".vx"))).expanduser()
+    vxc = os.environ.get("VXC") or shutil.which("vxc") or str(home / "bin" / "vxc")
+    return {"home": str(home), "vxc": vxc}
+
+
 def get_lang_specs(cc: str) -> dict[str, dict]:
     cxx = "clang++" if "clang" in cc else "g++"
     csc_dll, cs_refs = find_dotnet_csc()
@@ -465,6 +476,8 @@ def get_lang_specs(cc: str) -> dict[str, dict]:
             "-c",
             f"umask 077 && chmod -R go-rwx '{stage_dir}' && cd '{stage_dir}' && blood build --db '{db_dir}' bench.main --release --opt 3 -o '{out.resolve()}'",
         ]
+
+    vx = vx_toolchain()
 
     return {
         "c": {
@@ -747,6 +760,14 @@ def get_lang_specs(cc: str) -> dict[str, dict]:
             "compile": lambda src, out: ["c3c", "compile", "-O3", "-g0", str(src), "-o", str(out)],
             "run": lambda src, out: [str(out)],
         },
+        "vx": {
+            "label": "Vx (vxc)",
+            "ext": "vx",
+            "tool": vx["vxc"],
+            "version_cmd": [vx["vxc"], "--version"],
+            "compile": lambda src, out: [vx["vxc"], "-O3", "--action", "emit-exe", str(src), "-o", str(out)],
+            "run": lambda src, out: [str(out)],
+        },
     }
 
 
@@ -902,8 +923,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Run hbench cross-language benchmark suite.")
     parser.add_argument(
         "--langs",
-        default="c,cpp,c3,zig,rs,d,v,go,cs,scala,h,hv,swt,blood,ocaml,rb,php,fire,koru,nim,ts,fs,hs,kt,swift,dart,ex,dew,mach",
-        help="Comma-separated languages (c,cpp,c3,zig,rs,d,v,go,cs,scala,h,hv,swt,blood,ocaml,rb,php,fire,koru,nim,ts,fs,hs,kt,swift,dart,ex,dew,mach)",
+        default="c,cpp,c3,zig,rs,d,v,go,cs,scala,h,hv,swt,blood,ocaml,rb,php,fire,koru,nim,ts,fs,hs,kt,swift,dart,ex,dew,mach,vx",
+        help="Comma-separated languages (c,cpp,c3,zig,rs,d,v,go,cs,scala,h,hv,swt,blood,ocaml,rb,php,fire,koru,nim,ts,fs,hs,kt,swift,dart,ex,dew,mach,vx)",
     )
     parser.add_argument("--cc", default="gcc", help="C compiler binary (default: gcc)")
     parser.add_argument(
