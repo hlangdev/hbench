@@ -1,20 +1,35 @@
 let N: size = 512
 
 let LANES: size = vector/simd-lanes-64
-let GROUPS: size = N / LANES
+let PANEL: size = 16
+let ROWS: size = 2
+let COLS: size = 4
+let GROUPS: size = N / (LANES * COLS)
 alias row = array[f64, N]
-alias packed-row = array[vector[f64, LANES], GROUPS]
+alias pack = array[vector[f64, LANES], COLS]
+alias packed-row = array[pack, GROUPS]
 
 fn multiply(a: buffer[row], b: buffer[packed-row], c: buffer[packed-row]) {
-  for i in 0.until(N) {
-    let out = c.[i].&
-    for k in 0.until(N) {
-      let value = vector/splat[f64, LANES](a.[i].[k])
-      let other = b.[k].&
+  let i = 0
+  while i < N {
+    for panel in 0.until(N / PANEL) {
+      let base = panel * PANEL
       for j in 0.until(GROUPS) {
-        out.[j] = out.[j] + value * other.[j]
+        let sums: array[pack, ROWS] = uninit
+        #for r in 0.until(ROWS).to-list() { sums.[r] = c.[i + r].[j] }
+        for k in base.until(base + PANEL) {
+          let y = b.[k].[j]
+          #for r in 0.until(ROWS).to-list() {
+            let x = vector/splat[f64, LANES](a.[i + r].[k])
+            #for col in 0.until(COLS).to-list() {
+              sums.[r].[col] = sums.[r].[col] + x * y.[col]
+            }
+          }
+        }
+        #for r in 0.until(ROWS).to-list() { c.[i + r].[j] = sums.[r] }
       }
     }
+    i = i + ROWS
   }
 }
 

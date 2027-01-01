@@ -29,19 +29,25 @@ type matcher = { visited: array[u32, 29], generation: u32 }
 
 ns for matcher {
   fn add-state(*self, active: *states, pc: u16) {
-    let stack: fixlist[u16, 64] = fixlist/uninit()
-    stack.append(pc)
-    while stack.pop() is :some s {
-      if self.visited.[s] == self.generation continue
-      self.visited.[s] = self.generation
-      if PROGRAM.[s] is {
-        :split targets -> {
-          stack.append(targets.y)
-          stack.append(targets.x)
-        },
-        :jump target -> stack.append(target),
-        _ -> active.append(s)
+    let pending: fixlist[u16, 64] = fixlist/uninit()
+    let s = pc
+    loop {
+      while self.visited.[s] != self.generation {
+        self.visited.[s] = self.generation
+        if PROGRAM.[s] is {
+          :split targets -> {
+            pending.append(targets.y)
+            s = targets.x
+          },
+          :jump target -> { s = target },
+          _ -> {
+            active.append(s)
+            break
+          }
+        }
       }
+      require pending.pop() is :some next else break
+      s = next
     }
   }
 
