@@ -421,7 +421,7 @@ def get_lang_specs(cc: str) -> dict[str, dict]:
         return [
             "sh",
             "-c",
-            f"cd '{stage_dir}' && mach build -O --no-debug --native {std_flag}-o bench_out bench.mach && cp bench_out '{out.resolve()}' && chmod +x '{out.resolve()}'",
+            f"cd '{stage_dir}' && mach build -O --no-debug {std_flag}-o bench_out bench.mach && cp bench_out '{out.resolve()}' && chmod +x '{out.resolve()}'",
         ]
 
     def build_hs(src: Path, out: Path) -> list[str]:
