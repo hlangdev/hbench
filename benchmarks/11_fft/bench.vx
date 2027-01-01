@@ -7,54 +7,138 @@ import std::vec;
 
 const PI : f64 = 3.14159265358979323846;
 
-fn fft_inplace(re : &mut Vec<f64>, im : &mut Vec<f64>, n : i32) -> void {
-  let mut j = 0;
-  for i in 1..n {
-    let mut bit = n >> 1;
-    while (j & bit) != 0 {
-      j = j ^ bit;
-      bit = bit >> 1;
-    }
-    j = j ^ bit;
-    if i < j {
-      let tr = re[i];
-      re[i] = re[j];
-      re[j] = tr;
-      let ti = im[i];
-      im[i] = im[j];
-      im[j] = ti;
-    }
-  }
-
-  let mut len = 2;
-  while len <= n {
-    let half = len >> 1;
-    let ang = -2.0 * PI / f64::from(len);
-    let wlen_r = ang.cos();
-    let wlen_i = ang.sin();
-    let mut i = 0;
-    while i < n {
-      let mut wr : f64 = 1.0;
-      let mut wi : f64 = 0.0;
-      for k in 0..half {
-        let u = i + k;
-        let v = u + half;
-        let vr = re[v] * wr - im[v] * wi;
-        let vi = re[v] * wi + im[v] * wr;
-        let ur = re[u];
-        let ui = im[u];
-        re[u] = ur + vr;
-        im[u] = ui + vi;
-        re[v] = ur - vr;
-        im[v] = ui - vi;
-        let nwr = wr * wlen_r - wi * wlen_i;
-        let nwi = wr * wlen_i + wi * wlen_r;
-        wr = nwr;
-        wi = nwi;
+// `z` points at `n` complex values, each as its real part then its imaginary part. The indices
+// are i64 and the values are read through the pointer, so the loops have no range checks.
+fn fft_inplace(z : *mut f64, n : i64) -> void {
+  unsafe {
+    let mut j : i64 = 0;
+    for i in 1..n {
+      let mut bit = n >> 1;
+      while (j & bit) != 0 {
+        j = j ^ bit;
+        bit = bit >> 1;
       }
-      i += len;
+      j = j ^ bit;
+      if i < j {
+        let tr = z[2 * i];
+        z[2 * i] = z[2 * j];
+        z[2 * j] = tr;
+        let ti = z[2 * i + 1];
+        z[2 * i + 1] = z[2 * j + 1];
+        z[2 * j + 1] = ti;
+      }
     }
-    len = len << 1;
+
+    let mut len : i64 = 2;
+    while len <= n {
+      let half = len >> 1;
+      let ang = -2.0 * PI / (len as f64);
+      let wlen_r = ang.cos();
+      let wlen_i = ang.sin();
+      // Blocks are done 4 at a time while there are 4 left: each block runs its own twiddle
+      // recurrence and its own butterflies exactly as in the reference loop; doing them side by
+      // side lets the independent chains overlap. All loads of a step come before its stores.
+      let mut i : i64 = 0;
+      while i + 3 * len < n {
+        let mut wr0 : f64 = 1.0;
+        let mut wi0 : f64 = 0.0;
+        let mut wr1 : f64 = 1.0;
+        let mut wi1 : f64 = 0.0;
+        let mut wr2 : f64 = 1.0;
+        let mut wi2 : f64 = 0.0;
+        let mut wr3 : f64 = 1.0;
+        let mut wi3 : f64 = 0.0;
+        for k in 0..half {
+          let u0 = 2 * (i + k);
+          let v0 = u0 + 2 * half;
+          let xr0 = z[v0];
+          let xi0 = z[v0 + 1];
+          let ur0 = z[u0];
+          let ui0 = z[u0 + 1];
+          let u1 = 2 * (i + 1 * len + k);
+          let v1 = u1 + 2 * half;
+          let xr1 = z[v1];
+          let xi1 = z[v1 + 1];
+          let ur1 = z[u1];
+          let ui1 = z[u1 + 1];
+          let u2 = 2 * (i + 2 * len + k);
+          let v2 = u2 + 2 * half;
+          let xr2 = z[v2];
+          let xi2 = z[v2 + 1];
+          let ur2 = z[u2];
+          let ui2 = z[u2 + 1];
+          let u3 = 2 * (i + 3 * len + k);
+          let v3 = u3 + 2 * half;
+          let xr3 = z[v3];
+          let xi3 = z[v3 + 1];
+          let ur3 = z[u3];
+          let ui3 = z[u3 + 1];
+          let vr0 = xr0 * wr0 - xi0 * wi0;
+          let vi0 = xr0 * wi0 + xi0 * wr0;
+          let vr1 = xr1 * wr1 - xi1 * wi1;
+          let vi1 = xr1 * wi1 + xi1 * wr1;
+          let vr2 = xr2 * wr2 - xi2 * wi2;
+          let vi2 = xr2 * wi2 + xi2 * wr2;
+          let vr3 = xr3 * wr3 - xi3 * wi3;
+          let vi3 = xr3 * wi3 + xi3 * wr3;
+          z[u0] = ur0 + vr0;
+          z[u0 + 1] = ui0 + vi0;
+          z[v0] = ur0 - vr0;
+          z[v0 + 1] = ui0 - vi0;
+          z[u1] = ur1 + vr1;
+          z[u1 + 1] = ui1 + vi1;
+          z[v1] = ur1 - vr1;
+          z[v1 + 1] = ui1 - vi1;
+          z[u2] = ur2 + vr2;
+          z[u2 + 1] = ui2 + vi2;
+          z[v2] = ur2 - vr2;
+          z[v2 + 1] = ui2 - vi2;
+          z[u3] = ur3 + vr3;
+          z[u3 + 1] = ui3 + vi3;
+          z[v3] = ur3 - vr3;
+          z[v3 + 1] = ui3 - vi3;
+          let nwr0 = wr0 * wlen_r - wi0 * wlen_i;
+          let nwi0 = wr0 * wlen_i + wi0 * wlen_r;
+          wr0 = nwr0;
+          wi0 = nwi0;
+          let nwr1 = wr1 * wlen_r - wi1 * wlen_i;
+          let nwi1 = wr1 * wlen_i + wi1 * wlen_r;
+          wr1 = nwr1;
+          wi1 = nwi1;
+          let nwr2 = wr2 * wlen_r - wi2 * wlen_i;
+          let nwi2 = wr2 * wlen_i + wi2 * wlen_r;
+          wr2 = nwr2;
+          wi2 = nwi2;
+          let nwr3 = wr3 * wlen_r - wi3 * wlen_i;
+          let nwi3 = wr3 * wlen_i + wi3 * wlen_r;
+          wr3 = nwr3;
+          wi3 = nwi3;
+        }
+        i += 4 * len;
+      }
+      while i < n {
+        let mut wr : f64 = 1.0;
+        let mut wi : f64 = 0.0;
+        for k in 0..half {
+          let u = 2 * (i + k);
+          let v = u + 2 * half;
+          let vr = z[v] * wr - z[v + 1] * wi;
+          let vi = z[v] * wi + z[v + 1] * wr;
+          let ur = z[u];
+          let ui = z[u + 1];
+          z[u] = ur + vr;
+          z[u + 1] = ui + vi;
+          z[v] = ur - vr;
+          z[v + 1] = ui - vi;
+          let nwr = wr * wlen_r - wi * wlen_i;
+          let nwi = wr * wlen_i + wi * wlen_r;
+          wr = nwr;
+          wi = nwi;
+        }
+        i += len;
+      }
+      len = len << 1;
+    }
   }
 }
 
@@ -69,11 +153,9 @@ fn round_scaled(v : f64) -> i64 {
 fn main() -> i32 {
   let n : i32 = 262144;
   let passes : i32 = 12;
-  let mut re = Vec<f64>::with_capacity(n);
-  let mut im = Vec<f64>::with_capacity(n);
-  for _i in 0..n {
-    re.push(0.0);
-    im.push(0.0);
+  let mut z = Vec<f64>::with_capacity(2 * n);
+  for _i in 0..2 * n {
+    z.push(0.0);
   }
   let mut sum_r : f64 = 0.0;
   let mut sum_i : f64 = 0.0;
@@ -81,14 +163,14 @@ fn main() -> i32 {
     for i in 0..n {
       let v1 = (i * 73 + p * 31 + 19) & 1023;
       let v2 = (i * 19 + p * 97 + 7) & 1023;
-      re[i] = (f64::from(v1) - 512.0) / 512.0;
-      im[i] = (f64::from(v2) - 512.0) / 1024.0;
+      z[2 * i] = (f64::from(v1) - 512.0) / 512.0;
+      z[2 * i + 1] = (f64::from(v2) - 512.0) / 1024.0;
     }
-    fft_inplace(&mut re, &mut im, n);
+    fft_inplace(z.as_mut_ptr(), i64::from(n));
     let mut i = 0;
     while i < n {
-      sum_r += re[i];
-      sum_i += im[i];
+      sum_r += z[2 * i];
+      sum_i += z[2 * i + 1];
       i += 17;
     }
   }
