@@ -1,0 +1,117 @@
+use std/simd
+
+$simd/first-of(string-stop, ['"', '\\'])
+
+fn generate(count: int): string {
+  let out = string-builder/with-capacity(count * 128 + 64)
+  out.write("[")
+  for i in 0.until(count) {
+    if i > 0 out.write(",")
+    let first = if (i & 1) == 0 "alpha" else "gamma"
+    let second = if (i & 2) == 0 "beta" else "delta"
+    out.write(`{"id":${i},"active":${i % 3 != 0},"score":${(i * 17) % 1000}.${(i * 31) % 100:02}`)
+    out.write(`,"tags":["$first","$second"],"meta":{"x":${(i * 13) % 500},"y":${0 - (i * 7) % 500}}}`)
+  }
+  out.write("]")
+  out.build()
+}
+
+type parser = {
+  text: string, pos: size,
+  objects: int, bytes: int, integers: int, decimals: int, truths: int,
+}
+
+ns for parser {
+  fn take(*self, c: char): bool {
+    if self.text.index-opt(self.pos) != :some c return false
+    self.pos = self.pos + 1
+    true
+  }
+
+  fn whitespace(*self) {
+    while self.text.index-opt(self.pos) is :some c and c.is-ascii-space() {
+      self.pos = self.pos + 1
+    }
+  }
+
+  fn parse-string(*self) {
+    self.pos = self.pos + 1
+    loop {
+      let stop = string-stop/scan(self.text.span-bytes(), self.pos)
+      if stop.index < 0 crash("unterminated JSON string")
+      self.bytes = self.bytes + stop.index - self.pos
+      self.pos = stop.index + 1
+      if stop.which == 0 return
+      self.pos = self.pos + 1
+      self.bytes = self.bytes + 1
+    }
+  }
+
+  fn digits(*self, limit: size): int {
+    let value = 0
+    let start = self.pos
+    while self.text.index-opt(self.pos) is :some c {
+      let digit = c.as-u8() - '0'.as-u8()
+      if digit > 9 break
+      if self.pos - start < limit { value = value * 10 + digit }
+      self.pos = self.pos + 1
+    }
+    value
+  }
+
+  fn number(*self) {
+    let sign = if self.take('-') { -1 } else 1
+    let whole = self.digits(self.text.len())
+    if self.take('.') {
+      let start = self.pos
+      let fraction = self.digits(2)
+      for _ in (self.pos - start).until(2) { fraction = fraction * 10 }
+      self.decimals = self.decimals + sign * (whole * 100 + fraction)
+    } else {
+      self.integers = self.integers + sign * whole
+    }
+  }
+
+  fn value(*self) {
+    self.whitespace()
+    require self.text.index-opt(self.pos) is :some c else return
+    if c is {
+      '{' or '[' -> {
+        let object = c == '{'
+        if object { self.objects = self.objects + 1 }
+        let end = if object '}' else ']'
+        self.pos = self.pos + 1
+        self.whitespace()
+        if self.take(end) return
+        loop {
+          if object {
+            self.whitespace()
+            self.parse-string()
+            self.whitespace()
+            self.take(':')
+          }
+          self.value()
+          self.whitespace()
+          if not self.take(',') break
+        }
+        let _ = self.take(end)
+      },
+      '"' -> self.parse-string(),
+      't' -> {
+        self.truths = self.truths + 1
+        self.pos = self.pos + 4
+      },
+      'f' -> { self.pos = self.pos + 5 },
+      'n' -> { self.pos = self.pos + 4 },
+      _ -> self.number()
+    }
+  }
+}
+
+fn main(): i32 {
+  let p = parser.0 | .{ text = generate(100_000) }
+  p.value()
+  assert(p.pos == p.text.len())
+  println("RESULT=${p.objects}:${p.bytes}:${p.integers}:${p.decimals}:${p.truths}")
+  0
+}

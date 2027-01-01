@@ -1,0 +1,71 @@
+fn generate(a: buffer[u64]) {
+  let step: u64 = 0x9e3779b97f4a7c15
+  let offsets: array[u64, 4] = [step, step * 2, step * 3, step * 4]
+  let state: vector[u64, 4] = bitcast(offsets)
+  state = state + vector/splat(0x123456789abcdef0)
+  for i in 0.until(a.len / 4) {
+    let z = (state ^ (state >> 30)) * vector/splat(0xbf58476d1ce4e5b9)
+    z = (z ^ (z >> 27)) * vector/splat(0x94d049bb133111eb)
+    (z ^ (z >> 31)).store-unchecked(a.data.add-bytes(i * 32))
+    state = state + vector/splat(step * 4)
+  }
+}
+
+type partition = { lo: size, hi: size }
+
+fn insertion-sort(a: buffer[u64], lo: size, hi: size) {
+  for i in (lo + 1).until(hi + 1) {
+    let key = a.[i]
+    let j = i
+    while j > lo and a.[j - 1] > key {
+      a.[j] = a.[j - 1]
+      j = j - 1
+    }
+    a.[j] = key
+  }
+}
+
+fn quicksort(a: buffer[u64]) {
+  let stack: fixlist[partition, 128] = [.{ lo = 0, hi = a.len - 1 }]
+  while stack.pop() is :some part {
+    let lo = part.lo
+    let hi = part.hi
+    while hi > lo {
+      if hi - lo <= 16 {
+        insertion-sort(a, lo, hi)
+        break
+      }
+      let mid = lo + ((hi - lo) >> 1)
+      if a.[mid] < a.[lo] a.swap(lo, mid)
+      if a.[hi] < a.[lo] a.swap(lo, hi)
+      if a.[hi] < a.[mid] a.swap(mid, hi)
+      let pivot = a.[mid]
+      let i = lo
+      let j = hi
+      loop {
+        while a.[i] < pivot { i = i + 1 }
+        while a.[j] > pivot { j = j - 1 }
+        if i >= j break
+        a.swap(i, j)
+        i = i + 1
+        j = j - 1
+      }
+      if j - lo < hi - (j + 1) {
+        if j + 1 < hi stack.append(.{ lo = j + 1, hi })
+        hi = j
+      } else {
+        if lo < j stack.append(.{ lo, hi = j })
+        lo = j + 1
+      }
+    }
+  }
+}
+
+fn main(): i32 {
+  let a = buffer/allocate[u64](2_000_000)
+  generate(a)
+  quicksort(a)
+  let sorted = 1.until(a.len).forall(fn[a] i. a.[i - 1] <= a.[i])
+  println("RESULT=${if sorted 1 else 0}:${a.[0]}:${a.[a.len >> 1]}:${a.last().!}")
+  0
+}

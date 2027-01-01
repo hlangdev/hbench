@@ -18,6 +18,7 @@ from pathlib import Path
 
 LANG_PRETTY = {
     "c": "C",
+    "k1": "k1",
     "zig": "Zig",
     "rs": "Rust",
     "d": "D",
@@ -63,6 +64,7 @@ LANG_HEX = {
     "Ruby": "#cc342d",
     "PHP": "#777bb4",
     "C": "#94a3b8",
+    "k1": "#e6c070",
     "Zig": "#f7a32e",
     "Rust": "#de703d",
     "D": "#b0424f",

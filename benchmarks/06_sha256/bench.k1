@@ -1,0 +1,18 @@
+use std/crypto/sha256
+
+fn main(): i32 {
+  let chunk = buffer/allocate[u8](1_048_576)
+  let indices: array[u8, 16] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+  let offsets: vector[u8, 16] = bitcast(indices)
+  for block in 0.until(chunk.len / 16) {
+    let i = block * 16
+    let index = offsets + vector/splat(i.low[u8])
+    let values = (index * vector/splat(31) + vector/splat(17)) ^ vector/splat((i >> 7).low[u8])
+    values.store-unchecked(chunk.data.add-bytes(i))
+  }
+  let state = sha256/new()
+  for _ in 0.until(128) { state.update(chunk.as-span()) }
+  let digest = state.finish()
+  println("RESULT=${digest.as-span().to-hex()}")
+  0
+}

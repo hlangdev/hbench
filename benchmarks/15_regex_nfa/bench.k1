@@ -1,0 +1,117 @@
+fn splitmix-pair(state: *u64): vector[u64, 2] {
+  let step: u64 = 0x9e3779b97f4a7c15
+  let pair: array[u64, 2] = [state.* + step, state.* + step * 2]
+  state.* = pair.[1]
+  let z: vector[u64, 2] = bitcast(pair)
+  z = (z ^ (z >> 30)) * vector/splat(0xbf58476d1ce4e5b9)
+  z = (z ^ (z >> 27)) * vector/splat(0x94d049bb133111eb)
+  z ^ (z >> 31)
+}
+
+type instruction = either {
+  literal(char), between({ low: char, high: char }), any,
+  split({ x: u16, y: u16 }), jump(u16), accept
+}
+
+let PROGRAM: array[instruction, 29] = [
+  :split .{ x = 3, y = 1 }, :any, :jump 0,
+  :split .{ x = 4, y = 8 }, :literal 'e', :literal 'r', :literal 'r', :jump 12,
+  :literal 'w', :literal 'a', :literal 'r', :literal 'n',
+  :between .{ low = '0', high = '9' }, :split .{ x = 12, y = 14 }, :literal ':',
+  :between .{ low = 'a', high = 'z' }, :split .{ x = 15, y = 17 },
+  :split .{ x = 18, y = 21 }, :literal 'd', :literal 'x', :jump 23, :literal 'v', :literal 'k',
+  :split .{ x = 24, y = 26 }, :between .{ low = '0', high = '9' }, :jump 27,
+  :between .{ low = 'a', high = 'f' }, :split .{ x = 23, y = 28 }, :accept
+]
+
+alias states = fixlist[u16, 29]
+type matcher = { visited: array[u32, 29], generation: u32 }
+
+ns for matcher {
+  fn add-state(*self, active: *states, pc: u16) {
+    let pending: fixlist[u16, 64] = fixlist/uninit()
+    let s = pc
+    loop {
+      while self.visited.[s] != self.generation {
+        self.visited.[s] = self.generation
+        if PROGRAM.[s] is {
+          :split targets -> {
+            pending.append(targets.y)
+            s = targets.x
+          },
+          :jump target -> { s = target },
+          _ -> {
+            active.append(s)
+            break
+          }
+        }
+      }
+      require pending.pop() is :some next else break
+      s = next
+    }
+  }
+
+  fn matches(*self, line: span[char]): bool {
+    let lists: array[states, 2] = .0
+    let current = lists.[0].&
+    let next = lists.[1].&
+    self.generation = self.generation + 1
+    self.add-state(current, 0)
+    for ch in line {
+      next.clear()
+      self.generation = self.generation + 1
+      for s in current {
+        let consume = if PROGRAM.[s] is {
+          :accept -> return true,
+          :literal c -> ch == c,
+          :between r -> ch >= r.low and ch <= r.high,
+          :any -> true,
+          _ -> false
+        }
+        if consume self.add-state(next, s + 1)
+      }
+      if next.is-empty() return false
+      let old = current
+      current = next
+      next = old
+    }
+    current.exists(fn s. PROGRAM.[s] is :accept)
+  }
+}
+
+fn main(): i32 {
+  let line: array[char, 64] = uninit
+  let machine = matcher.0
+  let rng: u64 = 0xcafebabe12345678
+  let matches = 0
+  let checksum: u64 = 14695981039346656037
+  let hex = "0123456789abcdef"
+  for index in 0.until(400_000) {
+    let pair = splitmix-pair(rng.&)
+    let r0 = pair.get-lane(0)
+    let r1 = pair.get-lane(1)
+    for i in 0.until(64) {
+      line.[i] = ('a'.as-u8() + ((r0 + (i * 7 + index).u()) % 26).low[u8]).as-char()
+    }
+    let pos = (r0 & 31).i()
+    let kind = (r0 >> 8) & 7
+    if kind < 5 {
+      let prefix = if (kind & 1) == 0 "err" else "warn"
+      buffer/copy(prefix.as-span().inner-buffer(), line.as-buffer().drop(pos))
+      pos = pos + prefix.len()
+      line.[pos] = u8/to-ascii-digit((r1 % 10).low[u8])
+      line.[pos + 1] = u8/to-ascii-digit(((r1 >> 4) % 10).low[u8])
+      line.[pos + 2] = if kind == 4 '_' else ':'
+      let suffix = if (r1 & 3) is { 0 -> "shddx", 1 -> "shdvk", _ -> "shdgl" }
+      for c in suffix { line.[pos + 3 + it-index] = c }
+      line.[pos + 8] = hex.[((r1 >> 8) & 15).i()]
+      line.[pos + 9] = hex.[((r1 >> 12) & 15).i()]
+    }
+    if machine.matches(line.as-span()) {
+      matches = matches + 1
+      checksum = (checksum ^ index.u()) * 1099511628211
+    }
+  }
+  println("RESULT=$matches:$checksum")
+  0
+}

@@ -1,0 +1,157 @@
+use std/thread/task
+
+let THREADS: size = 16
+let AA: size = 4
+let WIDTH: size = 1024
+let HEIGHT: size = 1024
+
+alias vec3 = vector[f64, 4]
+type sphere = { center: vec3, radius: f64, color: vec3, reflect: f64 }
+type hit = { t: f64, normal: vec3, color: vec3, reflect: f64 }
+
+fn vec(x: f64, y: f64, z: f64): vec3 {
+  let values: array[f64, 4] = [x, y, z, 0.0]
+  bitcast(values)
+}
+
+fn scale(v: vec3, s: f64): vec3 { v * vector/splat(s) }
+
+fn dot(a: vec3, b: vec3): f64 {
+  let p = a * b
+  p.get-lane(0) + p.get-lane(1) + p.get-lane(2)
+}
+
+fn unit(v: vec3): vec3 { scale(v, 1.0 / dot(v, v).sqrt()) }
+
+let SPHERES: array[sphere, 6] = [
+  .{ center = vec(0.0, 0.0, -4.5), radius = 1.0, color = vec(0.90, 0.25, 0.20), reflect = 0.35 },
+  .{ center = vec(-2.1, -0.2, -5.2), radius = 0.8, color = vec(0.20, 0.85, 0.30), reflect = 0.25 },
+  .{ center = vec(2.0, 0.1, -5.0), radius = 0.9, color = vec(0.20, 0.45, 0.95), reflect = 0.45 },
+  .{ center = vec(-0.8, 1.2, -6.2), radius = 0.7, color = vec(0.95, 0.85, 0.20), reflect = 0.30 },
+  .{ center = vec(1.1, -0.4, -3.2), radius = 0.45, color = vec(0.85, 0.30, 0.90), reflect = 0.50 },
+  .{ center = vec(-1.2, -0.55, -3.4), radius = 0.35, color = vec(0.25, 0.90, 0.90), reflect = 0.40 },
+]
+
+fn intersect(origin: vec3, dir: vec3): ?hit {
+  let best: ?hit = :none
+  for s in SPHERES {
+    let oc = origin - s.center
+    let b = dot(oc, dir)
+    let c = dot(oc, oc) - s.radius * s.radius
+    let disc = b * b - c
+    if disc <= 0.0 continue
+    let root = disc.sqrt()
+    let t = b.negated() - root
+    if t < 0.0001 { t = b.negated() + root }
+    if t > 0.0001 and (best.is-none() or t < best.!.t) {
+      let p = origin + scale(dir, t)
+      let normal = scale(p - s.center, 1.0 / s.radius)
+      best = :some .{ t, normal, color = s.color, reflect = s.reflect }
+    }
+  }
+  if dir.get-lane(1).abs() > 0.000001 {
+    let t = (-1.0 - origin.get-lane(1)) / dir.get-lane(1)
+    if t > 0.0001 and (best.is-none() or t < best.!.t) {
+      let p = origin + scale(dir, t)
+      let x = (p.get-lane(0) * 1.5).floor().trunc[i32]
+      let z = (p.get-lane(2) * 1.5).floor().trunc[i32]
+      let color = if ((x + z) & 1) != 0 vec(0.85, 0.85, 0.85) else vec(0.20, 0.22, 0.26)
+      return :some .{ t, normal = vec(0.0, 1.0, 0.0), color, reflect = 0.20 }
+    }
+  }
+  best
+}
+
+fn in-shadow(origin: vec3, dir: vec3, distance: f64): bool {
+  for s in SPHERES {
+    let oc = origin - s.center
+    let b = dot(oc, dir)
+    let c = dot(oc, oc) - s.radius * s.radius
+    let disc = b * b - c
+    if disc > 0.0 {
+      let t = b.negated() - disc.sqrt()
+      if t > 0.0001 and t < distance return true
+    }
+  }
+  false
+}
+
+fn clamp(x: f64): f64 { if x > 1.0 1.0 else if x < 0.0 0.0 else x }
+
+fn trace(u: f64, v: f64): vec3 {
+  let origin = vec(0.0, 0.35, 1.2)
+  let dir = unit(vec(u, v, -1.6))
+  let light = vec(4.0, 6.0, -1.0)
+  let result: vec3 = .0
+  let weight: f64 = 1.0
+  for _ in 0.until(4) {
+    require intersect(origin, dir) is :some surface else {
+      let sky = 0.5 * (dir.get-lane(1) + 1.0)
+      let bg = vec(0.15 + 0.35 * sky, 0.25 + 0.45 * sky, 0.45 + 0.50 * sky)
+      result = result + scale(bg, weight)
+      break
+    }
+
+    let n = surface.normal
+    let p = origin + scale(dir, surface.t)
+    let to-light = light - p
+    let distance = dot(to-light, to-light).sqrt()
+    let l = scale(to-light, 1.0 / distance)
+    let offset = p + scale(n, 0.0001)
+    let diffuse: f64 = 0.0
+    let spec: f64 = 0.0
+    if not in-shadow(offset, l, distance) {
+      let ndl = dot(n, l)
+      if ndl > 0.0 {
+        diffuse = ndl
+        let ndh = dot(n, unit(l - dir))
+        if ndh > 0.0 {
+          let power = ndh
+          #for 0.until(5).to-list() { power = power * power }
+          spec = power * 0.6
+        }
+      }
+    }
+    let local = scale(surface.color, 0.14 + 0.86 * diffuse) + vec(spec, spec, spec)
+    result = result + scale(local, weight * (1.0 - surface.reflect))
+    weight = weight * surface.reflect
+    if weight < 0.01 break
+    dir = unit(dir - scale(n, 2.0 * dot(dir, n)))
+    origin = offset
+  }
+  vec(clamp(result.get-lane(0)), clamp(result.get-lane(1)), clamp(result.get-lane(2)))
+}
+
+fn quantize(x: f64): i64 { (x * 100.0 + 0.5).trunc[i64] }
+
+fn render(rows: buffer[vec3], tid: size) {
+  let y = tid
+  while y < HEIGHT {
+    let row: vec3 = .0
+    for x in 0.until(WIDTH) {
+      let pixel: vec3 = .0
+      for sy in 0.until(AA) {
+        let v = 1.0 - 2.0 * (y.to-f64() + (sy.to-f64() + 0.5) / AA.to-f64()) / HEIGHT.to-f64()
+        for sx in 0.until(AA) {
+          let u = 2.0 * (x.to-f64() + (sx.to-f64() + 0.5) / AA.to-f64()) / WIDTH.to-f64() - 1.0
+          pixel = pixel + trace(u, v)
+        }
+      }
+      row = row + scale(pixel, 1.0 / (AA * AA).to-f64())
+    }
+    rows.[y] = row
+    y = y + THREADS
+  }
+}
+
+fn main(): i32 {
+  let rows = buffer/allocate[vec3](HEIGHT)
+  let tasks: array[task[empty], THREADS] = uninit
+  for i in 0.until(THREADS) {
+    tasks.[i] = task/spawn(fn[rows, i]. render(rows, i))
+  }
+  for t in tasks { t.join() }
+  let sum = rows.fold(vec(0.0, 0.0, 0.0), fn(a, b) a + b)
+  println("RESULT=${quantize(sum.get-lane(0))}:${quantize(sum.get-lane(1))}:${quantize(sum.get-lane(2))}")
+  0
+}

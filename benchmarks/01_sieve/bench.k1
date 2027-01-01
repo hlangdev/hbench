@@ -1,0 +1,41 @@
+fn marked(bits: buffer[u8], index: size): bool {
+  (bits.[index >> 3] & (1u8 << (index & 7))) != 0
+}
+
+fn main(): i32 {
+  let limit = 100_000_000
+  let last = (limit - 1) >> 1
+  let bits = buffer/allocate[u8]((last >> 3) + 1)
+  let k = 1
+  loop {
+    let p = 2 * k + 1
+    if p * p > limit break
+    if not marked(bits, k) {
+      let j = (p * p - 1) >> 1
+      while j <= last {
+        let byte = bits.[j >> 3].&
+        byte.* = byte.* | (1u8 << (j & 7))
+        j = j + p
+      }
+    }
+    k = k + 1
+  }
+
+  bits.[0] = bits.[0] | 1
+  let masks: array[u32, 8] = [1, 2, 4, 8, 16, 32, 64, 128]
+  let odds: array[u32, 8] = [1, 3, 5, 7, 9, 11, 13, 15]
+  let mask: vector[u32, 8] = bitcast(masks)
+  let candidates: vector[u32, 8] = bitcast(odds)
+  let checksums: vector[u32, 8] = .0
+  let count = 1
+  for byte in bits {
+    let clear = (vector/splat[u32, 8](byte.as[u32]) & mask).eq-lanes(.0)
+    count = count + clear.to-mask().count-ones()
+    checksums = checksums ^ (candidates & clear)
+    candidates = candidates + vector/splat(16)
+  }
+  let checksum = 2u32
+  for i in 0.until(8) { checksum = checksum ^ checksums.get-lane(i) }
+  println("RESULT=$count:$checksum")
+  0
+}

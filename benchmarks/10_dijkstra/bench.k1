@@ -1,0 +1,93 @@
+let N: size = 200_000
+let DEGREE: size = 6
+
+fn splitmix64(state: *u64): u64 {
+  state.* = state.* + 0x9e3779b97f4a7c15
+  let z = state.*
+  z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9
+  z = (z ^ (z >> 27)) * 0x94d049bb133111eb
+  z ^ (z >> 31)
+}
+
+type item = { dist: u64, node: u32 }
+
+fn push(queue: *list[item], value: item) {
+  let i = queue.len
+  queue.append(value)
+  while i > 0 {
+    let parent = (i - 1) >> 1
+    if queue.[parent].dist <= value.dist break
+    queue.[i] = queue.[parent]
+    i = parent
+  }
+  queue.[i] = value
+}
+
+fn pop-min(queue: *list[item]): ?item {
+  let last = queue.pop().try
+  if queue.is-empty() return :some last
+  let top = queue.[0]
+  let i = 0
+  loop {
+    let left = 2 * i + 1
+    if left >= queue.len break
+    let right = left + 1
+    let child = if right < queue.len and queue.[right].dist < queue.[left].dist right else left
+    if last.dist <= queue.[child].dist break
+    queue.[i] = queue.[child]
+    i = child
+  }
+  queue.[i] = last
+  :some top
+}
+
+fn main(): i32 {
+  let to = buffer/allocate[u32](N * DEGREE)
+  let weights = buffer/allocate[u32](N * DEGREE)
+  let rng: u64 = 0x123456789abcdef0
+  for u in 0.until(N) {
+    let base = u * DEGREE
+    to.[base] = ((u + 1) % N).low[u32]
+    weights.[base] = (splitmix64(rng.&) % 997 + 1).low[u32]
+    for k in 1.until(DEGREE) {
+      to.[base + k] = (splitmix64(rng.&) % N.u()).low[u32]
+      weights.[base + k] = (splitmix64(rng.&) % 997 + 1).low[u32]
+    }
+  }
+
+  let queue = list/new[item](1024)
+  let dist = buffer/allocate[u64](N)
+  let checksum: u64 = 0
+  let maximum: u64 = 0
+  for src in 0.until(3) {
+    dist.fill(0x3fffffffffffffff)
+    dist.[src] = 0
+    push(queue.&, .{ dist = 0, node = src.low[u32] })
+    while pop-min(queue.&) is :some cur {
+      if cur.dist > dist.[cur.node] continue
+      let base = cur.node.as[size] * DEGREE
+      for k in 0.until(DEGREE) {
+        let node = to.[base + k]
+        let next = cur.dist + weights.[base + k]
+        if next < dist.[node] {
+          dist.[node] = next
+          push(queue.&, .{ dist = next, node })
+        }
+      }
+    }
+    let sums: vector[u64, 4] = .0
+    let maxima: vector[u64, 4] = .0
+    for i in 0.until(N / 4) {
+      let d = vector/from-span[u64, 4](dist.as-span(), i * 4)
+      sums = sums + d
+      let larger = d.gt-lanes(maxima)
+      maxima = (larger & d) | (larger.bit-not() & maxima)
+    }
+    for i in 0.until(4) {
+      checksum = checksum + sums.get-lane(i)
+      maximum = maximum.max(maxima.get-lane(i))
+    }
+  }
+  println("RESULT=$checksum $maximum")
+  0
+}

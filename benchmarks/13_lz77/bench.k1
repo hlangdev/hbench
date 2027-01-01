@@ -1,0 +1,118 @@
+fn splitmix64(state: *u64): u64 {
+  state.* = state.* + 0x9e3779b97f4a7c15
+  let z = state.*
+  z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9
+  z = (z ^ (z >> 27)) * 0x94d049bb133111eb
+  z ^ (z >> 31)
+}
+
+fn corpus(n: size): buffer[u8] {
+  let phrase = "GET /api/v2/telemetry/frame?engine=bitters&shader=spirv16&pass=deferred HTTP/1.1\n"
+  let src = buffer/allocate[u8](n)
+  let rng: u64 = 0x123456789abcdef0
+  let pos = 0
+  while pos < n {
+    let z = splitmix64(rng.&)
+    if (z & 3) != 0 {
+      let take = (n - pos).min(phrase.len())
+      buffer/copy(phrase.span-bytes().take(take).inner-buffer(), src.drop(pos))
+      if take > 12 { src.[pos + 11] = '0'.as-u8() + ((z >> 4) & 7).low[u8] }
+      pos = pos + take
+    } else {
+      let run = (n - pos).min(8 + ((z >> 8) & 15).i())
+      for k in 0.until(run) {
+        src.[pos + k] = ((z >> ((k & 7) * 8)) ^ (pos + k).u()).low[u8]
+      }
+      pos = pos + run
+    }
+  }
+  src
+}
+
+fn hash4(src: buffer[u8], pos: size): size {
+  let word = src.data.add-bytes(pos).read-unaligned[u32]
+  ((word * 2654435761) >> 16).as[size]
+}
+
+fn literals(dst: *list[u8], bytes: buffer[u8]) {
+  let rest = bytes
+  while rest.non-empty() {
+    let len = rest.len.min(128)
+    dst.append((len - 1).low[u8])
+    dst.append-buffer(rest.take(len))
+    rest = rest.drop(len)
+  }
+}
+
+fn compress(src: buffer[u8]): span[u8] {
+  let dst = list/new[u8](src.len + src.len / 32 + 64)
+  let table = buffer/filled[u32](65536, 0xffffffff)
+  let pos = 0
+  let start = 0
+  while pos + 4 <= src.len {
+    let hash = hash4(src, pos)
+    let prev = table.[hash].as[size]
+    table.[hash] = pos.low[u32]
+    let dist = pos - prev
+    let len = 0
+    if dist > 0 and dist <= 32767 {
+      let limit = (src.len - pos).min(131)
+      while len + 16 <= limit {
+        let a = vector/load-unchecked[u8, 16](src.data.add-bytes(prev + len))
+        let b = vector/load-unchecked[u8, 16](src.data.add-bytes(pos + len))
+        let same = a.eq-lanes(b)
+        if not same.all() break
+        len = len + 16
+      }
+      while len < limit and src.[prev + len] == src.[pos + len] { len = len + 1 }
+    }
+    if len < 4 {
+      pos = pos + 1
+      continue
+    }
+    literals(dst.&, src.slice(start, pos))
+    dst.append((128 + len - 4).low[u8])
+    dst.append(dist.low[u8])
+    dst.append((dist >> 8).low[u8])
+    for i in (pos + 1).until((pos + len).min(src.len - 3)) {
+      table.[hash4(src, i)] = i.low[u32]
+    }
+    pos = pos + len
+    start = pos
+  }
+  literals(dst.&, src.drop(start))
+  dst.as-span()
+}
+
+fn decompress(src: span[u8], dst: buffer[u8]): size {
+  let i = 0
+  let out = 0
+  while i < src.len() {
+    let tag = src.[i].as[size]
+    i = i + 1
+    if tag < 128 {
+      let len = tag + 1
+      buffer/copy(src.slice(i, i + len).inner-buffer(), dst.drop(out))
+      i = i + len
+      out = out + len
+    } else {
+      let len = tag - 128 + 4
+      let dist = src.[i].as[size] | (src.[i + 1].as[size] << 8)
+      i = i + 2
+      for k in 0.until(len) { dst.[out + k] = dst.[out - dist + k] }
+      out = out + len
+    }
+  }
+  out
+}
+
+fn main(): i32 {
+  let src = corpus(16 * 1024 * 1024)
+  let encoded = compress(src)
+  let decoded = buffer/allocate[u8](src.len)
+  let len = decompress(encoded, decoded)
+  assert(len == src.len and src.as-span() == decoded.as-span())
+  let hash = decoded.fold(14695981039346656037u64, fn(h, b) (h ^ b) * 1099511628211)
+  println("RESULT=${encoded.len()}:$hash")
+  0
+}

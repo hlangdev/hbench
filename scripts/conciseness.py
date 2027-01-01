@@ -27,6 +27,7 @@ COMMENT_STYLE: dict[str, dict] = {
     "c":     {"line": ["//"], "block": [("/*", "*/")], "nested": False},
     "cpp":   {"line": ["//"], "block": [("/*", "*/")], "nested": False},
     "c3":    {"line": ["//"], "block": [("/*", "*/"), ("<*", "*>")], "nested": True},
+    "k1":    {"line": ["//"], "block": [], "nested": False},
     "zig":   {"line": ["//"], "block": [], "nested": False},
     "rs":    {"line": ["//"], "block": [("/*", "*/")], "nested": True},
     "d":     {"line": ["//"], "block": [("/*", "*/"), ("/+", "+/")], "nested": True},
@@ -56,7 +57,7 @@ COMMENT_STYLE: dict[str, dict] = {
 }
 
 DEFAULT_ORDER = [
-    "c", "cpp", "c3", "zig", "rs", "d", "v", "go", "cs", "scala",
+    "c", "cpp", "c3", "k1", "zig", "rs", "d", "v", "go", "cs", "scala",
     "h", "hv", "swt", "blood", "ocaml", "rb", "php", "fire", "koru",
     "nim", "ts", "fs", "hs", "kt", "swift", "dart", "ex",
     "dew", "mach",
@@ -92,7 +93,7 @@ def strip_comments(source: str, lang: str) -> str:
     # Languages where single quote starts a char/string literal (not OCaml/Rust/Haskell/F# type/lifetime)
     single_quote_strings = lang not in ("ocaml", "rs", "hs", "fs")
     # Languages with backtick raw/template strings
-    backtick_strings = lang in ("go", "d", "v", "ts")
+    backtick_strings = lang in ("go", "d", "v", "ts", "k1")
 
     out: list[str] = []
     i = 0

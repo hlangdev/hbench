@@ -1,0 +1,82 @@
+use std/math/trig
+
+let N: size = 262_144
+let PI: f64 = 3.14159265358979323846
+
+alias complex = vector[f64, 2]
+
+fn pair(re: f64, im: f64): complex {
+  let values: array[f64, 2] = [re, im]
+  bitcast(values)
+}
+
+fn fft(re: buffer[f64], im: buffer[f64]) {
+  let j = 0
+  for i in 1.until(N) {
+    let bit = N >> 1
+    while (j & bit) != 0 {
+      j = j ^ bit
+      bit = bit >> 1
+    }
+    j = j ^ bit
+    if i < j {
+      re.swap(i, j)
+      im.swap(i, j)
+    }
+  }
+
+  let len = 2
+  while len <= N {
+    let half = len >> 1
+    let angle = -2.0 * PI / len.to-f64()
+    let step-r = angle.cos()
+    let step-i = angle.sin()
+    let start = 0
+    while start < N {
+      let wr: f64 = 1.0
+      let wi: f64 = 0.0
+      for u in start.until(start + half) {
+        let v = u + half
+        let a = pair(re.[u], im.[u])
+        let odd = pair(re.[v], im.[v])
+        let swapped = vector/shuffle(odd, odd, #static [1, 0])
+        let b = odd * vector/splat(wr) + swapped * pair(wi.negated(), wi)
+        let sum = a + b
+        let diff = a - b
+        re.[u] = sum.get-lane(0)
+        im.[u] = sum.get-lane(1)
+        re.[v] = diff.get-lane(0)
+        im.[v] = diff.get-lane(1)
+        let next-r = wr * step-r - wi * step-i
+        wi = wr * step-i + wi * step-r
+        wr = next-r
+      }
+      start = start + len
+    }
+    len = len << 1
+  }
+}
+
+fn scaled(x: f64): i64 {
+  (x * 100.0 + (if x < 0.0 { -0.5 } else 0.5)).trunc[i64]
+}
+
+fn main(): i32 {
+  let re = buffer/allocate[f64](N)
+  let im = buffer/allocate[f64](N)
+  let sum: complex = .0
+  for p in 0.until(12) {
+    for i in 0.until(N) {
+      re.[i] = (((i * 73 + p * 31 + 19) & 1023).to-f64() - 512.0) / 512.0
+      im.[i] = (((i * 19 + p * 97 + 7) & 1023).to-f64() - 512.0) / 1024.0
+    }
+    fft(re, im)
+    let i = 0
+    while i < N {
+      sum = sum + pair(re.[i], im.[i])
+      i = i + 17
+    }
+  }
+  println("RESULT=${scaled(sum.get-lane(0))}:${scaled(sum.get-lane(1))}")
+  0
+}

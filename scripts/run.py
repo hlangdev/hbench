@@ -483,6 +483,14 @@ def get_lang_specs(cc: str) -> dict[str, dict]:
             "compile": lambda src, out: [cxx, "-O3", "-std=c++26", "-pthread", str(src), "-lm", "-o", str(out)],
             "run": lambda src, out: [str(out)],
         },
+        "k1": {
+            "label": "k1 (k1)",
+            "ext": "k1",
+            "tool": "k1",
+            "version_cmd": ["k1", "--version"],
+            "compile": lambda src, out: ["sh", str(BENCH_DIR / "build_k1.sh"), str(src), str(out)],
+            "run": lambda src, out: [str(out)],
+        },
         "zig": {
             "label": "Zig (zig)",
             "ext": "zig",
@@ -902,8 +910,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Run hbench cross-language benchmark suite.")
     parser.add_argument(
         "--langs",
-        default="c,cpp,c3,zig,rs,d,v,go,cs,scala,h,hv,swt,blood,ocaml,rb,php,fire,koru,nim,ts,fs,hs,kt,swift,dart,ex,dew,mach",
-        help="Comma-separated languages (c,cpp,c3,zig,rs,d,v,go,cs,scala,h,hv,swt,blood,ocaml,rb,php,fire,koru,nim,ts,fs,hs,kt,swift,dart,ex,dew,mach)",
+        default="c,cpp,c3,k1,zig,rs,d,v,go,cs,scala,h,hv,swt,blood,ocaml,rb,php,fire,koru,nim,ts,fs,hs,kt,swift,dart,ex,dew,mach",
+        help="Comma-separated languages (c,cpp,c3,k1,zig,rs,d,v,go,cs,scala,h,hv,swt,blood,ocaml,rb,php,fire,koru,nim,ts,fs,hs,kt,swift,dart,ex,dew,mach)",
     )
     parser.add_argument("--cc", default="gcc", help="C compiler binary (default: gcc)")
     parser.add_argument(

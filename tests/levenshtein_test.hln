@@ -133,6 +133,8 @@ def test_strip_comments_all_languages() -> Void
   test.assert(str.contains(swt_out, "\"// keep\""), "swt preserves // inside string")
   test.assert(!str.contains(swt_out, "drop1") and !str.contains(swt_out, "drop2"), "swt strips /* */ and // comments")
 
+  k1_out = lev.strip_comments("let s = `// keep` // drop\n", "k1")
+  test.assert(str.contains(k1_out, "// keep") and !str.contains(k1_out, "drop"), "k1 backtick literals")
   zig_out = lev.strip_comments("const s = \"// keep\"; // drop\n", "zig")
   test.assert(str.contains(zig_out, "\"// keep\""), "zig preserves comment-like string")
   test.assert(!str.contains(zig_out, "drop"), "zig strips line comment")
@@ -229,7 +231,7 @@ def test_dataset_and_scope_views() -> Void
   ds = lev.compute_dataset(root)
   test.assert_eq_str(ds.error_msg, "", "dataset loads without error")
   test.assert_eq_u64(ds.benchmarks.len.to_u64, 20, "all 20 benchmarks loaded")
-  test.assert_eq_i64(ds.total_files.to_i64, 580, "20x29 = 580 source files")
+  test.assert_eq_i64(ds.total_files.to_i64, 600, "20x30 = 600 source files")
   test.assert(ds.total_loc > 1000, "total_loc > 1000")
 
   # All, ST, MT, and single-benchmark scope checks
@@ -237,7 +239,7 @@ def test_dataset_and_scope_views() -> Void
   si: Usize = 0
   while si < scopes.len
     sv = ds.build_scope_view(scopes[si].to_i32, lev.metric_token)
-    test.assert_eq_i64(sv.mst.count.to_i64, 28, "scope mst has 28 edges")
+    test.assert_eq_i64(sv.mst.count.to_i64, (lev.num_langs - 1).to_i64, "scope mst has one fewer edge than languages")
     test.assert(sv.min_dist <= sv.mean_dist and sv.mean_dist <= sv.max_dist, "scope min <= mean <= max")
     test.assert(sv.mds.var_exp > 0.0, "scope MDS variance explained > 0")
     i: Usize = 0
