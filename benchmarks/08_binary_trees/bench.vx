@@ -1,0 +1,81 @@
+// Binary tree allocation and traversal: a stretch tree of depth 17, a long-lived tree of depth 16,
+// and 2^(16-d+4) short-lived trees for each depth d in 4, 6, .., 16.
+// Each tree's nodes live in a RefArena from std::arena; the arena of the short-lived trees is
+// cleared after each tree and reuses its memory.
+import core::option;
+import std::arena;
+import std::string;
+import std::vec;
+
+struct Node {
+  left : Option<&Node>,
+  right : Option<&Node>,
+}
+
+impl Copy for Node {}
+
+fn make_tree(a : &RefArena<Node>, depth : i32) -> &Node {
+  if depth > 0 {
+    let left = make_tree(a, depth - 1);
+    let right = make_tree(a, depth - 1);
+    return a.alloc(Node {
+      left : Option<&Node>::Some(left), right : Option<&Node>::Some(right)
+    });
+  }
+  return a.alloc(Node {
+    left : Option<&Node>::None(), right : Option<&Node>::None()
+  });
+}
+
+fn check_tree(n : &Node) -> i64 {
+  match &n.left {
+    Option<&Node>::Some(l) => {
+      match &n.right {
+        Option<&Node>::Some(r) => {
+          return 1 + check_tree(*l) + check_tree(*r);
+        },
+        Option<&Node>::None() => {
+          return 1;
+        }
+      }
+    },
+    Option<&Node>::None() => {
+      return 1;
+    }
+  }
+}
+
+// A function, so that the stretch tree's arena is freed before the long-lived tree is made.
+fn stretch(depth : i32) -> i64 {
+  let a = RefArena<Node>::new();
+  let t = make_tree(&a, depth);
+  return check_tree(t);
+}
+
+fn main() -> i32 {
+  let min_depth = 4;
+  let max_depth = 16;
+  let stretch_check = stretch(max_depth + 1);
+
+  let long_arena = RefArena<Node>::new();
+  let long_lived = make_tree(&long_arena, max_depth);
+
+  let mut a = RefArena<Node>::new();
+  let mut total_check : i64 = 0;
+  let mut depth = min_depth;
+  while depth <= max_depth {
+    let iterations = 1 << (max_depth - depth + min_depth);
+    let mut check : i64 = 0;
+    for _i in 0..iterations {
+      let t = make_tree(&a, depth);
+      check += check_tree(t);
+      a.clear();
+    }
+    total_check += check;
+    depth += 2;
+  }
+
+  let long_check = check_tree(long_lived);
+  println!("RESULT={}:{}:{}", stretch_check, total_check, long_check);
+  return 0;
+}
