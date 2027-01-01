@@ -37,6 +37,7 @@ class RunOptions
     @suite = "all"
     @langs = Array[String].new()
     @langs.push("c")
+    @langs.push("k1")
     @langs.push("zig")
     @langs.push("rs")
     @langs.push("d")
@@ -288,7 +289,7 @@ def print_benchmark_list(root_dir: String) -> Void
     i += 1
   end
   puts("\nTotal: #{names.len} benchmarks (ST: 01-15, MT: 16-20)")
-  puts("Languages: c,cpp,c3,zig,rs,d,v,go,cs,scala,h,hv,swt,blood,ocaml,rb,php,fire,koru,nim,ts,fs,hs,kt,swift,dart,ex,dew,mach")
+  puts("Languages: c,cpp,c3,k1,zig,rs,d,v,go,cs,scala,h,hv,swt,blood,ocaml,rb,php,fire,koru,nim,ts,fs,hs,kt,swift,dart,ex,dew,mach")
 end
 
 def cxx_tool(cc: String) -> String
@@ -303,6 +304,8 @@ def lang_tool(lang: String, cc: String) -> String
     return cc
   elsif lang == "cpp"
     return cxx_tool(cc)
+  elsif lang == "k1"
+    return "k1"
   elsif lang == "zig"
     return "zig"
   elsif lang == "rs"
@@ -379,6 +382,8 @@ def lang_label(lang: String, cc: String) -> String
     return "C (#{cc})"
   elsif lang == "cpp"
     return "C++ (#{cxx_tool(cc)})"
+  elsif lang == "k1"
+    return "k1 (k1)"
   elsif lang == "zig"
     return "Zig (zig)"
   elsif lang == "rs"
@@ -943,6 +948,11 @@ def compile_bench_lang_timed(lang: String, cc: String, src: String, out_bin: Str
     argv.push(src)
     argv.push("-lm")
     argv.push("-o")
+    argv.push(out_bin)
+  elsif lang == "k1"
+    prog = "sh"
+    argv.push(path.join(path.dirname(path.dirname(src)), "build_k1.sh"))
+    argv.push(src)
     argv.push(out_bin)
   elsif lang == "zig"
     zcache = path.join(fs.temp_dir(), "hbench_zigcache")
@@ -2663,7 +2673,7 @@ def parse_langs_csv(raw: String) -> Array[String]
 end
 
 def prompt_run_settings(reader: io.BufReader, opts: RunOptions) -> Bool
-  l_opt = read_prompt(reader, "Languages [c,cpp,c3,zig,rs,d,v,go,cs,scala,h,hv,swt,blood,ocaml,rb,php,fire,koru,nim,ts,fs,hs,kt,swift,dart,ex,dew,mach]: ")
+  l_opt = read_prompt(reader, "Languages [c,cpp,c3,k1,zig,rs,d,v,go,cs,scala,h,hv,swt,blood,ocaml,rb,php,fire,koru,nim,ts,fs,hs,kt,swift,dart,ex,dew,mach]: ")
   if l_opt == nil
     return false
   end

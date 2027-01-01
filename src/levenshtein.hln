@@ -10,7 +10,7 @@ import "std/str" as str
 import "std/time" as time
 import "std/map" as map
 
-const num_langs: Usize = 29
+const num_langs: Usize = 30
 const metric_token: I32 = 0
 const metric_norm_char: I32 = 1
 const metric_raw_char: I32 = 2
@@ -55,6 +55,7 @@ def get_languages() -> Array[LangInfo]
   out.push(LangInfo.new("dew", "Dewdrop", "Dewdrop (dew)", "dew", "Zero-libc SSA AOT", 0x1B8A4B))
   out.push(LangInfo.new("mach", "Mach", "Mach (mach)", "mach", "Zero-libc Systems AOT", 0xE11D90))
   out.push(LangInfo.new("c3", "C3", "C3 (c3c)", "c3", "C-like", 0x6366F1))
+  out.push(LangInfo.new("k1", "k1", "k1 (k1)", "k1", "Systems", 0xE6C070))
   out
 end
 
@@ -569,7 +570,7 @@ def strip_comments(text: String, lang_id: String) -> String
   dash_comments = (lang_id == "fire" or lang_id == "lua" or lang_id == "hs")
   j_comments = (lang_id == "j")
   c_line_comments = (!semicolon_comments and !dash_comments and !j_comments and lang_id != "h" and lang_id != "hv" and lang_id != "ocaml" and lang_id != "rb" and lang_id != "nim" and lang_id != "cr" and lang_id != "ex" and lang_id != "mach")
-  c_block_comments = (!semicolon_comments and !dash_comments and !j_comments and lang_id != "h" and lang_id != "hv" and lang_id != "zig" and lang_id != "metl" and lang_id != "blood" and lang_id != "ocaml" and lang_id != "rb" and lang_id != "nim" and lang_id != "fs" and lang_id != "cr" and lang_id != "ex" and lang_id != "mach")
+  c_block_comments = (!semicolon_comments and !dash_comments and !j_comments and lang_id != "h" and lang_id != "hv" and lang_id != "zig" and lang_id != "k1" and lang_id != "metl" and lang_id != "blood" and lang_id != "ocaml" and lang_id != "rb" and lang_id != "nim" and lang_id != "fs" and lang_id != "cr" and lang_id != "ex" and lang_id != "mach")
   nested_block = (lang_id == "rs" or lang_id == "scala" or lang_id == "kt" or lang_id == "swift" or lang_id == "c3")
   c3_doc = (lang_id == "c3")
   d_nested = (lang_id == "d")
@@ -577,7 +578,7 @@ def strip_comments(text: String, lang_id: String) -> String
   nim_nested = (lang_id == "nim")
   hs_nested = (lang_id == "hs")
   lua_block = (lang_id == "lua")
-  backtick_raw = (lang_id == "go" or lang_id == "d" or lang_id == "ts")
+  backtick_raw = (lang_id == "k1" or lang_id == "go" or lang_id == "d" or lang_id == "ts")
 
   while i < n
     ch = text[i]
@@ -949,7 +950,7 @@ def tokenize_interned(cleaned: String, lang_id: String, interner: TokenInterner)
   toks = Array[U32].new()
   n = cleaned.len
   i: Usize = 0
-  backtick_raw = (lang_id == "go" or lang_id == "d")
+  backtick_raw = (lang_id == "k1" or lang_id == "go" or lang_id == "d")
 
   while i < n
     ch = cleaned[i]

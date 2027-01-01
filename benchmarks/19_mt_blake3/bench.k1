@@ -1,0 +1,143 @@
+use std/thread/task
+
+let THREADS: size = 16
+let TASKS: size = 64
+
+alias chaining-value = array[u32, 8]
+alias lanes = vector[u32, 4]
+alias digest = array[u8, 32]
+
+let IV: chaining-value = [
+  0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+  0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19
+]
+let PERM: array[u8, 16] = [2, 6, 3, 10, 7, 0, 4, 13, 1, 11, 12, 5, 9, 14, 15, 8]
+let CHUNK_START: u32 = 1
+let CHUNK_END: u32 = 2
+let PARENT: u32 = 4
+let ROOT: u32 = 8
+
+@inline fn rotate[t: bitwise](x: t, n: int): t { (x >> n) | (x << (32 - n)) }
+
+@inline fn mix[t: add and bitwise](s: *array[t, 16], a: size, b: size, c: size, d: size, x: t, y: t) {
+  s.[a] = s.[a] + s.[b] + x
+  s.[d] = rotate(s.[d] ^ s.[a], 16)
+  s.[c] = s.[c] + s.[d]
+  s.[b] = rotate(s.[b] ^ s.[c], 12)
+  s.[a] = s.[a] + s.[b] + y
+  s.[d] = rotate(s.[d] ^ s.[a], 8)
+  s.[c] = s.[c] + s.[d]
+  s.[b] = rotate(s.[b] ^ s.[c], 7)
+}
+
+fn compress[t: add and bitwise](state: array[t, 16], words: array[t, 16]): array[t, 8] {
+  let s = state
+  let m = words
+  #for round in 0.until(7).to-list() {
+    mix(s.&, 0, 4, 8, 12, m.[0], m.[1])
+    mix(s.&, 1, 5, 9, 13, m.[2], m.[3])
+    mix(s.&, 2, 6, 10, 14, m.[4], m.[5])
+    mix(s.&, 3, 7, 11, 15, m.[6], m.[7])
+    mix(s.&, 0, 5, 10, 15, m.[8], m.[9])
+    mix(s.&, 1, 6, 11, 12, m.[10], m.[11])
+    mix(s.&, 2, 7, 8, 13, m.[12], m.[13])
+    mix(s.&, 3, 4, 9, 14, m.[14], m.[15])
+    if round < 6 {
+      let prev = m
+      #for i in 0.until(16).to-list() { m.[i] = prev.[PERM.[i]] }
+    }
+  }
+  let result: array[t, 8] = uninit
+  for i in 0.until(8) { result.[i] = s.[i] ^ s.[i + 8] }
+  result
+}
+
+fn parent(left: chaining-value, right: chaining-value, flags: u32): chaining-value {
+  let state: array[u32, 16] = [
+    IV.[0], IV.[1], IV.[2], IV.[3], IV.[4], IV.[5], IV.[6], IV.[7],
+    IV.[0], IV.[1], IV.[2], IV.[3], 0, 0, 64, flags
+  ]
+  let pair: array[chaining-value, 2] = [left, right]
+  compress(state, bitcast(pair))
+}
+
+fn hash-four(bytes: span[u8], base: u64): array[lanes, 8] {
+  let state: array[lanes, 16] = .0
+  for i in 0.until(8) { state.[i] = vector/splat(IV.[i]) }
+  for i in 0.until(4) { state.[i + 8] = vector/splat(IV.[i]) }
+  for lane in 0.until(4) {
+    let counter = base + lane.u()
+    state.[12] = state.[12].with-lane(lane, counter.low[u32])
+    state.[13] = state.[13].with-lane(lane, (counter >> 32).low[u32])
+  }
+  state.[14] = vector/splat(64)
+  let cv: array[lanes, 8] = uninit
+  for b in 0.until(16) {
+    let words: array[lanes, 16] = uninit
+    for i in 0.until(16) {
+      let p = bytes.data-ptr().add-bytes(b * 64 + i * 4)
+      let group: array[u32, 4] = uninit
+      #for lane in 0.until(4).to-list() { group.[lane] = p.add-bytes(lane * 1024).read-unaligned[u32] }
+      words.[i] = bitcast(group)
+    }
+    state.[15] = vector/splat(if b == 0 CHUNK_START else if b == 15 CHUNK_END else 0)
+    cv = compress(state, words)
+    for i in 0.until(8) { state.[i] = cv.[i] }
+  }
+  cv
+}
+
+fn hash(bytes: span[u8], base: u64): digest {
+  let stack: fixlist[chaining-value, 32] = []
+  let count: u64 = 0
+  for chunk in bytes.chunks(4096) {
+    let group = hash-four(chunk, base + count)
+    for lane in 0.until(4) {
+      let cv: chaining-value = uninit
+      for i in 0.until(8) { cv.[i] = group.[i].get-lane(lane) }
+      count = count + 1
+      let total = count
+      while (total & 1) == 0 {
+        let left = stack.pop().!
+        let flags = if total == 4096 and stack.is-empty() PARENT | ROOT else PARENT
+        cv = parent(left, cv, flags)
+        total = total >> 1
+      }
+      stack.append(cv)
+    }
+  }
+  bitcast(stack.[0])
+}
+
+fn main(): i32 {
+  let bytes = buffer/allocate[u8](4 * 1024 * 1024)
+  let indices: array[u8, 16] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+  let offsets: vector[u8, 16] = bitcast(indices)
+  for block in 0.until(bytes.len / 16) {
+    let i = block * 16
+    let index = offsets + vector/splat(i.low[u8])
+    let values = (index * vector/splat(31) + vector/splat(17)) ^ vector/splat((i >> 7).low[u8])
+    values.store-unchecked(bytes.data.add-bytes(i))
+  }
+  let digests = buffer/allocate[digest](TASKS)
+  let workers: array[task[empty], THREADS] = uninit
+  for tid in 0.until(THREADS) {
+    workers.[tid] = task/spawn(fn[tid, bytes, digests]. {
+      let id = tid
+      while id < TASKS {
+        digests.[id] = hash(bytes.as-span(), id.u() * 4096)
+        id = id + THREADS
+      }
+    })
+  }
+  for t in workers { t.join() }
+  let result: vector[u8, 32] = .0
+  let fnv: u64 = 14695981039346656037
+  for d in digests {
+    result = result ^ bitcast[digest, vector[u8, 32]](d)
+    for byte in d { fnv = (fnv ^ byte) * 1099511628211 }
+  }
+  let combined: digest = bitcast(result)
+  println("RESULT=${combined.as-span().to-hex()}:$fnv")
+  0
+}

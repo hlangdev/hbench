@@ -2,6 +2,10 @@
 
 All notable changes and recorded benchmark samples for `hbench` are documented in this file.
 
+## [Unreleased]
+
+- Added k1 ports for all 20 workloads and the service log report, with runner and site support.
+
 ## [0.6.4] - 2027-01-01
 
 ### Added

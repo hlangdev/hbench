@@ -1,0 +1,110 @@
+fn mix64(x: u64): u64 {
+  let z = x + 0x9e3779b97f4a7c15
+  z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9
+  z = (z ^ (z >> 27)) * 0x94d049bb133111eb
+  z ^ (z >> 31)
+}
+
+type state = either(u8) { vacant, occupied, deleted }
+type table = {
+  keys: buffer[u64],
+  values: buffer[u64],
+  states: buffer[state],
+  count: size,
+  used: size,
+}
+
+ns for table {
+  fn new(cap: size): self {
+    .0 | .{
+      keys   = buffer/allocate-in(heap, cap),
+      values = buffer/allocate-in(heap, cap),
+      states = buffer/allocate-in(heap, cap),
+    }
+  }
+
+  fn release(self) {
+    self.keys.free-in(heap)
+    self.values.free-in(heap)
+    self.states.free-in(heap)
+  }
+
+  fn put(*self, key: u64, value: u64) {
+    let cap = self.keys.len
+    if (self.used + 1) * 10 >= cap * 7 {
+      let old = self.*
+      self.* = new(if old.count * 2 < cap cap else cap * 2)
+      let occupied = vector/splat[state, 16](:occupied)
+      for group in 0.until(cap / 16) {
+        let base = group * 16
+        let states = vector/from-span[state, 16](old.states.as-span(), base)
+        let live = states.eq-mask(occupied)
+        while live != 0 {
+          let i = base + live.trailing-zeros()
+          self.put(old.keys.[i], old.values.[i])
+          live = live & (live - 1)
+        }
+      }
+      old.release()
+    }
+    let mask = self.keys.len - 1
+    let i = mix64(key).i() & mask
+    let tomb: ?size = :none
+    loop {
+      if self.states.[i] is {
+        :vacant -> {
+          if tomb is :some slot { i = slot } else { self.used = self.used + 1 }
+          self.keys.[i] = key
+          self.values.[i] = value
+          self.states.[i] = :occupied
+          self.count = self.count + 1
+          return
+        },
+        :occupied -> if self.keys.[i] == key {
+          self.values.[i] = value
+          return
+        },
+        :deleted -> if tomb.is-none() { tomb = :some i }
+      }
+      i = (i + 1) & mask
+    }
+  }
+
+  fn find(*self, key: u64): ?size {
+    let mask = self.keys.len - 1
+    let i = mix64(key).i() & mask
+    loop {
+      if self.states.[i] is {
+        :vacant -> return :none,
+        :occupied if self.keys.[i] == key -> return :some i,
+        _ -> {}
+      }
+      i = (i + 1) & mask
+    }
+  }
+
+  fn remove(*self, key: u64) {
+    if self.find(key) is :some i {
+      self.states.[i] = :deleted
+      self.count = self.count - 1
+    }
+  }
+}
+
+fn main(): i32 {
+  let m = table/new(16)
+  defer m.release()
+  for i in 0u64.until(1_500_000) { m.put(mix64(i + 1), i * 3 + 7) }
+  for i in 0u64.until(500_000) { m.remove(mix64(i + 1)) }
+  for i in 1_500_000u64.until(2_000_000) { m.put(mix64(i + 1), i * 3 + 7) }
+  let found = 0
+  let sum: u64 = 0
+  for i in 0u64.until(2_000_000) {
+    if m.find(mix64(i + 1)) is :some slot {
+      found = found + 1
+      sum = sum + m.values.[slot]
+    }
+  }
+  println("RESULT=${m.count}:$found:$sum")
+  0
+}

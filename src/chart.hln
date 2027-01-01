@@ -55,6 +55,8 @@ end
 def lang_pretty_name(code: String) -> String
   if code == "c"
     return "C"
+  elsif code == "k1"
+    return "k1"
   elsif code == "zig"
     return "Zig"
   elsif code == "rs"
@@ -144,6 +146,8 @@ def lang_hex_color(name: String) -> String
     return "#777bb4"
   elsif name == "C"
     return "#94a3b8"
+  elsif name == "k1"
+    return "#e6c070"
   elsif name == "Zig"
     return "#f7a32e"
   elsif name == "Rust"

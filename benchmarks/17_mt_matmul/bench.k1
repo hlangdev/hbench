@@ -1,0 +1,60 @@
+use std/thread/task
+
+let N: size = 1024
+let THREADS: size = 16
+
+let LANES: size = vector/simd-lanes-64
+let GROUPS: size = N / LANES
+alias row = array[f64, N]
+alias packed-row = array[vector[f64, LANES], GROUPS]
+
+fn multiply(a: buffer[row], b: buffer[packed-row], c: buffer[packed-row], start: size, end: size) {
+  for i in start.until(end) {
+    let out = c.[i].&
+    out.* = .0
+    for k in 0.until(N) {
+      let value = vector/splat[f64, LANES](a.[i].[k])
+      let other = b.[k].&
+      for j in 0.until(GROUPS) {
+        out.[j] = out.[j] + value * other.[j]
+      }
+    }
+  }
+}
+
+fn scaled(x: f64): i64 {
+  (x * 1000000.0 + (if x < 0.0 { -0.5 } else 0.5)).trunc[i64]
+}
+
+fn main(): i32 {
+  let a = buffer/allocate[row](N)
+  let b = buffer/allocate[packed-row](N)
+  let c = buffer/allocate[packed-row](N)
+  for i in 0.until(N) {
+    let values: row = uninit
+    for j in 0.until(N) {
+      a.[i].[j] = (((i * 131 + j * 17) % 1024).to-f64() - 512.0) / 512.0
+      values.[j] = (((i * 37 + j * 97) % 1024).to-f64() - 512.0) / 512.0
+    }
+    b.[i] = bitcast(values)
+  }
+  let tasks: array[task[empty], THREADS] = uninit
+  let rows = N / THREADS
+  for t in 0.until(THREADS) {
+    let start = t * rows
+    tasks.[t] = task/spawn(fn[a, b, c, start, rows]. multiply(a, b, c, start, start + rows))
+  }
+  for t in tasks { t.join() }
+
+  let values = buffer/wrap-raw[f64](c.data, N * N)
+  let trace: f64 = 0.0
+  for i in 0.until(N) { trace = trace + values.[i * N + i] }
+  let sample: f64 = 0.0
+  let index = 0
+  while index < N * N {
+    sample = sample + values.[index]
+    index = index + 7
+  }
+  println("RESULT=${scaled(trace)}:${scaled(sample)}")
+  0
+}

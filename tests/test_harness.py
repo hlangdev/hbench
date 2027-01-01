@@ -137,6 +137,20 @@ class TestHbenchHarness(unittest.TestCase):
         self.assertIn("parity   : OK (RESULT=5761455:17422162)", proc.stdout)
         self.assertIn("parity   : OK (RESULT=2000000:148533203)", proc.stdout)
 
+    @unittest.skipUnless(shutil.which("k1"), "requires k1 compiler in PATH")
+    def test_k1_parity(self) -> None:
+        for script, args, expected in [
+            ("run.py", ["--only", "20_mt_binary_trees"], "parity   : OK (RESULT=262143:29185376:131071)"),
+            ("conciseness.py", [], "PASS"),
+        ]:
+            with self.subTest(script=script):
+                proc = subprocess.run(
+                    [sys.executable, str(SCRIPTS_DIR / script), "--langs", "k1", "--check-only", *args],
+                    cwd=ROOT, capture_output=True, text=True,
+                )
+                self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+                self.assertIn(expected, proc.stdout)
+
     def test_run_py_check_only_with_zig(self) -> None:
         if not shutil.which("zig"):
             self.skipTest("requires zig compiler in PATH")
@@ -607,6 +621,9 @@ class TestHbenchHarness(unittest.TestCase):
         self.assertNotIn("block", stripped)
         self.assertNotIn("trailing", stripped)
         self.assertIn('"a // b # c"', stripped)
+
+        k1_sample = 'let s = `// keep` // drop\n'
+        self.assertEqual(conc.strip_comments(k1_sample, "k1").strip(), 'let s = `// keep`')
 
         c3_sample = '<* doc drop *>\n/* outer /* inner */ outer */\nString s = "<* keep *> // keep"; // line drop\n'
         c3_stripped = conc.strip_comments(c3_sample, "c3")

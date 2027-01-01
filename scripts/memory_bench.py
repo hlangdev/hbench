@@ -29,7 +29,7 @@ import run as bench_run  # noqa: E402
 import chart as bench_chart  # noqa: E402
 
 DEFAULT_LANGS = [
-    "c", "cpp", "c3", "zig", "rs", "d", "v", "go", "cs", "scala",
+    "c", "cpp", "c3", "k1", "zig", "rs", "d", "v", "go", "cs", "scala",
     "h", "hv", "swt", "blood", "ocaml", "rb", "php", "fire", "koru",
     "nim", "ts", "fs", "hs", "kt", "swift", "dart", "ex",
     "dew", "mach",

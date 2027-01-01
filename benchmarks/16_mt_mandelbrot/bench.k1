@@ -1,0 +1,66 @@
+use std/thread/task
+
+let WIDTH: size = 4096
+let HEIGHT: size = 4096
+let MAX_ITER: int = 256
+let ROW_BYTES: size = WIDTH >> 3
+let THREADS: size = 16
+
+type stats = { inside: int, iterations: int, hash: u64 }
+
+alias pixels = vector[f64, 8]
+
+fn render-byte(x: size, ci: pixels, result: *stats): u8 {
+  let offsets: pixels = bitcast[array[f64, 8], pixels]([7.0, 6.0, 5.0, 4.0, 3.0, 2.0, 1.0, 0.0])
+  let xs = offsets + vector/splat(x.to-f64())
+  let cr = xs * vector/splat(2.0 / WIDTH.to-f64()) - vector/splat(1.5)
+  let zr: pixels = .0
+  let zi: pixels = .0
+  let active: u64 = 0xff
+  for _ in 0.until(MAX_ITER) {
+    let zr2 = zr * zr
+    let zi2 = zi * zi
+    let escaped = (zr2 + zi2).gt-lanes(vector/splat(4.0))
+    active = active & escaped.to-mask().bit-not()
+    if active == 0 break
+    result.iterations = result.iterations + active.count-ones()
+    zi = (zr + zr) * zi + ci
+    zr = zr2 - zi2 + cr
+  }
+  active.low[u8]
+}
+
+fn render(image: buffer[u8], tid: int): stats {
+  let result = stats.0
+  let y = tid
+  while y < HEIGHT {
+    let ci = vector/splat[f64, 8](y.to-f64() * (2.0 / HEIGHT.to-f64()) - 1.0)
+    let hash: u64 = 14695981039346656037 ^ ((y + 1).u() * 0x9E3779B97F4A7C15)
+    for byte in 0.until(ROW_BYTES) {
+      let bits = render-byte(byte * 8, ci, result.&)
+      image.[y * ROW_BYTES + byte] = bits
+      result.inside = result.inside + bits.count-ones()
+      hash = (hash ^ bits) * 1099511628211
+    }
+    result.hash = result.hash ^ hash
+    y = y + THREADS
+  }
+  result
+}
+
+fn main(): i32 {
+  let image = buffer/allocate[u8](HEIGHT * ROW_BYTES)
+  let tasks: array[task[stats], THREADS] = uninit
+  for i in 0.until(THREADS) {
+    tasks.[i] = task/spawn(fn[image, i]. render(image, i))
+  }
+  let total = stats.0
+  for t in tasks {
+    let part = t.join()
+    total.inside = total.inside + part.inside
+    total.iterations = total.iterations + part.iterations
+    total.hash = total.hash ^ part.hash
+  }
+  println("RESULT=${total.inside}:${total.iterations}:${total.hash}")
+  0
+}

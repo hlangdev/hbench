@@ -1,0 +1,47 @@
+let MIN_DEPTH: size = 4
+let MAX_DEPTH: size = 16
+
+type node = { left: ?*node, right: ?*node }
+
+fn tree-arena(depth: size): *arena {
+  let capacity = (1 << (depth + 1)) - 1
+  arena/init-fixed(types/stride[arena] + capacity * types/stride[node])
+}
+
+fn make-tree(memory: *arena, depth: size): *node {
+  let root = memory.alloc-t[node]
+  if depth > 0 {
+    root.left = :some make-tree(memory, depth - 1)
+    root.right = :some make-tree(memory, depth - 1)
+  }
+  root
+}
+
+ns for node {
+  fn check(*self): int {
+    if self.left is :some left { 1 + left.check() + self.right.!.check() } else 1
+  }
+}
+
+fn main(): i32 {
+  let memory = tree-arena(MAX_DEPTH + 1)
+  defer memory.release()
+  let stretch = make-tree(memory, MAX_DEPTH + 1).check()
+  memory.reset()
+  let long-lived = make-tree(memory, MAX_DEPTH)
+
+  let scratch = tree-arena(MAX_DEPTH)
+  defer scratch.release()
+  let total = 0
+  let depth = MIN_DEPTH
+  while depth <= MAX_DEPTH {
+    let iterations = 1 << (MAX_DEPTH - depth + MIN_DEPTH)
+    for _ in 0.until(iterations) {
+      total = total + make-tree(scratch, depth).check()
+      scratch.reset()
+    }
+    depth = depth + 2
+  }
+  println("RESULT=$stretch:$total:${long-lived.check()}")
+  0
+}

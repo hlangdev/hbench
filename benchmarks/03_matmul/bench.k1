@@ -1,0 +1,50 @@
+let N: size = 512
+
+let LANES: size = vector/simd-lanes-64
+let GROUPS: size = N / LANES
+alias row = array[f64, N]
+alias packed-row = array[vector[f64, LANES], GROUPS]
+
+fn multiply(a: buffer[row], b: buffer[packed-row], c: buffer[packed-row]) {
+  for i in 0.until(N) {
+    let out = c.[i].&
+    for k in 0.until(N) {
+      let value = vector/splat[f64, LANES](a.[i].[k])
+      let other = b.[k].&
+      for j in 0.until(GROUPS) {
+        out.[j] = out.[j] + value * other.[j]
+      }
+    }
+  }
+}
+
+fn scaled(x: f64): i64 {
+  (x * 1000000.0 + (if x < 0.0 { -0.5 } else 0.5)).trunc[i64]
+}
+
+fn main(): i32 {
+  let a = buffer/allocate[row](N)
+  let b = buffer/allocate[packed-row](N)
+  let c = buffer/allocate[packed-row](N)
+  for i in 0.until(N) {
+    let values: row = uninit
+    for j in 0.until(N) {
+      a.[i].[j] = (((i * 131 + j * 17) % 1024).to-f64() - 512.0) / 512.0
+      values.[j] = (((i * 37 + j * 97) % 1024).to-f64() - 512.0) / 512.0
+    }
+    b.[i] = bitcast(values)
+  }
+  multiply(a, b, c)
+
+  let values = buffer/wrap-raw[f64](c.data, N * N)
+  let trace: f64 = 0.0
+  for i in 0.until(N) { trace = trace + values.[i * N + i] }
+  let sample: f64 = 0.0
+  let index = 0
+  while index < N * N {
+    sample = sample + values.[index]
+    index = index + 7
+  }
+  println("RESULT=${scaled(trace)}:${scaled(sample)}")
+  0
+}

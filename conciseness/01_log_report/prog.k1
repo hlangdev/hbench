@@ -1,0 +1,77 @@
+use std/map
+use std/json
+
+type request = { env: string, service: string, path: string, status: u64, latency: u64, bytes: u64 }
+type stats = { errors: int, bytes: u64, latencies: list[u64] }
+type summary = {
+  service: string, count: int, errors: int, bytes: u64,
+  min_ms: u64, avg_ms: u64, p95_ms: u64, max_ms: u64,
+}
+type report = { matched: int, filtered: int, malformed: int, services: list[summary] }
+
+fn parse(line: string): ?request {
+  let fields = line.split(",")
+  let _ = u64/from-string(fields.next().try).try
+  let env = fields.next().try
+  let service = fields.next().try
+  let path = fields.next().try
+  if env.is-empty() or service.is-empty() or path.is-empty() return :none
+  let status = u64/from-string(fields.next().try).try
+  if status < 100 or status > 599 return :none
+  let latency = u64/from-string(fields.next().try).try
+  let bytes = u64/from-string(fields.next().try).try
+  if fields.next().is-some() or line.ends-with(",") return :none
+  :some .{ env, service, path, status, latency, bytes }
+}
+
+fn summarize(service: string, data: stats): summary {
+  let times = data.latencies
+  times.sort()
+  let count = times.len
+  .{
+    service, count, errors = data.errors, bytes = data.bytes,
+    min_ms = times.[0], avg_ms = times.sum() / count.u(),
+    p95_ms = times.[(95 * count + 99) / 100 - 1], max_ms = times.[count - 1],
+  }
+}
+
+fn compare-services(a: summary, b: summary): ordering {
+  if a.errors != b.errors return b.errors.compare(a.errors)
+  if a.p95_ms != b.p95_ms return b.p95_ms.compare(a.p95_ms)
+  a.service.compare(b.service)
+}
+
+fn main(): i32 {
+  let input = std/fd/read-all(core/platform/io/STDIN).!
+  let groups = map/new[string, stats]()
+  let result = report.0
+  let first = true
+  for raw in input.split("\n") {
+    let line = if raw.ends-with("\r") raw.drop-right(1) else raw
+    let trimmed = line.trim-ascii-space()
+    if trimmed.is-empty() or trimmed.starts-with("#") continue
+    if first {
+      first = false
+      if line == "ts,env,service,path,status,latency_ms,bytes" continue
+    }
+    require parse(line) is :some row else {
+      result.malformed = result.malformed + 1
+      continue
+    }
+    if row.env != "prod" or row.path == "/health" {
+      result.filtered = result.filtered + 1
+      continue
+    }
+    result.matched = result.matched + 1
+    let group = groups.get-or-insert(row.service, fn. .0)
+    if row.status >= 500 { group.errors = group.errors + 1 }
+    group.bytes = group.bytes + row.bytes
+    group.latencies.append(row.latency)
+  }
+  for group in groups {
+    result.services.append(summarize(group.key, group.value))
+  }
+  result.services.sort-with(compare-services)
+  println("RESULT=${json/to-string(result)}")
+  0
+}

@@ -1,0 +1,41 @@
+let WIDTH: size = 2048
+let HEIGHT: size = 2048
+let MAX_ITER: int = 256
+let ROW_BYTES: size = WIDTH >> 3
+
+alias pixels = vector[f64, 8]
+
+fn render-byte(x: size, ci: pixels): u8 {
+  let offsets: pixels = bitcast[array[f64, 8], pixels]([7.0, 6.0, 5.0, 4.0, 3.0, 2.0, 1.0, 0.0])
+  let xs = offsets + vector/splat(x.to-f64())
+  let cr = xs * vector/splat(2.0 / WIDTH.to-f64()) - vector/splat(1.5)
+  let zr: pixels = .0
+  let zi: pixels = .0
+  let active: u64 = 0xff
+  for _ in 0.until(MAX_ITER) {
+    let zr2 = zr * zr
+    let zi2 = zi * zi
+    let escaped = (zr2 + zi2).gt-lanes(vector/splat(4.0))
+    active = active & escaped.to-mask().bit-not()
+    if active == 0 break
+    zi = (zr + zr) * zi + ci
+    zr = zr2 - zi2 + cr
+  }
+  active.low[u8]
+}
+
+fn main(): i32 {
+  let image = buffer/allocate[u8](HEIGHT * ROW_BYTES)
+  let inside = 0
+  for y in 0.until(HEIGHT) {
+    let ci = vector/splat[f64, 8](y.to-f64() * (2.0 / HEIGHT.to-f64()) - 1.0)
+    for byte in 0.until(ROW_BYTES) {
+      let bits = render-byte(byte * 8, ci)
+      image.[y * ROW_BYTES + byte] = bits
+      inside = inside + bits.count-ones()
+    }
+  }
+  let hash = image.fold(14695981039346656037u64, fn(h, b) (h ^ b) * 1099511628211)
+  println("RESULT=$inside:$hash")
+  0
+}
