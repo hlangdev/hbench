@@ -43,7 +43,7 @@ def get_languages() -> Array[LangInfo]
   out.push(LangInfo.new("rb", "Ruby", "Ruby (ruby)", "rb", "Dynamic Scripting", 0xCC342D))
   out.push(LangInfo.new("php", "PHP", "PHP (php)", "php", "Dynamic Scripting", 0x777BB4))
   out.push(LangInfo.new("fire", "Fire", "Fire (fire)", "fire", "Verified Functional AOT", 0xF97316))
-  out.push(LangInfo.new("koru", "Koru", "Koru (koruc)", "kz", "Event Continuation AOT", 0x14B8A6))
+  out.push(LangInfo.new("koru", "Koru", "Koru (koruc)", "k", "Event Continuation AOT", 0x14B8A6))
   out.push(LangInfo.new("nim", "Nim", "Nim (nim)", "nim", "Systems AOT", 0xEAB308))
   out.push(LangInfo.new("ts", "TypeScript", "TypeScript (node)", "ts", "Managed JIT", 0x3178C6))
   out.push(LangInfo.new("fs", "F#", "F# (.NET)", "fs", "Managed Functional", 0x30B9DB))

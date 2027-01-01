@@ -45,7 +45,7 @@ def test_parse_langs_and_metadata() -> Void
   test.assert_eq_str(runner.lang_ext("hv"), "hlv", "hv extension")
   test.assert_eq_str(runner.lang_ext("blood"), "blood", "blood extension")
   test.assert_eq_str(runner.lang_ext("fire"), "fire", "fire extension")
-  test.assert_eq_str(runner.lang_ext("koru"), "kz", "koru extension")
+  test.assert_eq_str(runner.lang_ext("koru"), "k", "koru extension")
   test.assert_eq_str(runner.lang_ext("nim"), "nim", "nim extension")
   test.assert_eq_str(runner.lang_ext("ts"), "ts", "ts extension")
   test.assert_eq_str(runner.lang_ext("fs"), "fs", "fs extension")

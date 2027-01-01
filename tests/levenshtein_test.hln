@@ -264,3 +264,16 @@ def test_dataset_and_scope_views() -> Void
   test.assert_eq_str(lev.resolve_hbench_root(bdir), root, "resolve explicit benchmarks subdir")
   test.assert(fs.is_dir(path.join(root, "benchmarks")), "resolved root has benchmarks dir")
 end
+
+def test_koru_source_extension() -> Void
+  langs = lev.get_languages()
+  i: Usize = 0
+  while i < langs.len
+    if langs[i].id == "koru"
+      test.assert_eq_str(langs[i].ext, "k", "Koru source extension")
+      return
+    end
+    i += 1
+  end
+  test.assert(false, "Koru registration missing")
+end

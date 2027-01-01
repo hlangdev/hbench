@@ -372,7 +372,7 @@ def lang_ext(lang: String) -> String
   elsif lang == "ocaml"
     return "ml"
   elsif lang == "koru"
-    return "kz"
+    return "k"
   end
   lang
 end
@@ -592,6 +592,24 @@ def find_dotnet_info() -> DotnetInfo
     ri += 1
   end
   info
+end
+
+def pure_koru_dir(dir: String) -> Bool
+  match fs.list_names(dir)
+  when .ok(names)
+    i: Usize = 0
+    while i < names.len
+      if str.ends_with(names[i], ".kz")
+        process.eputs("Pure Koru benchmarks reject #{dir}/#{names[i]}")
+        return false
+      end
+      i += 1
+    end
+    return true
+  when .err(_)
+    process.eputs("Cannot inspect Koru benchmark directory #{dir}")
+    return false
+  end
 end
 
 def add_scala_lib_jars(dir: String, jars: Array[String]) -> Void
@@ -1110,10 +1128,10 @@ def compile_bench_lang_timed(lang: String, cc: String, src: String, out_bin: Str
       process.eputs("  [koru] cannot read #{src}")
       return false
     end
-    _ = fs.write_file(path.join(stage_dir, "bench.kz"), content_opt)
+    _ = fs.write_file(path.join(stage_dir, "bench.k"), content_opt)
     prog = "sh"
     argv.push("-c")
-    argv.push("cd '#{stage_dir}' && koruc -OReleaseFast bench.kz && cp a.out '#{out_bin}' && chmod +x '#{out_bin}'")
+    argv.push("cd '#{stage_dir}' && koruc build bench.k -OReleaseFast && cp a.out '#{out_bin}' && chmod +x '#{out_bin}'")
   elsif lang == "nim"
     cache_dir = out_bin + "_nimcache"
     _ = fs.mkdir_all(cache_dir)
@@ -2219,6 +2237,12 @@ def run_benchmarks(opts: RunOptions) -> I32
       lang = opts.langs[li]
       src = path.join(bdir, "bench.#{lang_ext(lang)}")
       out_bin = path.join(build_dir, "#{bname}_#{lang}")
+      if lang == "koru"
+        if !pure_koru_dir(bdir)
+          return 1
+        end
+        out_bin = path.join(build_dir, "#{bname}_koru_k")
+      end
       if opts.steady
         out_bin = path.join(build_dir, "#{bname}_#{lang}_steady")
       end
@@ -2226,7 +2250,7 @@ def run_benchmarks(opts: RunOptions) -> I32
       real_bin = output_bin_path(lang, out_bin)
       c_ms: F64 = 0.0
 
-      if opts.no_rebuild and fs.is_file(real_bin)
+      if opts.no_rebuild and fs.is_file(real_bin) and (lang != "koru" or fs.is_file(src))
         comp_ms_arr.push(0.0)
         bin_sz_arr.push(file_size_bytes(real_bin))
       elsif !fs.is_file(src)

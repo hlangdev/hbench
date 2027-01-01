@@ -115,9 +115,11 @@ Parallel workloads request 16 workers. Fire's `parFor` worker pool caps at
 `ByteBuf` storage on `08` and `20`. Dewdrop uses portable scoped
 `spawn`/`join` tasks with `DEW_TASK_WORKERS=16` on MT workloads and recursive
 checked `Array<U32>` free-list node pools (8 B/node indexed) on `08` and `20`.
-Koru (`koruc 0.1.7`) compiles `.kz` sources containing inline Zig blocks via
-`koruc -OReleaseFast` (staged in `build/koru_<bench>/`) and uses manual
-allocation on `08` and `20`. OCaml uses native OCaml 5 domains
+Koru 0.2.0 workloads use standalone
+`bench.k` sources compiled with `koruc build bench.k -OReleaseFast`. The
+compiler generates Zig internally. The tree ports use `std/tree` with
+explicit disposal. Earlier published measurements used different sources
+and require a fresh run before comparison with these ports. OCaml uses native OCaml 5 domains
 (`Domain.spawn`). Ruby runs with `--yjit --yjit-call-threshold=1` when YJIT is
 available in the installed Ruby binary, and uses processes where fork is
 available and thread fallbacks elsewhere; these have different sharing and

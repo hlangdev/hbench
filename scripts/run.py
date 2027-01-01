@@ -322,6 +322,31 @@ def has_ruby_yjit() -> bool:
         return False
 
 
+def benchmark_binary(build_dir: Path, name: str, lang: str) -> Path:
+    # Keep pure Koru builds separate from binaries cached before the port.
+    suffix = "koru_k" if lang == "koru" else lang
+    return build_dir / f"{name}_{suffix}"
+
+
+def check_koru_source(src: Path) -> None:
+    if src.suffix != ".k":
+        raise ValueError(f"Expected a pure Koru source file: {src}")
+    for forbidden in src.parent.glob("*.kz"):
+        raise ValueError(f"Pure Koru benchmarks reject {forbidden}")
+
+
+def build_koru(src: Path, out: Path) -> list[str]:
+    check_koru_source(src)
+    stage = out.parent / f"koru_k_{src.parent.name}"
+    stage.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(src, stage / src.name)
+    return [
+        "sh", "-c",
+        'cd "$1" && koruc build "$2" -OReleaseFast && cp a.out "$3" && chmod +x "$3"',
+        "build-koru", str(stage.resolve()), src.name, str(out.resolve()),
+    ]
+
+
 def vx_toolchain() -> dict[str, str]:
     """Locate the Vx compiler of an installed release toolchain.
 
@@ -447,16 +472,6 @@ def get_lang_specs(cc: str) -> dict[str, dict]:
         staged_ml = out.with_suffix(".ml")
         shutil.copyfile(src, staged_ml)
         return ["ocamlopt", "-O2", "-nodynlink", str(staged_ml), "-o", str(out)]
-
-    def build_koru(src: Path, out: Path) -> list[str]:
-        stage_dir = BUILD_DIR / f"koru_{src.parent.name}"
-        stage_dir.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(src, stage_dir / "bench.kz")
-        return [
-            "sh",
-            "-c",
-            f"cd '{stage_dir}' && koruc -OReleaseFast bench.kz && cp a.out '{out.resolve()}' && chmod +x '{out.resolve()}'",
-        ]
 
     def build_blood(src: Path, out: Path) -> list[str]:
         stage_dir = BUILD_DIR / f"blood_{src.parent.name}"
@@ -598,7 +613,7 @@ def get_lang_specs(cc: str) -> dict[str, dict]:
         },
         "koru": {
             "label": "Koru (koruc)",
-            "ext": "kz",
+            "ext": "k",
             "tool": "koruc",
             "version_cmd": ["koruc", "--version"],
             "compile": build_koru,
@@ -1030,6 +1045,12 @@ def main() -> int:
         for lang in langs:
             spec = specs[lang]
             src = bdir / f"bench.{spec['ext']}"
+            if lang == "koru":
+                try:
+                    check_koru_source(src)
+                except ValueError as exc:
+                    print(exc, file=sys.stderr)
+                    return 1
             if not src.exists():
                 print(f"  [{lang}] MISSING {src.name}", file=sys.stderr)
                 compile_ok = False
@@ -1049,7 +1070,7 @@ def main() -> int:
                     continue
                 steady_bins[lang] = (out_bin, lang_env)
             else:
-                out_bin = BUILD_DIR / f"{bname}_{lang}"
+                out_bin = benchmark_binary(BUILD_DIR, bname, lang)
                 if spec["compile"] is not None:
                     try:
                         cmd = spec["compile"](src, out_bin)

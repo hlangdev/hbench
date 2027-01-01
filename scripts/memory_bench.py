@@ -146,7 +146,16 @@ def main() -> int:
         for lid in langs:
             spec = specs[lid]
             src = bdir / f"bench.{spec['ext']}"
-            out_bin = BUILD_DIR / f"{wid}_{lid}"
+            if lid == "koru":
+                try:
+                    bench_run.check_koru_source(src)
+                except ValueError as exc:
+                    print(exc, file=sys.stderr)
+                    return 1
+            if lid == "koru" and not src.is_file():
+                print(f"  [koru] MISSING {src}", file=sys.stderr)
+                return 1
+            out_bin = bench_run.benchmark_binary(BUILD_DIR, wid, lid)
             env = os.environ.copy()
             env.update(spec.get("env", {}))
 

@@ -237,17 +237,7 @@ def make_conciseness_specs(cc: str) -> dict[str, dict]:
         "compile": lambda src, out: ["dew", "build", "--opt", "release", "-o", str(out), str(src)],
     }
 
-    # Override Blood and Koru staging to use conciseness build dir and prog.<ext>
-    def build_koru(src: Path, out: Path) -> list[str]:
-        stage_dir = BUILD_DIR / f"koru_{src.parent.name}"
-        stage_dir.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(src, stage_dir / "prog.kz")
-        return [
-            "sh",
-            "-c",
-            f"cd '{stage_dir}' && koruc -OReleaseFast prog.kz && cp a.out '{out.resolve()}' && chmod +x '{out.resolve()}'",
-        ]
-
+    # Blood needs a task-specific package for prog.main.
     def build_blood(src: Path, out: Path) -> list[str]:
         stage_dir = BUILD_DIR / f"blood_{src.parent.name}"
         src_dir = stage_dir / "src"
@@ -267,7 +257,6 @@ def make_conciseness_specs(cc: str) -> dict[str, dict]:
             f"umask 077 && chmod -R go-rwx '{stage_dir}' && cd '{stage_dir}' && blood build --db '{db_dir}' prog.main --release --opt 3 -o '{out.resolve()}'",
         ]
 
-    specs["koru"] = {**specs["koru"], "compile": build_koru}
     specs["blood"] = {**specs["blood"], "compile": build_blood}
 
     # Scala main class name: Prog
@@ -312,6 +301,12 @@ def run_task(task_dir: Path, langs: list[str], specs: dict[str, dict], check_edg
     for lid in langs:
         spec = specs[lid]
         src = task_dir / f"prog.{spec['ext']}"
+        if lid == "koru":
+            try:
+                bench_run.check_koru_source(src)
+            except ValueError as exc:
+                failures.append(str(exc))
+                continue
         if not src.is_file():
             failures.append(f"{lid}: missing {src.name}")
             continue

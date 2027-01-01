@@ -16,6 +16,7 @@ SCRIPTS_DIR = ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS_DIR))
 
 import bench_compile  # noqa: E402
+import conciseness
 import chart as bench_chart
 import run as bench_run  # noqa: E402
 
@@ -282,6 +283,78 @@ class TestHbenchHarness(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stdout + "\n" + proc.stderr)
         self.assertIn("parity   : OK (RESULT=5761455:17422162)", proc.stdout)
         self.assertIn("parity   : OK (RESULT=2000000:148533203)", proc.stdout)
+
+    def test_koru_sources_and_staging(self):
+        spec = bench_run.get_lang_specs("cc")["koru"]
+        self.assertEqual(spec["ext"], "k")
+        root = ROOT / "benchmarks"
+        for name in json.loads((root / "expected.json").read_text()):
+            self.assertTrue((root / name / "bench.k").is_file(), name)
+            self.assertFalse((root / name / "bench.kz").exists(), name)
+        report = conciseness.make_conciseness_specs("cc")["koru"]
+        self.assertEqual(report["ext"], "k")
+        with tempfile.TemporaryDirectory() as td:
+            build = Path(td)
+            for task, src in (
+                (spec, root / "01_sieve" / "bench.k"),
+                (report, ROOT / "conciseness" / "01_log_report" / "prog.k"),
+            ):
+                legacy = build / f"koru_{src.parent.name}" / src.with_suffix(".kz").name
+                legacy.parent.mkdir()
+                legacy.touch()
+                cmd = task["compile"](src, build / "out")
+                staged = build / f"koru_k_{src.parent.name}" / src.name
+                self.assertTrue(legacy.exists())
+                self.assertFalse(list(staged.parent.glob("*.kz")))
+                self.assertIn(str(staged.parent.resolve()), cmd)
+                self.assertEqual(staged.read_bytes(), src.read_bytes())
+                self.assertIn(src.name, cmd)
+                with self.assertRaises(ValueError):
+                    task["compile"](src.with_suffix(".kz"), build / "out")
+            self.assertEqual(len(list(build.rglob("*.kz"))), 2)
+
+    def test_koru_rejects_mixed_sources_before_staging(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "bench.k"
+            src.touch()
+            (src.parent / "helper.kz").touch()
+            with self.assertRaisesRegex(ValueError, "helper.kz"):
+                bench_run.build_koru(src, src.parent / "out")
+            self.assertFalse(any(src.parent.glob("koru_*")))
+
+    def test_koru_rejects_kz_before_cache_reuse(self):
+        if not shutil.which("koruc"):
+            self.skipTest("requires koruc compiler in PATH")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            shutil.copytree(SCRIPTS_DIR, root / "scripts")
+            bench = root / "benchmarks" / "01_sieve"
+            bench.mkdir(parents=True)
+            shutil.copy(ROOT / "benchmarks" / "expected.json", bench.parent)
+            (bench / "helper.kz").touch()
+            (root / "build").mkdir()
+            (root / "build" / "01_sieve_koru_k").touch()
+            commands = [
+                [str(ROOT / "build" / "hlbench"), "check", "1", "--langs", "koru",
+                 "--no-rebuild", "--dir", tmp],
+                [sys.executable, "scripts/memory_bench.py", "--langs", "koru",
+                 "--only", "01_sieve", "--no-rebuild"],
+                [sys.executable, "scripts/run.py", "--langs", "koru",
+                 "--only", "01_sieve", "--check-only"],
+            ]
+            for mixed in (False, True):
+                if mixed:
+                    (bench / "bench.k").touch()
+                for cmd in commands:
+                    with self.subTest(mixed=mixed, command=cmd):
+                        result = subprocess.run(cmd, cwd=root, capture_output=True, text=True)
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertIn("helper.kz", result.stderr)
+
+    def test_koru_binary_does_not_reuse_old_build(self):
+        build = Path("build")
+        self.assertEqual(bench_run.benchmark_binary(build, "01_sieve", "koru"), build / "01_sieve_koru_k")
+        self.assertEqual(bench_run.benchmark_binary(build, "01_sieve", "c"), build / "01_sieve_c")
 
     def test_run_py_check_only_with_koru(self) -> None:
         if not shutil.which("koruc"):
