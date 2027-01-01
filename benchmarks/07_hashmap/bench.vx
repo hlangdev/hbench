@@ -11,11 +11,11 @@ fn mix64(x0 : u64) -> u64 {
   return x ^ (x >> 31u64);
 }
 
-// State per slot: 0 empty, 1 full, 2 deleted. The key of slot i is kv[2i] and its value
-// kv[2i + 1], so a probe that finds its key has the value in the same cache line. Every slot
-// index is masked with `cap - 1`, so the probes read and write the vectors unchecked.
+// State per slot: 0 empty, 1 full, 2 deleted. Every slot index is masked with `cap - 1`, so
+// the probes read and write the vectors unchecked.
 struct HashMap {
-  kv : Vec<u64>,
+  keys : Vec<u64>,
+  vals : Vec<u64>,
   states : Vec<u8>,
   cap : u64,
   count : u64,
@@ -31,7 +31,8 @@ fn uninit(n : i32) -> Vec<u64> {
 
 fn hm_new(cap : u64) -> HashMap {
   return HashMap {
-    kv : uninit((cap * 2u64) as i32),
+    keys : uninit(cap as i32),
+    vals : uninit(cap as i32),
     states : unsafe { Vec<u8>::zeroed(cap as i32) },
     cap : cap,
     count : 0u64,
@@ -43,10 +44,11 @@ fn hm_rehash(m : &mut HashMap, new_cap : u64) -> void {
   let mut next = hm_new(new_cap);
   let ocap = m.cap as i32;
   let states = m.states.slice(0, ocap);
-  let kv = m.kv.slice(0, 2 * ocap);
+  let keys = m.keys.slice(0, ocap);
+  let vals = m.vals.slice(0, ocap);
   for i in 0..ocap {
     if states[i] == 1u8 {
-      hm_put(&mut next, kv[2 * i], kv[2 * i + 1]);
+      hm_put(&mut next, keys[i], vals[i]);
     }
   }
   *m = next;
@@ -62,7 +64,8 @@ fn hm_put(m : &mut HashMap, key : u64, val : u64) -> void {
   let none = 0xFFFFFFFFFFFFFFFFu64;
   let mut first_tomb = none;
   let sp = m.states.as_mut_ptr();
-  let kp = m.kv.as_mut_ptr();
+  let kp = m.keys.as_mut_ptr();
+  let vp = m.vals.as_mut_ptr();
   loop {
     let st = unsafe { read(add(sp as *const u8, idx as usize)) };
     if st == 0u8 {
@@ -71,15 +74,15 @@ fn hm_put(m : &mut HashMap, key : u64, val : u64) -> void {
         m.used += 1u64;
       }
       unsafe {
-        write(add_mut(kp, (2u64 * target) as usize), key);
-        write(add_mut(kp, (2u64 * target + 1u64) as usize), val);
+        write(add_mut(kp, target as usize), key);
+        write(add_mut(vp, target as usize), val);
         write(add_mut(sp, target as usize), 1u8);
       }
       m.count += 1u64;
       return;
     }
-    if st == 1u8 && unsafe { read(add(kp as *const u64, (2u64 * idx) as usize)) } == key {
-      unsafe { write(add_mut(kp, (2u64 * idx + 1u64) as usize), val); }
+    if st == 1u8 && unsafe { read(add(kp as *const u64, idx as usize)) } == key {
+      unsafe { write(add_mut(vp, idx as usize), val); }
       return;
     }
     if st == 2u8 && first_tomb == none {
@@ -93,14 +96,15 @@ fn hm_get(m : &HashMap, key : u64, out : &mut u64) -> bool {
   let mask = m.cap - 1u64;
   let mut idx = mix64(key) & mask;
   let sp = m.states.as_ptr();
-  let kp = m.kv.as_ptr();
+  let kp = m.keys.as_ptr();
+  let vp = m.vals.as_ptr();
   loop {
     let st = unsafe { read(add(sp, idx as usize)) };
     if st == 0u8 {
       return false;
     }
-    if st == 1u8 && unsafe { read(add(kp, (2u64 * idx) as usize)) } == key {
-      *out = unsafe { read(add(kp, (2u64 * idx + 1u64) as usize)) };
+    if st == 1u8 && unsafe { read(add(kp, idx as usize)) } == key {
+      *out = unsafe { read(add(vp, idx as usize)) };
       return true;
     }
     idx = (idx + 1u64) & mask;
@@ -111,13 +115,13 @@ fn hm_del(m : &mut HashMap, key : u64) -> bool {
   let mask = m.cap - 1u64;
   let mut idx = mix64(key) & mask;
   let sp = m.states.as_mut_ptr();
-  let kp = m.kv.as_ptr();
+  let kp = m.keys.as_ptr();
   loop {
     let st = unsafe { read(add(sp as *const u8, idx as usize)) };
     if st == 0u8 {
       return false;
     }
-    if st == 1u8 && unsafe { read(add(kp, (2u64 * idx) as usize)) } == key {
+    if st == 1u8 && unsafe { read(add(kp, idx as usize)) } == key {
       unsafe { write(add_mut(sp, idx as usize), 2u8); }
       m.count -= 1u64;
       return true;
