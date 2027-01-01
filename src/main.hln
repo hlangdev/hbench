@@ -461,7 +461,7 @@ def main() -> I32
     print_usage()
     return 0
   elsif cmd == "-v" or cmd == "--version"
-    puts("hlbench 0.6.4")
+    puts("hlbench 0.6.5")
     return 0
   elsif cmd == "menu"
     return run_interactive_menu(root_dir)

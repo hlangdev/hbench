@@ -2,6 +2,16 @@
 
 All notable changes and recorded benchmark samples for `hbench` are documented in this file.
 
+## [0.6.5] - 2027-01-02
+
+### Added
+- **Vx (`vxc 0.0.8`, #11):** Added scalar benchmark ports for all 20 workloads (`benchmarks/*/bench.vx`), equal-program conciseness port (`conciseness/01_log_report/prog.vx`, `201` SLOC with RFC 8259 JSON escaping), official SVG logo (`site/public/logos/vx.svg`, Apache-2.0 WITH LLVM-exception notice in `THIRD_PARTY_NOTICES.txt`), and harness/GUI/Levenshtein/test integration.
+
+### Changed
+- **Build `01-02-27` 30-language dataset (`results/3pass_20lang.json`, `results/memory_20lang.json`, `results/conciseness.json`, `results/archive/v0.6.5/`, `results/archive/builds.json`, `site/`, `BENCHMARKS.md`):** Re-measured all 30 active languages on `AMD Ryzen 9 7950X` (Linux `x86_64`) across 1 interleaved cold pass (`1` warmup + `3` timed runs = `1,800` samples), 3 steady-state passes for C, H, and HV (`2` warmups + `5` timed runs/pass = `900` samples), Peak RSS memory (`3` interleaved runs/cell = `1,800` observations), and equal-program conciseness (`30/30` pass), updating toolchains to **HV `0.1.3`**, **Sweat `1.3.2`**, **Blood `0.0.30`**, **Dewdrop `0.9.0`** (`--prove-strict` with safe array ports and portable `spawn`/`join`, #9), and **Mach `8.30.0`** (heap-allocated `11_fft` arrays, #10).
+- **Methodology & site accuracy (`METHODOLOGY.md`, `scripts/build_site_data.py`, `site/src/pages/`):** Updated cold/steady pass metadata (`cold_passes: 1`, `steady_passes: 3`) with dynamic `3-Run Range` / per-run labels on `index.astro`, `languages/[id].astro`, `workloads/`, `methodology.astro`, and `archive/index.astro`, dynamic language counts in `memory/index.astro` and `conciseness/index.astro` meta descriptions, and disclosed ISA, `RefArena`, `--prove-strict`, and unchecked-indexing caveats across all 30 languages.
+- **Version bump & license:** Updated `h.toml`, `scripts/install.sh`, `src/main.hln`, and `src/gui_main.hln` to `0.6.5` and updated copyright year in `LICENSE` to `2027`.
+
 ## [0.6.4] - 2027-01-01
 
 ### Added

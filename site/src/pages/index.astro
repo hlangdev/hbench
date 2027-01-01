@@ -5,6 +5,8 @@ import GitHubIconLink from "../components/GitHubIconLink.astro";
 import data from "../data/benchmarks.json";
 
 const { languages, workloads, run } = data;
+const coldPasses = (run as any).cold_passes ?? run.passes;
+const spreadColLabel = coldPasses === 1 ? `${run.cold_samples_per_cell}-Run Range` : `${coldPasses}-Pass Range`;
 const maxLog = Math.max(...languages.map((l) => Math.log(Math.max(l.geomean_vs_c, 0.1) + 1)), 1);
 const barPct = (ratio: number) => Math.min(100, Math.max(4, (Math.log(Math.max(ratio, 0.1) + 1) / maxLog) * 100));
 ---
@@ -122,7 +124,7 @@ const barPct = (ratio: number) => Math.min(100, Math.max(4, (Math.log(Math.max(r
                   <span class="sort-icon" aria-hidden="true"></span>
                 </button>
               </th>
-              <th scope="col" class="num">3-Pass Range</th>
+              <th scope="col" class="num">{spreadColLabel}</th>
               <th scope="col" data-type="text" data-col="11">
                 <button type="button" commandfor="leaderboard-table" command="--sort" aria-description="Sortable">
                   <span>Tier</span>

@@ -1,0 +1,6940 @@
+{
+  "schema_version": 3,
+  "site": {
+    "domain": "langbench.org",
+    "title": "langbench.org",
+    "repo": "https://github.com/hlangdev/hbench",
+    "license": "BSD-3-Clause"
+  },
+  "run": {
+    "build_id": "01-02-27",
+    "passes": 1,
+    "cold_passes": 1,
+    "steady_passes": 3,
+    "cold_warmup_per_pass": 1,
+    "cold_runs_per_pass": 3,
+    "cold_samples_per_cell": 3,
+    "total_cold_samples": 1800,
+    "steady_warmup_per_pass": 2,
+    "steady_runs_per_pass": 5,
+    "steady_samples_per_cell": 15,
+    "total_steady_samples": 900,
+    "control_lang": "c",
+    "control_label": "C (gcc -O3)",
+    "cpu": "AMD Ryzen 9 7950X 16-Core Processor",
+    "os": "linux x86_64",
+    "parity": "20/20 exact RESULT= parity across all 30 languages",
+    "disclaimer": "Synthetic microbenchmarks are not indicative of real-world application performance. Results reflect one Linux x86_64 machine (AMD Ryzen 9 7950X) and one toolchain snapshot; real applications vary by architecture, I/O, libraries, hardware, OS, and compiler flags."
+  },
+  "caveats": [
+    "Cold runs measure full process lifetime, including startup, runtime init, and JIT warmup.",
+    "C (gcc -O3 -std=c23 -pthread -lm) is fixed as the 1.000x (Score 100.0) control on every workload.",
+    "Only languages with 20/20 verified RESULT= output parity receive a rank.",
+    "08_binary_trees and 20_mt_binary_trees use different memory strategies across languages: manual/RAII heap (C, C++, C3, Zig, H --no-gc, Koru, Mach), Box ownership (Rust, Blood, Sweat), ARC/ORC (Swift, Nim), checked Array<U32> free-list node pools (Dewdrop), flat index arenas (Fire), cleared RefArenas (Vx), and GC/managed runtimes (HV, D, V, Go, Haskell, Dart, OCaml, Kotlin, C#, F#, Scala, TypeScript, PHP, Elixir, Ruby). Use the Compute 18 view to exclude them.",
+    "Default release flags differ in ISA and safety defaults: Sweat (1.3.2) and Zig (-O ReleaseFast) emit 512-bit AVX-512 (%zmm) by default on the Ryzen 9 7950X host, Dewdrop (0.9.0) emits 256-bit x86-64-v3 (AVX2/FMA) by default, C3 (0.8.7) emits 256-bit AVX (%ymm, default --x86cpu=avx1) with unchecked bounds (-O3 implies --safe=no), and Vx (0.0.8) compiles for the host CPU (no baseline x86_64 flag; AVX2/AVX-512 where available), while C, C++, H (--no-gc), HV, Rust, and Mach (8.30.0) target baseline x86_64 SSE2. Rust, Go, C#, F#, Kotlin, Swift, Blood, and Sweat keep bounds checks on, Dewdrop uses --prove-strict zero-assume safe array proofs, and C, C++, C3, H (--no-gc), D (-boundscheck=off), Zig, Mach, and Vx use unchecked compute indexing.",
+    "Parallel workloads request 16 workers; Fire's parFor pool caps at 8 threads, and Koru (koruc 0.1.7) currently compiles .kz ports containing inline Zig blocks.",
+    "HV runs inside its Dual-Plane Broker/Target seccomp-bpf + Landlock sandbox on every timed run.",
+    "Reported binary sizes for C# (.dll), F# (.dll), Kotlin (.jar), Scala (.jar), Elixir (.beam), TypeScript (.ts), PHP (.php), and Ruby (.rb) exclude the shared runtime/VM.",
+    "Small gaps (~1-2%) fall within run-to-run noise; inspect the 3-run [min-max] spread before treating close ranks as distinct."
+  ],
+  "languages": [
+    {
+      "id": "swt",
+      "name": "Sweat",
+      "ext": "swt",
+      "color": "#b8cc4a",
+      "tier": "Native AOT",
+      "flags": "sweat build --release",
+      "version": "sweat 1.3.2 (self-hosted, Tase Technologies)",
+      "memory": "Ownership / Box",
+      "note": "Self-hosted compiler with bounds checks enabled; emits 512-bit AVX-512 (%zmm) by default on AVX-512 x86_64 hosts.",
+      "repo": "https://github.com/taserob/sweat-lang",
+      "is_control": false,
+      "geomean_vs_c": 0.6329,
+      "score_c100": 158.0,
+      "pass_min_vs_c": 0.6304,
+      "pass_max_vs_c": 0.6482,
+      "balanced_st_mt_vs_c": 0.5932,
+      "compute18_vs_c": 0.6408,
+      "st_vs_c": 0.6754,
+      "mt_vs_c": 0.521,
+      "fastest_in_row": 8,
+      "median_compile_ms": 3.2,
+      "median_size_kib": 12.2,
+      "coverage": 20,
+      "rank_vs_c": 1
+    },
+    {
+      "id": "vx",
+      "name": "Vx",
+      "ext": "vx",
+      "color": "#7dd3fc",
+      "tier": "Native AOT",
+      "flags": "vxc -O3",
+      "version": "vxc 0.0.8 (3afdf182)",
+      "memory": "Ownership / RefArena (08/20)",
+      "note": "LLVM 22 AOT (release toolchain, vxc --action emit-exe); targets the host CPU by default (AVX2/AVX-512 on x86_64); hot loops use unchecked indexing.",
+      "repo": "https://github.com/vx-lang/Vx",
+      "is_control": false,
+      "geomean_vs_c": 0.8738,
+      "score_c100": 114.4,
+      "pass_min_vs_c": 0.8699,
+      "pass_max_vs_c": 0.8745,
+      "balanced_st_mt_vs_c": 0.8323,
+      "compute18_vs_c": 1.029,
+      "st_vs_c": 0.9173,
+      "mt_vs_c": 0.7552,
+      "fastest_in_row": 2,
+      "median_compile_ms": 641.7,
+      "median_size_kib": 28.8,
+      "coverage": 20,
+      "rank_vs_c": 2
+    },
+    {
+      "id": "koru",
+      "name": "Koru",
+      "ext": "kz",
+      "color": "#14b8a6",
+      "tier": "Native AOT",
+      "flags": "koruc -OReleaseFast",
+      "version": "koruc 0.1.7",
+      "memory": "Manual / Zig backend",
+      "note": "Compiles via koruc targeting Zig ReleaseFast.",
+      "repo": "https://github.com/korulang/koru",
+      "is_control": false,
+      "geomean_vs_c": 0.9078,
+      "score_c100": 110.2,
+      "pass_min_vs_c": 0.9086,
+      "pass_max_vs_c": 0.9242,
+      "balanced_st_mt_vs_c": 0.8514,
+      "compute18_vs_c": 0.9261,
+      "st_vs_c": 0.968,
+      "mt_vs_c": 0.7488,
+      "fastest_in_row": 4,
+      "median_compile_ms": 8362.7,
+      "median_size_kib": 75.8,
+      "coverage": 20,
+      "rank_vs_c": 3
+    },
+    {
+      "id": "mach",
+      "name": "Mach",
+      "ext": "mach",
+      "color": "#e11d90",
+      "tier": "Native AOT",
+      "flags": "mach build -O --no-debug",
+      "version": "8.30.0",
+      "memory": "Manual (zero-GC)",
+      "note": "Self-hosted compiler and linker with zero-libc Mach stdlib targeting native x86_64.",
+      "repo": "https://github.com/briar-systems/mach",
+      "is_control": false,
+      "geomean_vs_c": 0.9557,
+      "score_c100": 104.6,
+      "pass_min_vs_c": 0.9534,
+      "pass_max_vs_c": 0.9628,
+      "balanced_st_mt_vs_c": 0.9462,
+      "compute18_vs_c": 0.986,
+      "st_vs_c": 0.9652,
+      "mt_vs_c": 0.9276,
+      "fastest_in_row": 1,
+      "median_compile_ms": 405.2,
+      "median_size_kib": 72.6,
+      "coverage": 20,
+      "rank_vs_c": 4
+    },
+    {
+      "id": "zig",
+      "name": "Zig",
+      "ext": "zig",
+      "color": "#f7a32e",
+      "tier": "Native AOT",
+      "flags": "zig build-exe -O ReleaseFast",
+      "version": "0.17.1",
+      "memory": "Manual allocator",
+      "note": "ReleaseFast native builds.",
+      "repo": "https://github.com/ziglang/zig",
+      "is_control": false,
+      "geomean_vs_c": 0.9802,
+      "score_c100": 102.0,
+      "pass_min_vs_c": 0.9786,
+      "pass_max_vs_c": 1.0068,
+      "balanced_st_mt_vs_c": 0.9432,
+      "compute18_vs_c": 1.0186,
+      "st_vs_c": 1.0186,
+      "mt_vs_c": 0.8734,
+      "fastest_in_row": 3,
+      "median_compile_ms": 8254.7,
+      "median_size_kib": 3972.9,
+      "coverage": 20,
+      "rank_vs_c": 5
+    },
+    {
+      "id": "h",
+      "name": "H",
+      "ext": "hln",
+      "color": "#e62429",
+      "tier": "Native AOT",
+      "flags": "hlc -O3 --no-gc",
+      "version": "hlc 0.5.6",
+      "memory": "Manual (--no-gc, @[nogc])",
+      "note": "No GC linked; Heap.alloc/Heap.free for binary trees.",
+      "repo": "https://github.com/hlangdev/h-lang",
+      "is_control": false,
+      "geomean_vs_c": 0.9939,
+      "score_c100": 100.6,
+      "pass_min_vs_c": 0.9865,
+      "pass_max_vs_c": 1.0103,
+      "balanced_st_mt_vs_c": 0.9844,
+      "compute18_vs_c": 0.9845,
+      "st_vs_c": 1.0035,
+      "mt_vs_c": 0.9656,
+      "fastest_in_row": 0,
+      "median_compile_ms": 96.5,
+      "median_size_kib": 30.3,
+      "coverage": 20,
+      "rank_vs_c": 6
+    },
+    {
+      "id": "c",
+      "name": "C",
+      "ext": "c",
+      "color": "#94a3b8",
+      "tier": "Native AOT",
+      "flags": "gcc -O3 -std=c23 -pthread -lm",
+      "version": "gcc (GCC) 16.2.0",
+      "memory": "Manual (malloc/free)",
+      "note": "Control baseline (1.000x / 100.0). Baseline x86_64 without -march=native.",
+      "repo": "https://github.com/gcc-mirror/gcc",
+      "is_control": true,
+      "geomean_vs_c": 1.0,
+      "score_c100": 100.0,
+      "pass_min_vs_c": 1.0,
+      "pass_max_vs_c": 1.0,
+      "balanced_st_mt_vs_c": 1.0,
+      "compute18_vs_c": 1.0,
+      "st_vs_c": 1.0,
+      "mt_vs_c": 1.0,
+      "fastest_in_row": 0,
+      "median_compile_ms": 74.4,
+      "median_size_kib": 15.8,
+      "coverage": 20,
+      "rank_vs_c": 7
+    },
+    {
+      "id": "hv",
+      "name": "HV",
+      "ext": "hlv",
+      "color": "#00d4a1",
+      "tier": "Native AOT",
+      "flags": "hvc build",
+      "version": "hvc 0.1.3",
+      "memory": "GC in dual-plane sandbox",
+      "note": "Runs inside HV Broker/Target seccomp-bpf + Landlock sandbox on every timed run.",
+      "repo": "https://github.com/hlangdev/hv-lang",
+      "is_control": false,
+      "geomean_vs_c": 1.0078,
+      "score_c100": 99.2,
+      "pass_min_vs_c": 1.0075,
+      "pass_max_vs_c": 1.0199,
+      "balanced_st_mt_vs_c": 1.0395,
+      "compute18_vs_c": 1.0177,
+      "st_vs_c": 0.977,
+      "mt_vs_c": 1.106,
+      "fastest_in_row": 0,
+      "median_compile_ms": 161.2,
+      "median_size_kib": 271.7,
+      "coverage": 20,
+      "rank_vs_c": 8
+    },
+    {
+      "id": "cpp",
+      "name": "C++",
+      "ext": "cpp",
+      "color": "#3b82f6",
+      "tier": "Native AOT",
+      "flags": "g++ -O3 -std=c++26 -pthread -lm",
+      "version": "g++ (GCC) 16.2.0",
+      "memory": "Manual / RAII",
+      "note": "C++26 with std::thread for parallel workloads.",
+      "repo": "https://github.com/gcc-mirror/gcc",
+      "is_control": false,
+      "geomean_vs_c": 1.0174,
+      "score_c100": 98.3,
+      "pass_min_vs_c": 1.0109,
+      "pass_max_vs_c": 1.0275,
+      "balanced_st_mt_vs_c": 1.0135,
+      "compute18_vs_c": 1.0098,
+      "st_vs_c": 1.0213,
+      "mt_vs_c": 1.0057,
+      "fastest_in_row": 0,
+      "median_compile_ms": 354.3,
+      "median_size_kib": 17.6,
+      "coverage": 20,
+      "rank_vs_c": 9
+    },
+    {
+      "id": "rs",
+      "name": "Rust",
+      "ext": "rs",
+      "color": "#de703d",
+      "tier": "Native AOT",
+      "flags": "rustc -C opt-level=3",
+      "version": "rustc 1.101.0 (4fe83d837 2026-12-22)",
+      "memory": "Ownership / Box",
+      "note": "Bounds checks enabled by default.",
+      "repo": "https://github.com/rust-lang/rust",
+      "is_control": false,
+      "geomean_vs_c": 1.0277,
+      "score_c100": 97.3,
+      "pass_min_vs_c": 1.0276,
+      "pass_max_vs_c": 1.0377,
+      "balanced_st_mt_vs_c": 1.0301,
+      "compute18_vs_c": 1.02,
+      "st_vs_c": 1.0253,
+      "mt_vs_c": 1.0349,
+      "fastest_in_row": 0,
+      "median_compile_ms": 91.2,
+      "median_size_kib": 4503.2,
+      "coverage": 20,
+      "rank_vs_c": 10
+    },
+    {
+      "id": "blood",
+      "name": "Blood",
+      "ext": "blood",
+      "color": "#a3144d",
+      "tier": "Native AOT",
+      "flags": "blood build --release --opt 3",
+      "version": "blood 0.0.30 (#b47e811c, store vintage #0a10e4f8)",
+      "memory": "Ownership / Box",
+      "note": "Bounds/ownership checks enabled; std.tasks.PoolTasks for parallel workloads.",
+      "repo": "https://github.com/anomalyco/blood",
+      "is_control": false,
+      "geomean_vs_c": 1.0534,
+      "score_c100": 94.9,
+      "pass_min_vs_c": 1.0457,
+      "pass_max_vs_c": 1.0586,
+      "balanced_st_mt_vs_c": 1.0526,
+      "compute18_vs_c": 1.0127,
+      "st_vs_c": 1.0542,
+      "mt_vs_c": 1.051,
+      "fastest_in_row": 0,
+      "median_compile_ms": 344.7,
+      "median_size_kib": 117.6,
+      "coverage": 20,
+      "rank_vs_c": 11
+    },
+    {
+      "id": "swift",
+      "name": "Swift",
+      "ext": "swift",
+      "color": "#f05138",
+      "tier": "Native AOT",
+      "flags": "swiftc -O",
+      "version": "Swift version 6.4.4 (swift-6.4.4-RELEASE)",
+      "memory": "ARC",
+      "note": "Swift 6.4.4 native release builds with ARC and OS threads for MT.",
+      "repo": "https://github.com/swiftlang/swift",
+      "is_control": false,
+      "geomean_vs_c": 1.1077,
+      "score_c100": 90.3,
+      "pass_min_vs_c": 1.1018,
+      "pass_max_vs_c": 1.1253,
+      "balanced_st_mt_vs_c": 1.1216,
+      "compute18_vs_c": 1.0542,
+      "st_vs_c": 1.0939,
+      "mt_vs_c": 1.1499,
+      "fastest_in_row": 0,
+      "median_compile_ms": 311.6,
+      "median_size_kib": 23.8,
+      "coverage": 20,
+      "rank_vs_c": 12
+    },
+    {
+      "id": "dew",
+      "name": "Dewdrop",
+      "ext": "dew",
+      "color": "#1b8a4b",
+      "tier": "Native AOT",
+      "flags": "dew build --opt release --prove-strict",
+      "version": "dewdrop 0.9.0 (self-hosted)",
+      "memory": "Checked arrays / regions (zero-GC)",
+      "note": "Self-hosted direct-to-SSA compiler emitting static zero-libc x86-64-v3 (AVX2/FMA) binaries; --prove-strict certifies zero-assume formal invariants for Pass D bounds/guard elision, recursive Array-backed free-list node pools on 08/20, and portable scoped spawn/join with DEW_TASK_WORKERS=16 for MT.",
+      "repo": "https://github.com/dewdrop-org/dewdrop",
+      "is_control": false,
+      "geomean_vs_c": 1.1377,
+      "score_c100": 87.9,
+      "pass_min_vs_c": 1.1202,
+      "pass_max_vs_c": 1.1597,
+      "balanced_st_mt_vs_c": 1.0394,
+      "compute18_vs_c": 1.0585,
+      "st_vs_c": 1.2453,
+      "mt_vs_c": 0.8676,
+      "fastest_in_row": 0,
+      "median_compile_ms": 27.9,
+      "median_size_kib": 83.5,
+      "coverage": 20,
+      "rank_vs_c": 13
+    },
+    {
+      "id": "c3",
+      "name": "C3",
+      "ext": "c3",
+      "color": "#6366f1",
+      "tier": "Native AOT",
+      "flags": "c3c compile -O3 -g0",
+      "version": "C3 Compiler Version: 0.8.7",
+      "memory": "Manual (malloc/free)",
+      "note": "C ABI-compatible LLVM 23 AOT language; -O3 implies --safe=no (unchecked bounds) with strict FP math and emits 256-bit AVX (%ymm, default --x86cpu=avx1, no AVX2/AVX-512/FMA); -g0 omits debug sections.",
+      "repo": "https://github.com/c3lang/c3c",
+      "is_control": false,
+      "geomean_vs_c": 1.1619,
+      "score_c100": 86.1,
+      "pass_min_vs_c": 1.1502,
+      "pass_max_vs_c": 1.1711,
+      "balanced_st_mt_vs_c": 1.1844,
+      "compute18_vs_c": 1.1489,
+      "st_vs_c": 1.1398,
+      "mt_vs_c": 1.2308,
+      "fastest_in_row": 1,
+      "median_compile_ms": 875.7,
+      "median_size_kib": 112.7,
+      "coverage": 20,
+      "rank_vs_c": 14
+    },
+    {
+      "id": "nim",
+      "name": "Nim",
+      "ext": "nim",
+      "color": "#eab308",
+      "tier": "Native AOT",
+      "flags": "nim c -d:release --threads:on",
+      "version": "Nim Compiler Version 2.4.4 [Linux: amd64]",
+      "memory": "ORC (ARC + cycle collector)",
+      "note": "Compiles to C with Nim 2.4 ORC memory management and native OS threads.",
+      "repo": "https://github.com/nim-lang/Nim",
+      "is_control": false,
+      "geomean_vs_c": 1.2152,
+      "score_c100": 82.3,
+      "pass_min_vs_c": 1.206,
+      "pass_max_vs_c": 1.2172,
+      "balanced_st_mt_vs_c": 1.1539,
+      "compute18_vs_c": 1.3613,
+      "st_vs_c": 1.2797,
+      "mt_vs_c": 1.0404,
+      "fastest_in_row": 0,
+      "median_compile_ms": 979.0,
+      "median_size_kib": 74.4,
+      "coverage": 20,
+      "rank_vs_c": 15
+    },
+    {
+      "id": "d",
+      "name": "D",
+      "ext": "d",
+      "color": "#b0424f",
+      "tier": "Native AOT",
+      "flags": "ldc2 -O3 -release -boundscheck=off",
+      "version": "LDC - the LLVM D compiler (1.43.0)",
+      "memory": "GC (-boundscheck=off)",
+      "note": "LDC LLVM backend; GC contention affects 20_mt_binary_trees.",
+      "repo": "https://github.com/ldc-developers/ldc",
+      "is_control": false,
+      "geomean_vs_c": 1.3062,
+      "score_c100": 76.6,
+      "pass_min_vs_c": 1.2624,
+      "pass_max_vs_c": 1.3245,
+      "balanced_st_mt_vs_c": 1.6175,
+      "compute18_vs_c": 1.0232,
+      "st_vs_c": 1.0547,
+      "mt_vs_c": 2.4806,
+      "fastest_in_row": 1,
+      "median_compile_ms": 105.9,
+      "median_size_kib": 627.9,
+      "coverage": 20,
+      "rank_vs_c": 16
+    },
+    {
+      "id": "v",
+      "name": "V",
+      "ext": "v",
+      "color": "#59ade0",
+      "tier": "Native AOT",
+      "flags": "v -prod",
+      "version": "V 0.5.3 c5e0272",
+      "memory": "GC / autofree",
+      "note": "Compiled with v -prod.",
+      "repo": "https://github.com/vlang/v",
+      "is_control": false,
+      "geomean_vs_c": 1.3147,
+      "score_c100": 76.1,
+      "pass_min_vs_c": 1.2967,
+      "pass_max_vs_c": 1.3367,
+      "balanced_st_mt_vs_c": 1.3906,
+      "compute18_vs_c": 1.2279,
+      "st_vs_c": 1.243,
+      "mt_vs_c": 1.5559,
+      "fastest_in_row": 0,
+      "median_compile_ms": 213.1,
+      "median_size_kib": 792.8,
+      "coverage": 20,
+      "rank_vs_c": 17
+    },
+    {
+      "id": "go",
+      "name": "Go",
+      "ext": "go",
+      "color": "#00add8",
+      "tier": "Native AOT",
+      "flags": "go build",
+      "version": "go version go1.27.5 linux/amd64",
+      "memory": "Concurrent GC",
+      "note": "Bounds checks enabled; goroutines for parallel workloads.",
+      "repo": "https://github.com/golang/go",
+      "is_control": false,
+      "geomean_vs_c": 1.4949,
+      "score_c100": 66.9,
+      "pass_min_vs_c": 1.4702,
+      "pass_max_vs_c": 1.4977,
+      "balanced_st_mt_vs_c": 1.5459,
+      "compute18_vs_c": 1.4615,
+      "st_vs_c": 1.4456,
+      "mt_vs_c": 1.6531,
+      "fastest_in_row": 0,
+      "median_compile_ms": 81.8,
+      "median_size_kib": 2310.6,
+      "coverage": 20,
+      "rank_vs_c": 18
+    },
+    {
+      "id": "hs",
+      "name": "Haskell",
+      "ext": "hs",
+      "color": "#8f6ac8",
+      "tier": "Native AOT",
+      "flags": "ghc -O2 -threaded -rtsopts",
+      "version": "The Glorious Glasgow Haskell Compilation System, version 9.14.2",
+      "memory": "Generational GC (GHC RTS)",
+      "note": "Compiled with GHC 9.14.2; MT workloads run with +RTS -N16 -RTS.",
+      "repo": "https://github.com/ghc/ghc",
+      "is_control": false,
+      "geomean_vs_c": 1.7218,
+      "score_c100": 58.1,
+      "pass_min_vs_c": 1.6921,
+      "pass_max_vs_c": 1.7407,
+      "balanced_st_mt_vs_c": 1.9378,
+      "compute18_vs_c": 1.9411,
+      "st_vs_c": 1.5299,
+      "mt_vs_c": 2.4545,
+      "fastest_in_row": 0,
+      "median_compile_ms": 542.7,
+      "median_size_kib": 1387.0,
+      "coverage": 20,
+      "rank_vs_c": 19
+    },
+    {
+      "id": "dart",
+      "name": "Dart",
+      "ext": "dart",
+      "color": "#00b4ab",
+      "tier": "Native AOT",
+      "flags": "dart compile exe",
+      "version": "Dart SDK version: 3.14.5 (stable) (Tue Dec 22 00:00:35 2026 -0800) on \"linux_x64\"",
+      "memory": "Generational GC (Dart AOT)",
+      "note": "Ahead-of-time native snapshot executable via dart compile exe; Isolates for MT.",
+      "repo": "https://github.com/dart-lang/sdk",
+      "is_control": false,
+      "geomean_vs_c": 1.8918,
+      "score_c100": 52.9,
+      "pass_min_vs_c": 1.8834,
+      "pass_max_vs_c": 1.9179,
+      "balanced_st_mt_vs_c": 2.1754,
+      "compute18_vs_c": 1.9412,
+      "st_vs_c": 1.6453,
+      "mt_vs_c": 2.8763,
+      "fastest_in_row": 0,
+      "median_compile_ms": 629.1,
+      "median_size_kib": 6411.7,
+      "coverage": 20,
+      "rank_vs_c": 20
+    },
+    {
+      "id": "ocaml",
+      "name": "OCaml",
+      "ext": "ml",
+      "color": "#ec6813",
+      "tier": "Native AOT",
+      "flags": "ocamlopt -O2 -nodynlink",
+      "version": "5.5.2",
+      "memory": "GC (OCaml 5 domains)",
+      "note": "Allocates distinct tree nodes at every depth; Domain.spawn for parallel workloads.",
+      "repo": "https://github.com/ocaml/ocaml",
+      "is_control": false,
+      "geomean_vs_c": 2.1541,
+      "score_c100": 46.4,
+      "pass_min_vs_c": 2.1196,
+      "pass_max_vs_c": 2.1848,
+      "balanced_st_mt_vs_c": 2.1464,
+      "compute18_vs_c": 2.5573,
+      "st_vs_c": 2.1619,
+      "mt_vs_c": 2.131,
+      "fastest_in_row": 0,
+      "median_compile_ms": 99.6,
+      "median_size_kib": 2750.7,
+      "coverage": 20,
+      "rank_vs_c": 21
+    },
+    {
+      "id": "kt",
+      "name": "Kotlin",
+      "ext": "kt",
+      "color": "#7f52ff",
+      "tier": "Managed / JIT",
+      "flags": "kotlinc -include-runtime / java -jar",
+      "version": "info: kotlinc-jvm 2.5.0 (JRE 25.0.5-1+2-LTS)",
+      "memory": "JVM GC",
+      "note": "Cold runs include JVM startup and JIT; size is .jar with Kotlin stdlib.",
+      "repo": "https://github.com/JetBrains/kotlin",
+      "is_control": false,
+      "geomean_vs_c": 2.2708,
+      "score_c100": 44.0,
+      "pass_min_vs_c": 2.2552,
+      "pass_max_vs_c": 2.2764,
+      "balanced_st_mt_vs_c": 2.7491,
+      "compute18_vs_c": 2.5378,
+      "st_vs_c": 1.8757,
+      "mt_vs_c": 4.0292,
+      "fastest_in_row": 0,
+      "median_compile_ms": 2268.0,
+      "median_size_kib": 5806.2,
+      "coverage": 20,
+      "rank_vs_c": 22
+    },
+    {
+      "id": "cs",
+      "name": "C#",
+      "ext": "cs",
+      "color": "#8c5cdb",
+      "tier": "Managed / JIT",
+      "flags": "csc.dll -optimize+ / dotnet",
+      "version": "11.0.101",
+      "memory": "Generational GC",
+      "note": "Cold runs include .NET startup and JIT; size is managed .dll only.",
+      "repo": "https://github.com/dotnet/roslyn",
+      "is_control": false,
+      "geomean_vs_c": 2.5933,
+      "score_c100": 38.6,
+      "pass_min_vs_c": 2.5862,
+      "pass_max_vs_c": 2.6005,
+      "balanced_st_mt_vs_c": 3.0459,
+      "compute18_vs_c": 2.5424,
+      "st_vs_c": 2.208,
+      "mt_vs_c": 4.2018,
+      "fastest_in_row": 0,
+      "median_compile_ms": 361.6,
+      "median_size_kib": 5.5,
+      "coverage": 20,
+      "rank_vs_c": 23
+    },
+    {
+      "id": "fs",
+      "name": "F#",
+      "ext": "fs",
+      "color": "#30b9db",
+      "tier": "Managed / JIT",
+      "flags": "fsc.dll --optimize+ / dotnet",
+      "version": "11.0.101",
+      "memory": "Generational GC (.NET)",
+      "note": "Cold runs include .NET startup and JIT; size is managed .dll only.",
+      "repo": "https://github.com/dotnet/fsharp",
+      "is_control": false,
+      "geomean_vs_c": 2.7999,
+      "score_c100": 35.7,
+      "pass_min_vs_c": 2.7811,
+      "pass_max_vs_c": 2.8402,
+      "balanced_st_mt_vs_c": 3.2554,
+      "compute18_vs_c": 2.7694,
+      "st_vs_c": 2.4081,
+      "mt_vs_c": 4.401,
+      "fastest_in_row": 0,
+      "median_compile_ms": 641.9,
+      "median_size_kib": 8.5,
+      "coverage": 20,
+      "rank_vs_c": 24
+    },
+    {
+      "id": "scala",
+      "name": "Scala",
+      "ext": "scala",
+      "color": "#dc322f",
+      "tier": "Managed / JIT",
+      "flags": "scalac / java -cp",
+      "version": "Scala compiler version 3.10.1 -- Copyright 2002-2026, LAMP/EPFL",
+      "memory": "JVM GC",
+      "note": "Cold runs include JVM startup and JIT; size is .jar only.",
+      "repo": "https://github.com/scala/scala3",
+      "is_control": false,
+      "geomean_vs_c": 2.9326,
+      "score_c100": 34.1,
+      "pass_min_vs_c": 2.882,
+      "pass_max_vs_c": 2.9523,
+      "balanced_st_mt_vs_c": 3.5167,
+      "compute18_vs_c": 3.1672,
+      "st_vs_c": 2.4455,
+      "mt_vs_c": 5.0572,
+      "fastest_in_row": 0,
+      "median_compile_ms": 1146.9,
+      "median_size_kib": 7.5,
+      "coverage": 20,
+      "rank_vs_c": 25
+    },
+    {
+      "id": "fire",
+      "name": "Fire",
+      "ext": "fire",
+      "color": "#f97316",
+      "tier": "Native AOT",
+      "flags": "fire build --fast",
+      "version": "fire 0.0.3-15",
+      "memory": "Index-arena ByteBuf",
+      "note": "Flat index arenas on binary trees; parFor thread pool caps below 16 threads.",
+      "repo": "https://github.com/justrach/firelang",
+      "is_control": false,
+      "geomean_vs_c": 3.1327,
+      "score_c100": 31.9,
+      "pass_min_vs_c": 3.1013,
+      "pass_max_vs_c": 3.168,
+      "balanced_st_mt_vs_c": 3.775,
+      "compute18_vs_c": 3.8222,
+      "st_vs_c": 2.5997,
+      "mt_vs_c": 5.4816,
+      "fastest_in_row": 0,
+      "median_compile_ms": 99.5,
+      "median_size_kib": 40.2,
+      "coverage": 20,
+      "rank_vs_c": 26
+    },
+    {
+      "id": "ts",
+      "name": "TypeScript",
+      "ext": "ts",
+      "color": "#3178c6",
+      "tier": "Managed / JIT",
+      "flags": "node (native TS strip-types)",
+      "version": "v26.15.1",
+      "memory": "V8 Generational GC",
+      "note": "Runs TypeScript natively on Node.js 26 V8 with worker_threads for MT; size is script only.",
+      "repo": "https://github.com/microsoft/TypeScript",
+      "is_control": false,
+      "geomean_vs_c": 3.4788,
+      "score_c100": 28.7,
+      "pass_min_vs_c": 3.4618,
+      "pass_max_vs_c": 3.486,
+      "balanced_st_mt_vs_c": 4.0203,
+      "compute18_vs_c": 3.5973,
+      "st_vs_c": 3.0104,
+      "mt_vs_c": 5.3689,
+      "fastest_in_row": 0,
+      "median_compile_ms": 34.5,
+      "median_size_kib": 4.0,
+      "coverage": 20,
+      "rank_vs_c": 27
+    },
+    {
+      "id": "php",
+      "name": "PHP",
+      "ext": "php",
+      "color": "#777bb4",
+      "tier": "Scripting",
+      "flags": "php -d opcache.jit=tracing (ZTS + ext-parallel)",
+      "version": "PHP 8.6.1 (cli) (built: Dec 30 2026 00:59:48) (ZTS)",
+      "memory": "Refcount + cycle GC",
+      "note": "Tracing JIT + ext-parallel for MT; size is script only.",
+      "repo": "https://github.com/php/php-src",
+      "is_control": false,
+      "geomean_vs_c": 7.0724,
+      "score_c100": 14.1,
+      "pass_min_vs_c": 7.0363,
+      "pass_max_vs_c": 7.2279,
+      "balanced_st_mt_vs_c": 7.1035,
+      "compute18_vs_c": 6.7662,
+      "st_vs_c": 7.0414,
+      "mt_vs_c": 7.1662,
+      "fastest_in_row": 0,
+      "median_compile_ms": 44.6,
+      "median_size_kib": 3.8,
+      "coverage": 20,
+      "rank_vs_c": 28
+    },
+    {
+      "id": "ex",
+      "name": "Elixir",
+      "ext": "ex",
+      "color": "#8847b9",
+      "tier": "Managed / JIT",
+      "flags": "elixirc / elixir (OTP 29 JIT)",
+      "version": "Elixir 1.20.5 (OTP 29)",
+      "memory": "Per-process BEAM GC",
+      "note": "Precompiled BEAM bytecode running on Erlang/OTP 29 JIT with Task.async_stream for MT; size is .beam only.",
+      "repo": "https://github.com/elixir-lang/elixir",
+      "is_control": false,
+      "geomean_vs_c": 17.7069,
+      "score_c100": 5.6,
+      "pass_min_vs_c": 17.6803,
+      "pass_max_vs_c": 17.8231,
+      "balanced_st_mt_vs_c": 17.1953,
+      "compute18_vs_c": 22.2191,
+      "st_vs_c": 18.2336,
+      "mt_vs_c": 16.2161,
+      "fastest_in_row": 0,
+      "median_compile_ms": 268.2,
+      "median_size_kib": 9.4,
+      "coverage": 20,
+      "rank_vs_c": 29
+    },
+    {
+      "id": "rb",
+      "name": "Ruby",
+      "ext": "rb",
+      "color": "#cc342d",
+      "tier": "Scripting",
+      "flags": "ruby --yjit --yjit-call-threshold=1",
+      "version": "ruby 4.1.0 (2026-12-30) +YJIT +PRISM [x86_64-linux]",
+      "memory": "GC (+YJIT)",
+      "note": "Startup and YJIT included; Process.fork workers for MT; size is script only.",
+      "repo": "https://github.com/ruby/ruby",
+      "is_control": false,
+      "geomean_vs_c": 20.7936,
+      "score_c100": 4.8,
+      "pass_min_vs_c": 20.6359,
+      "pass_max_vs_c": 21.1926,
+      "balanced_st_mt_vs_c": 19.8047,
+      "compute18_vs_c": 26.1826,
+      "st_vs_c": 21.8319,
+      "mt_vs_c": 17.9657,
+      "fastest_in_row": 0,
+      "median_compile_ms": 5.0,
+      "median_size_kib": 2.6,
+      "coverage": 20,
+      "rank_vs_c": 30
+    }
+  ],
+  "workloads": [
+    {
+      "id": "01_sieve",
+      "name": "Odd-only bit-packed Sieve of Eratosthenes",
+      "stress_area": "Bit manipulation, L1/L2 cache bandwidth, integer loops",
+      "threading": "single-threaded",
+      "expected_result": "RESULT=5761455:17422162",
+      "fastest_lang_id": "swt",
+      "fastest_lang": "Sweat",
+      "fastest_ms": 42.171
+    },
+    {
+      "id": "02_nbody",
+      "name": "5-body gravitational N-body simulation",
+      "stress_area": "Tight f64 arithmetic, sqrt, register allocation",
+      "threading": "single-threaded",
+      "expected_result": "RESULT=-169031665",
+      "fastest_lang_id": "swt",
+      "fastest_lang": "Sweat",
+      "fastest_ms": 452.717
+    },
+    {
+      "id": "03_matmul",
+      "name": "Dense 512x512 f64 matrix multiplication (i-k-j)",
+      "stress_area": "Nested loop codegen, floating-point FMA/vectorization",
+      "threading": "single-threaded",
+      "expected_result": "RESULT=26242188:15750000",
+      "fastest_lang_id": "swt",
+      "fastest_lang": "Sweat",
+      "fastest_ms": 7.718
+    },
+    {
+      "id": "04_mandelbrot",
+      "name": "2048x2048 Mandelbrot fractal + FNV-1a checksum",
+      "stress_area": "Branch-heavy inner f64 loops, bit packing",
+      "threading": "single-threaded",
+      "expected_result": "RESULT=1594960:14681621457362101993",
+      "fastest_lang_id": "swt",
+      "fastest_lang": "Sweat",
+      "fastest_ms": 66.199
+    },
+    {
+      "id": "05_quicksort",
+      "name": "Iterative Hoare quicksort + insertion cutoff (u64)",
+      "stress_area": "Branch prediction, indirect swaps, partitioning",
+      "threading": "single-threaded",
+      "expected_result": "RESULT=1:19606741146561:9231308693830019223:18446737634249660920",
+      "fastest_lang_id": "swt",
+      "fastest_lang": "Sweat",
+      "fastest_ms": 59.883
+    },
+    {
+      "id": "06_sha256",
+      "name": "Pure-language streaming SHA-256 over 128 MiB",
+      "stress_area": "32-bit rotates, unrolled compression loops, endian loads",
+      "threading": "single-threaded",
+      "expected_result": "RESULT=52bc53846995fd9be5576e1806b9aa336ed6c8a7ca6dba6ee19ca791617d1a53",
+      "fastest_lang_id": "swt",
+      "fastest_lang": "Sweat",
+      "fastest_ms": 258.434
+    },
+    {
+      "id": "07_hashmap",
+      "name": "Open-addressing linear-probing hash table churn",
+      "stress_area": "Random memory access, hashing, probing, tombstones",
+      "threading": "single-threaded",
+      "expected_result": "RESULT=1500000:1500000:5625008250000",
+      "fastest_lang_id": "zig",
+      "fastest_lang": "Zig",
+      "fastest_ms": 109.709
+    },
+    {
+      "id": "08_binary_trees",
+      "name": "Heap-allocated binary tree churn (depth 4..16)",
+      "stress_area": "Allocator and GC throughput across manual, arena, ownership, and managed runtimes",
+      "threading": "single-threaded",
+      "expected_result": "RESULT=262143:14592688:131071",
+      "fastest_lang_id": "vx",
+      "fastest_lang": "Vx",
+      "fastest_ms": 25.343
+    },
+    {
+      "id": "09_json_parse",
+      "name": "Recursive-descent JSON parser over synthetic records",
+      "stress_area": "Byte scanning, string/number parsing, recursion",
+      "threading": "single-threaded",
+      "expected_result": "RESULT=200000:3250000:4999950000:4999950000:66666",
+      "fastest_lang_id": "zig",
+      "fastest_lang": "Zig",
+      "fastest_ms": 8.654
+    },
+    {
+      "id": "10_dijkstra",
+      "name": "Sparse directed graph shortest paths (200k nodes)",
+      "stress_area": "Binary min-heap, irregular graph traversal, dynamic buffers",
+      "threading": "single-threaded",
+      "expected_result": "RESULT=1301433947 4191",
+      "fastest_lang_id": "c3",
+      "fastest_lang": "C3",
+      "fastest_ms": 73.182
+    },
+    {
+      "id": "11_fft",
+      "name": "In-place radix-2 Cooley-Tukey 1D FFT (N = 262,144, 12 passes)",
+      "stress_area": "Complex f64 butterfly loops, bit-reversal, sin/cos",
+      "threading": "single-threaded",
+      "expected_result": "RESULT=3998720:789757",
+      "fastest_lang_id": "swt",
+      "fastest_lang": "Sweat",
+      "fastest_ms": 38.929
+    },
+    {
+      "id": "12_raytrace",
+      "name": "512x512 3D sphere + checkerboard plane ray tracer (4 bounces)",
+      "stress_area": "Value struct math, branching, ray/sphere intersections",
+      "threading": "single-threaded",
+      "expected_result": "RESULT=9817260:12124669:15460613",
+      "fastest_lang_id": "zig",
+      "fastest_lang": "Zig",
+      "fastest_ms": 13.84
+    },
+    {
+      "id": "13_lz77",
+      "name": "Hash-table LZ77 compression + decompression over 16 MiB",
+      "stress_area": "Byte matching, sliding-window copies, hash table updates",
+      "threading": "single-threaded",
+      "expected_result": "RESULT=1843973:6235489784869813101",
+      "fastest_lang_id": "mach",
+      "fastest_lang": "Mach",
+      "fastest_ms": 34.644
+    },
+    {
+      "id": "14_blake3",
+      "name": "Pure-language streaming BLAKE3 Merkle-tree hashing over 128 MiB",
+      "stress_area": "32-bit ARX quarter-rounds, stack Merkle reduction",
+      "threading": "single-threaded",
+      "expected_result": "RESULT=4ec337e3aad2c0aaa15e0b62f2e7d10c41aba0c3a4fa48f439e41c686e797ca7",
+      "fastest_lang_id": "koru",
+      "fastest_lang": "Koru",
+      "fastest_ms": 113.36
+    },
+    {
+      "id": "15_regex_nfa",
+      "name": "29-state Thompson NFA bytecode VM across 400,000 lines",
+      "stress_area": "Small state-set simulation, switch dispatch, byte scans",
+      "threading": "single-threaded",
+      "expected_result": "RESULT=99806:12534607399846086761",
+      "fastest_lang_id": "d",
+      "fastest_lang": "D",
+      "fastest_ms": 249.595
+    },
+    {
+      "id": "16_mt_mandelbrot",
+      "name": "Multi-threaded 4096x4096 Mandelbrot fractal (16 workers)",
+      "stress_area": "Parallel f64 loops, bit packing, worker scaling",
+      "threading": "multi-threaded",
+      "expected_result": "RESULT=6380124:1738002543:16431120539883852268",
+      "fastest_lang_id": "swt",
+      "fastest_lang": "Sweat",
+      "fastest_ms": 18.929
+    },
+    {
+      "id": "17_mt_matmul",
+      "name": "Multi-threaded 1024x1024 f64 matrix multiply (16 workers)",
+      "stress_area": "Parallel row-strip compute, memory bandwidth",
+      "threading": "multi-threaded",
+      "expected_result": "RESULT=2000000:148533203",
+      "fastest_lang_id": "koru",
+      "fastest_lang": "Koru",
+      "fastest_ms": 11.297
+    },
+    {
+      "id": "18_mt_raytrace",
+      "name": "Multi-threaded 1024x1024 4x4 SSAA ray tracer (16 workers)",
+      "stress_area": "Parallel FP math, branching, ray intersections",
+      "threading": "multi-threaded",
+      "expected_result": "RESULT=39265129:48494499:61838188",
+      "fastest_lang_id": "koru",
+      "fastest_lang": "Koru",
+      "fastest_ms": 58.994
+    },
+    {
+      "id": "19_mt_blake3",
+      "name": "Multi-threaded BLAKE3 over 256 MiB (64 tasks, 16 workers)",
+      "stress_area": "Parallel ARX hashing, Merkle tree reduction",
+      "threading": "multi-threaded",
+      "expected_result": "RESULT=7e55f4b606e0aa92765d4bddc23eedee246c3007f5f09ea69c06433f806f1d2c:4276244280556121230",
+      "fastest_lang_id": "koru",
+      "fastest_lang": "Koru",
+      "fastest_ms": 16.89
+    },
+    {
+      "id": "20_mt_binary_trees",
+      "name": "Multi-threaded binary tree churn (depth 4..16, 16 workers)",
+      "stress_area": "Multi-threaded allocator and GC throughput",
+      "threading": "multi-threaded",
+      "expected_result": "RESULT=262143:29185376:131071",
+      "fastest_lang_id": "vx",
+      "fastest_lang": "Vx",
+      "fastest_ms": 11.829
+    }
+  ],
+  "matrix_ms": {
+    "01_sieve": {
+      "c": 72.234,
+      "zig": 66.824,
+      "rs": 69.399,
+      "d": 75.211,
+      "v": 84.964,
+      "go": 110.597,
+      "cs": 129.532,
+      "h": 73.887,
+      "hv": 70.605,
+      "swt": 42.171,
+      "blood": 62.85,
+      "cpp": 71.562,
+      "scala": 175.739,
+      "ocaml": 192.09,
+      "rb": 998.994,
+      "php": 252.176,
+      "fire": 199.18,
+      "koru": 63.166,
+      "nim": 91.004,
+      "ts": 149.372,
+      "fs": 135.116,
+      "hs": 96.522,
+      "kt": 135.134,
+      "swift": 76.575,
+      "dart": 138.725,
+      "ex": 2886.052,
+      "dew": 101.987,
+      "mach": 74.457,
+      "c3": 77.768,
+      "vx": 89.21
+    },
+    "02_nbody": {
+      "c": 748.253,
+      "zig": 845.185,
+      "rs": 876.285,
+      "d": 754.819,
+      "v": 3237.089,
+      "go": 1923.269,
+      "cs": 1031.276,
+      "h": 758.443,
+      "hv": 758.507,
+      "swt": 452.717,
+      "blood": 807.431,
+      "cpp": 747.599,
+      "scala": 957.143,
+      "ocaml": 872.756,
+      "rb": 25260.124,
+      "php": 4312.16,
+      "fire": 1638.494,
+      "koru": 892.666,
+      "nim": 808.852,
+      "ts": 1510.415,
+      "fs": 1030.361,
+      "hs": 1011.151,
+      "kt": 1061.333,
+      "swift": 759.209,
+      "dart": 815.651,
+      "ex": 9967.409,
+      "dew": 722.256,
+      "mach": 837.27,
+      "c3": 754.28,
+      "vx": 748.99
+    },
+    "03_matmul": {
+      "c": 17.945,
+      "zig": 27.402,
+      "rs": 18.662,
+      "d": 20.052,
+      "v": 18.404,
+      "go": 54.097,
+      "cs": 55.717,
+      "h": 18.57,
+      "hv": 19.533,
+      "swt": 7.718,
+      "blood": 15.701,
+      "cpp": 17.999,
+      "scala": 116.258,
+      "ocaml": 106.134,
+      "rb": 1769.938,
+      "php": 262.02,
+      "fire": 335.15,
+      "koru": 10.595,
+      "nim": 103.571,
+      "ts": 147.415,
+      "fs": 62.332,
+      "hs": 61.721,
+      "kt": 69.3,
+      "swift": 20.688,
+      "dart": 94.488,
+      "ex": 1975.278,
+      "dew": 14.702,
+      "mach": 15.708,
+      "c3": 19.925,
+      "vx": 17.7
+    },
+    "04_mandelbrot": {
+      "c": 771.334,
+      "zig": 774.361,
+      "rs": 819.473,
+      "d": 822.91,
+      "v": 773.546,
+      "go": 777.869,
+      "cs": 842.361,
+      "h": 822.234,
+      "hv": 824.331,
+      "swt": 66.199,
+      "blood": 818.988,
+      "cpp": 771.375,
+      "scala": 858.138,
+      "ocaml": 851.15,
+      "rb": 11588.331,
+      "php": 907.162,
+      "fire": 902.241,
+      "koru": 773.812,
+      "nim": 770.756,
+      "ts": 817.102,
+      "fs": 848.359,
+      "hs": 1477.406,
+      "kt": 806.818,
+      "swift": 822.934,
+      "dart": 851.88,
+      "ex": 7369.583,
+      "dew": 848.12,
+      "mach": 846.344,
+      "c3": 820.513,
+      "vx": 777.283
+    },
+    "05_quicksort": {
+      "c": 91.508,
+      "zig": 89.629,
+      "rs": 91.586,
+      "d": 88.315,
+      "v": 92.694,
+      "go": 92.245,
+      "cs": 146.849,
+      "h": 87.74,
+      "hv": 90.466,
+      "swt": 59.883,
+      "blood": 91.367,
+      "cpp": 91.166,
+      "scala": 192.476,
+      "ocaml": 803.318,
+      "rb": 3177.544,
+      "php": 299.988,
+      "fire": 567.137,
+      "koru": 87.357,
+      "nim": 103.332,
+      "ts": 209.112,
+      "fs": 126.141,
+      "hs": 106.624,
+      "kt": 141.493,
+      "swift": 88.793,
+      "dart": 107.596,
+      "ex": 2406.255,
+      "dew": 91.397,
+      "mach": 90.461,
+      "c3": 88.713,
+      "vx": 89.885
+    },
+    "06_sha256": {
+      "c": 293.301,
+      "zig": 399.858,
+      "rs": 317.402,
+      "d": 332.379,
+      "v": 300.119,
+      "go": 332.103,
+      "cs": 399.907,
+      "h": 332.062,
+      "hv": 338.007,
+      "swt": 258.434,
+      "blood": 312.716,
+      "cpp": 295.533,
+      "scala": 482.904,
+      "ocaml": 951.021,
+      "rb": 3431.385,
+      "php": 2194.755,
+      "fire": 865.206,
+      "koru": 402.44,
+      "nim": 315.349,
+      "ts": 547.503,
+      "fs": 569.434,
+      "hs": 868.924,
+      "kt": 444.191,
+      "swift": 342.037,
+      "dart": 784.681,
+      "ex": 2458.117,
+      "dew": 421.873,
+      "mach": 296.808,
+      "c3": 630.198,
+      "vx": 296.113
+    },
+    "07_hashmap": {
+      "c": 118.465,
+      "zig": 109.709,
+      "rs": 129.927,
+      "d": 118.356,
+      "v": 113.989,
+      "go": 132.65,
+      "cs": 147.85,
+      "h": 118.784,
+      "hv": 117.431,
+      "swt": 142.067,
+      "blood": 131.061,
+      "cpp": 123.022,
+      "scala": 208.165,
+      "ocaml": 189.494,
+      "rb": 8104.803,
+      "php": 879.903,
+      "fire": 156.563,
+      "koru": 116.497,
+      "nim": 129.416,
+      "ts": 603.546,
+      "fs": 160.689,
+      "hs": 150.878,
+      "kt": 160.669,
+      "swift": 117.367,
+      "dart": 159.469,
+      "ex": 3552.168,
+      "dew": 176.638,
+      "mach": 112.99,
+      "c3": 121.225,
+      "vx": 115.72
+    },
+    "08_binary_trees": {
+      "c": 140.761,
+      "zig": 102.877,
+      "rs": 160.868,
+      "d": 315.338,
+      "v": 138.574,
+      "go": 231.004,
+      "cs": 170.071,
+      "h": 155.414,
+      "hv": 83.447,
+      "swt": 87.507,
+      "blood": 233.39,
+      "cpp": 158.375,
+      "scala": 128.455,
+      "ocaml": 50.523,
+      "rb": 362.544,
+      "php": 997.315,
+      "fire": 52.734,
+      "koru": 118.262,
+      "nim": 67.53,
+      "ts": 211.823,
+      "fs": 200.24,
+      "hs": 44.883,
+      "kt": 77.905,
+      "swift": 264.025,
+      "dart": 88.016,
+      "ex": 215.548,
+      "dew": 355.229,
+      "mach": 109.134,
+      "c3": 202.609,
+      "vx": 25.343
+    },
+    "09_json_parse": {
+      "c": 9.541,
+      "zig": 8.654,
+      "rs": 8.962,
+      "d": 9.039,
+      "v": 9.536,
+      "go": 13.148,
+      "cs": 102.555,
+      "h": 9.553,
+      "hv": 10.492,
+      "swt": 11.846,
+      "blood": 11.057,
+      "cpp": 10.683,
+      "scala": 119.822,
+      "ocaml": 26.082,
+      "rb": 133.663,
+      "php": 231.028,
+      "fire": 29.679,
+      "koru": 8.949,
+      "nim": 10.882,
+      "ts": 69.876,
+      "fs": 130.937,
+      "hs": 29.627,
+      "kt": 71.078,
+      "swift": 11.928,
+      "dart": 23.089,
+      "ex": 358.08,
+      "dew": 23.965,
+      "mach": 10.083,
+      "c3": 9.763,
+      "vx": 12.236
+    },
+    "10_dijkstra": {
+      "c": 89.535,
+      "zig": 90.713,
+      "rs": 88.437,
+      "d": 89.603,
+      "v": 257.468,
+      "go": 103.575,
+      "cs": 129.543,
+      "h": 92.635,
+      "hv": 91.358,
+      "swt": 84.144,
+      "blood": 92.234,
+      "cpp": 92.595,
+      "scala": 190.571,
+      "ocaml": 173.462,
+      "rb": 1189.867,
+      "php": 343.106,
+      "fire": 110.504,
+      "koru": 90.351,
+      "nim": 89.969,
+      "ts": 260.223,
+      "fs": 132.681,
+      "hs": 102.143,
+      "kt": 152.033,
+      "swift": 89.21,
+      "dart": 116.308,
+      "ex": 1539.114,
+      "dew": 82.52,
+      "mach": 87.526,
+      "c3": 73.182,
+      "vx": 92.44
+    },
+    "11_fft": {
+      "c": 80.457,
+      "zig": 77.603,
+      "rs": 72.305,
+      "d": 72.417,
+      "v": 78.403,
+      "go": 102.101,
+      "cs": 104.832,
+      "h": 72.913,
+      "hv": 73.075,
+      "swt": 38.929,
+      "blood": 82.759,
+      "cpp": 81.931,
+      "scala": 160.632,
+      "ocaml": 75.232,
+      "rb": 3044.921,
+      "php": 1594.522,
+      "fire": 378.568,
+      "koru": 110.846,
+      "nim": 301.751,
+      "ts": 127.538,
+      "fs": 126.219,
+      "hs": 86.03,
+      "kt": 128.952,
+      "swift": 76.296,
+      "dart": 82.407,
+      "ex": 2694.855,
+      "dew": 76.449,
+      "mach": 57.906,
+      "c3": 72.329,
+      "vx": 77.849
+    },
+    "12_raytrace": {
+      "c": 16.469,
+      "zig": 13.84,
+      "rs": 15.93,
+      "d": 21.162,
+      "v": 23.262,
+      "go": 19.966,
+      "cs": 198.645,
+      "h": 16.361,
+      "hv": 17.207,
+      "swt": 17.026,
+      "blood": 14.323,
+      "cpp": 16.643,
+      "scala": 99.748,
+      "ocaml": 20.98,
+      "rb": 476.538,
+      "php": 88.114,
+      "fire": 98.74,
+      "koru": 13.868,
+      "nim": 19.293,
+      "ts": 73.077,
+      "fs": 186.551,
+      "hs": 25.538,
+      "kt": 51.994,
+      "swift": 18.351,
+      "dart": 29.619,
+      "ex": 327.056,
+      "dew": 15.827,
+      "mach": 16.373,
+      "c3": 22.388,
+      "vx": 16.611
+    },
+    "13_lz77": {
+      "c": 37.462,
+      "zig": 45.192,
+      "rs": 35.943,
+      "d": 35.182,
+      "v": 48.473,
+      "go": 47.037,
+      "cs": 78.766,
+      "h": 35.923,
+      "hv": 36.192,
+      "swt": 43.15,
+      "blood": 39.934,
+      "cpp": 36.909,
+      "scala": 157.459,
+      "ocaml": 98.318,
+      "rb": 1990.008,
+      "php": 622.33,
+      "fire": 66.637,
+      "koru": 34.895,
+      "nim": 58.457,
+      "ts": 194.526,
+      "fs": 86.462,
+      "hs": 72.023,
+      "kt": 116.944,
+      "swift": 36.041,
+      "dart": 77.769,
+      "ex": 2178.172,
+      "dew": 55.1,
+      "mach": 34.644,
+      "c3": 49.664,
+      "vx": 42.979
+    },
+    "14_blake3": {
+      "c": 135.156,
+      "zig": 131.041,
+      "rs": 153.603,
+      "d": 145.765,
+      "v": 131.781,
+      "go": 383.984,
+      "cs": 1252.109,
+      "h": 142.544,
+      "hv": 142.418,
+      "swt": 116.998,
+      "blood": 152.428,
+      "cpp": 130.812,
+      "scala": 492.719,
+      "ocaml": 812.008,
+      "rb": 2020.232,
+      "php": 1133.29,
+      "fire": 785.545,
+      "koru": 113.36,
+      "nim": 183.868,
+      "ts": 910.284,
+      "fs": 1192.621,
+      "hs": 325.097,
+      "kt": 462.567,
+      "swift": 140.921,
+      "dart": 405.853,
+      "ex": 1191.352,
+      "dew": 126.719,
+      "mach": 144.855,
+      "c3": 245.165,
+      "vx": 163.09
+    },
+    "15_regex_nfa": {
+      "c": 382.069,
+      "zig": 399.609,
+      "rs": 374.346,
+      "d": 249.595,
+      "v": 389.029,
+      "go": 437.762,
+      "cs": 419.463,
+      "h": 310.58,
+      "hv": 322.321,
+      "swt": 324.99,
+      "blood": 385.436,
+      "cpp": 396.065,
+      "scala": 414.49,
+      "ocaml": 1222.69,
+      "rb": 5814.269,
+      "php": 3241.953,
+      "fire": 478.496,
+      "koru": 408.677,
+      "nim": 289.264,
+      "ts": 928.088,
+      "fs": 542.352,
+      "hs": 496.372,
+      "kt": 371.125,
+      "swift": 399.996,
+      "dart": 575.302,
+      "ex": 2510.884,
+      "dew": 530.677,
+      "mach": 374.07,
+      "c3": 281.441,
+      "vx": 273.216
+    },
+    "16_mt_mandelbrot": {
+      "c": 207.723,
+      "zig": 208.041,
+      "rs": 220.29,
+      "d": 222.345,
+      "v": 210.421,
+      "go": 212.595,
+      "cs": 244.227,
+      "h": 220.408,
+      "hv": 220.99,
+      "swt": 18.929,
+      "blood": 219.95,
+      "cpp": 208.89,
+      "scala": 550.219,
+      "ocaml": 451.353,
+      "rb": 3427.757,
+      "php": 302.674,
+      "fire": 1796.532,
+      "koru": 208.71,
+      "nim": 207.902,
+      "ts": 337.172,
+      "fs": 254.185,
+      "hs": 421.263,
+      "kt": 513.87,
+      "swift": 222.135,
+      "dart": 248.164,
+      "ex": 2167.02,
+      "dew": 59.684,
+      "mach": 260.216,
+      "c3": 219.041,
+      "vx": 211.225
+    },
+    "17_mt_matmul": {
+      "c": 20.316,
+      "zig": 21.004,
+      "rs": 17.615,
+      "d": 19.896,
+      "v": 18.914,
+      "go": 27.616,
+      "cs": 79.745,
+      "h": 16.079,
+      "hv": 18.538,
+      "swt": 17.018,
+      "blood": 18.658,
+      "cpp": 18.775,
+      "scala": 162.326,
+      "ocaml": 80.485,
+      "rb": 1141.484,
+      "php": 462.881,
+      "fire": 261.318,
+      "koru": 11.297,
+      "nim": 40.714,
+      "ts": 214.378,
+      "fs": 69.743,
+      "hs": 98.935,
+      "kt": 124.563,
+      "swift": 19.263,
+      "dart": 146.546,
+      "ex": 2008.923,
+      "dew": 16.102,
+      "mach": 15.137,
+      "c3": 17.444,
+      "vx": 20.375
+    },
+    "18_mt_raytrace": {
+      "c": 66.9,
+      "zig": 59.203,
+      "rs": 68.407,
+      "d": 83.425,
+      "v": 104.165,
+      "go": 90.708,
+      "cs": 279.569,
+      "h": 65.739,
+      "hv": 75.078,
+      "swt": 77.727,
+      "blood": 66.707,
+      "cpp": 70.836,
+      "scala": 404.822,
+      "ocaml": 102.839,
+      "rb": 2202.751,
+      "php": 220.23,
+      "fire": 456.483,
+      "koru": 58.994,
+      "nim": 86.461,
+      "ts": 309.011,
+      "fs": 286.056,
+      "hs": 144.931,
+      "kt": 358.703,
+      "swift": 75.045,
+      "dart": 133.036,
+      "ex": 916.755,
+      "dew": 76.327,
+      "mach": 80.031,
+      "c3": 94.16,
+      "vx": 66.584
+    },
+    "19_mt_blake3": {
+      "c": 24.209,
+      "zig": 20.409,
+      "rs": 28.88,
+      "d": 28.202,
+      "v": 25.034,
+      "go": 77.473,
+      "cs": 206.768,
+      "h": 23.193,
+      "hv": 25.595,
+      "swt": 20.301,
+      "blood": 23.56,
+      "cpp": 24.061,
+      "scala": 265.119,
+      "ocaml": 136.469,
+      "rb": 559.798,
+      "php": 267.36,
+      "fire": 216.342,
+      "koru": 16.89,
+      "nim": 28.569,
+      "ts": 310.153,
+      "fs": 331.529,
+      "hs": 93.814,
+      "kt": 250.973,
+      "swift": 26.849,
+      "dart": 77.269,
+      "ex": 558.052,
+      "dew": 24.352,
+      "mach": 22.203,
+      "c3": 46.722,
+      "vx": 26.188
+    },
+    "20_mt_binary_trees": {
+      "c": 52.886,
+      "zig": 34.787,
+      "rs": 55.971,
+      "d": 3262.27,
+      "v": 317.55,
+      "go": 108.153,
+      "cs": 420.496,
+      "h": 56.154,
+      "hv": 75.977,
+      "swt": 27.293,
+      "blood": 71.859,
+      "cpp": 55.648,
+      "scala": 124.73,
+      "ocaml": 31.161,
+      "rb": 140.219,
+      "php": 828.135,
+      "fire": 38.587,
+      "koru": 36.225,
+      "nim": 21.079,
+      "ts": 232.771,
+      "fs": 354.984,
+      "hs": 56.825,
+      "kt": 66.609,
+      "swift": 84.281,
+      "dart": 190.338,
+      "ex": 181.988,
+      "dew": 99.459,
+      "mach": 35.463,
+      "c3": 60.729,
+      "vx": 11.829
+    }
+  },
+  "pass_medians_ms": {
+    "01_sieve": {
+      "c": [
+        70.144,
+        72.234,
+        79.986
+      ],
+      "zig": [
+        72.415,
+        65.618,
+        66.824
+      ],
+      "rs": [
+        72.8,
+        68.381,
+        69.399
+      ],
+      "d": [
+        75.211,
+        80.893,
+        68.801
+      ],
+      "v": [
+        90.005,
+        84.507,
+        84.964
+      ],
+      "go": [
+        110.597,
+        108.711,
+        111.165
+      ],
+      "cs": [
+        126.216,
+        129.532,
+        130.442
+      ],
+      "h": [
+        74.588,
+        73.887,
+        68.358
+      ],
+      "hv": [
+        70.605,
+        68.62,
+        75.858
+      ],
+      "swt": [
+        47.064,
+        41.853,
+        42.171
+      ],
+      "blood": [
+        59.863,
+        66.117,
+        62.85
+      ],
+      "cpp": [
+        77.103,
+        70.834,
+        71.562
+      ],
+      "scala": [
+        178.856,
+        174.788,
+        175.739
+      ],
+      "ocaml": [
+        189.835,
+        192.09,
+        192.442
+      ],
+      "rb": [
+        1008.363,
+        998.994,
+        997.936
+      ],
+      "php": [
+        254.776,
+        252.176,
+        240.842
+      ],
+      "fire": [
+        199.552,
+        199.158,
+        199.18
+      ],
+      "koru": [
+        56.84,
+        64.044,
+        63.166
+      ],
+      "nim": [
+        89.297,
+        91.004,
+        92.315
+      ],
+      "ts": [
+        151.552,
+        149.135,
+        149.372
+      ],
+      "fs": [
+        134.703,
+        135.116,
+        138.389
+      ],
+      "hs": [
+        96.522,
+        97.798,
+        96.398
+      ],
+      "kt": [
+        141.372,
+        135.134,
+        134.756
+      ],
+      "swift": [
+        76.249,
+        76.575,
+        84.862
+      ],
+      "dart": [
+        138.725,
+        137.09,
+        140.755
+      ],
+      "ex": [
+        2795.882,
+        2886.052,
+        2911.102
+      ],
+      "dew": [
+        103.437,
+        101.523,
+        101.987
+      ],
+      "mach": [
+        73.922,
+        75.021,
+        74.457
+      ],
+      "c3": [
+        77.768,
+        76.195,
+        83.159
+      ],
+      "vx": [
+        89.21,
+        89.113,
+        95.685
+      ]
+    },
+    "02_nbody": {
+      "c": [
+        747.353,
+        748.253,
+        749.285
+      ],
+      "zig": [
+        841.318,
+        845.713,
+        845.185
+      ],
+      "rs": [
+        875.771,
+        876.285,
+        876.49
+      ],
+      "d": [
+        754.65,
+        754.819,
+        758.009
+      ],
+      "v": [
+        3230.147,
+        3239.295,
+        3237.089
+      ],
+      "go": [
+        1920.449,
+        1923.269,
+        1933.34
+      ],
+      "cs": [
+        1035.211,
+        1031.039,
+        1031.276
+      ],
+      "h": [
+        758.443,
+        755.15,
+        760.122
+      ],
+      "hv": [
+        758.418,
+        758.507,
+        760.069
+      ],
+      "swt": [
+        452.717,
+        452.706,
+        452.848
+      ],
+      "blood": [
+        807.431,
+        802.368,
+        809.842
+      ],
+      "cpp": [
+        748.372,
+        747.599,
+        745.362
+      ],
+      "scala": [
+        957.143,
+        941.031,
+        961.684
+      ],
+      "ocaml": [
+        870.877,
+        873.268,
+        872.756
+      ],
+      "rb": [
+        25121.068,
+        25321.892,
+        25260.124
+      ],
+      "php": [
+        4278.492,
+        4312.16,
+        4314.337
+      ],
+      "fire": [
+        1638.494,
+        1623.023,
+        1643.194
+      ],
+      "koru": [
+        893.932,
+        887.296,
+        892.666
+      ],
+      "nim": [
+        808.852,
+        807.878,
+        809.652
+      ],
+      "ts": [
+        1510.415,
+        1492.076,
+        1517.214
+      ],
+      "fs": [
+        1036.658,
+        1030.361,
+        1026.184
+      ],
+      "hs": [
+        1011.151,
+        1009.76,
+        1012.192
+      ],
+      "kt": [
+        1061.595,
+        1056.486,
+        1061.333
+      ],
+      "swift": [
+        760.214,
+        759.209,
+        757.851
+      ],
+      "dart": [
+        814.486,
+        821.359,
+        815.651
+      ],
+      "ex": [
+        9967.409,
+        10011.224,
+        9937.248
+      ],
+      "dew": [
+        719.764,
+        722.256,
+        729.829
+      ],
+      "mach": [
+        833.827,
+        843.405,
+        837.27
+      ],
+      "c3": [
+        755.134,
+        754.28,
+        753.252
+      ],
+      "vx": [
+        748.99,
+        747.344,
+        750.417
+      ]
+    },
+    "03_matmul": {
+      "c": [
+        17.763,
+        17.945,
+        18.094
+      ],
+      "zig": [
+        27.737,
+        27.402,
+        26.774
+      ],
+      "rs": [
+        19.436,
+        18.51,
+        18.662
+      ],
+      "d": [
+        20.052,
+        20.667,
+        19.598
+      ],
+      "v": [
+        19.267,
+        18.066,
+        18.404
+      ],
+      "go": [
+        54.141,
+        53.558,
+        54.097
+      ],
+      "cs": [
+        56.376,
+        55.282,
+        55.717
+      ],
+      "h": [
+        18.57,
+        19.08,
+        18.257
+      ],
+      "hv": [
+        19.533,
+        19.819,
+        19.237
+      ],
+      "swt": [
+        7.705,
+        8.25,
+        7.718
+      ],
+      "blood": [
+        15.684,
+        16.122,
+        15.701
+      ],
+      "cpp": [
+        17.999,
+        18.714,
+        17.675
+      ],
+      "scala": [
+        116.258,
+        115.257,
+        116.595
+      ],
+      "ocaml": [
+        106.383,
+        106.134,
+        105.253
+      ],
+      "rb": [
+        1769.938,
+        1784.555,
+        1765.205
+      ],
+      "php": [
+        259.764,
+        265.81,
+        262.02
+      ],
+      "fire": [
+        334.569,
+        335.15,
+        335.586
+      ],
+      "koru": [
+        10.119,
+        11.085,
+        10.595
+      ],
+      "nim": [
+        102.96,
+        103.937,
+        103.571
+      ],
+      "ts": [
+        148.138,
+        146.445,
+        147.415
+      ],
+      "fs": [
+        63.163,
+        62.034,
+        62.332
+      ],
+      "hs": [
+        61.319,
+        61.721,
+        62.067
+      ],
+      "kt": [
+        69.488,
+        69.3,
+        68.752
+      ],
+      "swift": [
+        20.611,
+        21.207,
+        20.688
+      ],
+      "dart": [
+        94.329,
+        96.657,
+        94.488
+      ],
+      "ex": [
+        1941.059,
+        1975.278,
+        1996.268
+      ],
+      "dew": [
+        14.539,
+        15.467,
+        14.702
+      ],
+      "mach": [
+        15.708,
+        15.864,
+        14.493
+      ],
+      "c3": [
+        19.79,
+        19.925,
+        20.338
+      ],
+      "vx": [
+        17.7,
+        18.047,
+        17.471
+      ]
+    },
+    "04_mandelbrot": {
+      "c": [
+        771.334,
+        770.665,
+        773.417
+      ],
+      "zig": [
+        772.375,
+        774.361,
+        775.874
+      ],
+      "rs": [
+        819.157,
+        819.473,
+        822.029
+      ],
+      "d": [
+        822.91,
+        822.486,
+        824.34
+      ],
+      "v": [
+        773.546,
+        772.544,
+        776.898
+      ],
+      "go": [
+        780.091,
+        775.654,
+        777.869
+      ],
+      "cs": [
+        842.361,
+        841.098,
+        843.51
+      ],
+      "h": [
+        822.234,
+        822.184,
+        824.66
+      ],
+      "hv": [
+        824.331,
+        823.483,
+        825.257
+      ],
+      "swt": [
+        65.533,
+        67.214,
+        66.199
+      ],
+      "blood": [
+        818.089,
+        818.988,
+        819.609
+      ],
+      "cpp": [
+        771.375,
+        770.11,
+        772.756
+      ],
+      "scala": [
+        858.138,
+        859.501,
+        856.44
+      ],
+      "ocaml": [
+        851.15,
+        849.288,
+        852.872
+      ],
+      "rb": [
+        11536.382,
+        11588.331,
+        11592.195
+      ],
+      "php": [
+        906.108,
+        907.162,
+        917.779
+      ],
+      "fire": [
+        900.146,
+        902.241,
+        902.647
+      ],
+      "koru": [
+        773.284,
+        774.068,
+        773.812
+      ],
+      "nim": [
+        769.806,
+        771.019,
+        770.756
+      ],
+      "ts": [
+        817.102,
+        818.771,
+        814.97
+      ],
+      "fs": [
+        848.22,
+        851.341,
+        848.359
+      ],
+      "hs": [
+        1471.634,
+        1477.63,
+        1477.406
+      ],
+      "kt": [
+        806.629,
+        806.818,
+        807.036
+      ],
+      "swift": [
+        821.042,
+        822.934,
+        823.723
+      ],
+      "dart": [
+        851.006,
+        851.88,
+        862.807
+      ],
+      "ex": [
+        7455.901,
+        7369.583,
+        7369.058
+      ],
+      "dew": [
+        847.527,
+        848.12,
+        849.22
+      ],
+      "mach": [
+        847.267,
+        846.344,
+        844.903
+      ],
+      "c3": [
+        823.202,
+        820.513,
+        818.317
+      ],
+      "vx": [
+        776.594,
+        778.096,
+        777.283
+      ]
+    },
+    "05_quicksort": {
+      "c": [
+        89.274,
+        91.508,
+        92.112
+      ],
+      "zig": [
+        90.716,
+        89.629,
+        88.709
+      ],
+      "rs": [
+        91.586,
+        91.091,
+        92.453
+      ],
+      "d": [
+        88.688,
+        88.315,
+        88.164
+      ],
+      "v": [
+        92.848,
+        92.694,
+        92.009
+      ],
+      "go": [
+        92.245,
+        93.308,
+        91.871
+      ],
+      "cs": [
+        146.128,
+        146.849,
+        148.541
+      ],
+      "h": [
+        87.74,
+        86.021,
+        88.507
+      ],
+      "hv": [
+        90.466,
+        89.564,
+        91.818
+      ],
+      "swt": [
+        61.525,
+        58.659,
+        59.883
+      ],
+      "blood": [
+        91.376,
+        91.367,
+        90.828
+      ],
+      "cpp": [
+        91.166,
+        92.608,
+        89.641
+      ],
+      "scala": [
+        192.476,
+        198.229,
+        182.703
+      ],
+      "ocaml": [
+        802.677,
+        803.318,
+        825.676
+      ],
+      "rb": [
+        3177.544,
+        3266.975,
+        3016.454
+      ],
+      "php": [
+        299.988,
+        300.234,
+        299.665
+      ],
+      "fire": [
+        568.98,
+        564.087,
+        567.137
+      ],
+      "koru": [
+        87.357,
+        86.771,
+        87.909
+      ],
+      "nim": [
+        103.332,
+        105.777,
+        103.177
+      ],
+      "ts": [
+        202.526,
+        210.577,
+        209.112
+      ],
+      "fs": [
+        124.544,
+        126.141,
+        126.165
+      ],
+      "hs": [
+        112.217,
+        106.624,
+        106.526
+      ],
+      "kt": [
+        134.784,
+        147.052,
+        141.493
+      ],
+      "swift": [
+        88.137,
+        89.067,
+        88.793
+      ],
+      "dart": [
+        109.127,
+        107.171,
+        107.596
+      ],
+      "ex": [
+        2384.263,
+        2406.492,
+        2406.255
+      ],
+      "dew": [
+        91.397,
+        91.277,
+        92.004
+      ],
+      "mach": [
+        90.458,
+        91.425,
+        90.461
+      ],
+      "c3": [
+        88.607,
+        89.93,
+        88.713
+      ],
+      "vx": [
+        89.606,
+        90.673,
+        89.885
+      ]
+    },
+    "06_sha256": {
+      "c": [
+        293.301,
+        300.381,
+        293.198
+      ],
+      "zig": [
+        400.73,
+        399.858,
+        398.455
+      ],
+      "rs": [
+        316.788,
+        317.402,
+        318.477
+      ],
+      "d": [
+        328.528,
+        332.584,
+        332.379
+      ],
+      "v": [
+        300.119,
+        297.326,
+        300.914
+      ],
+      "go": [
+        332.103,
+        330.472,
+        333.743
+      ],
+      "cs": [
+        403.635,
+        399.368,
+        399.907
+      ],
+      "h": [
+        330.097,
+        332.062,
+        333.044
+      ],
+      "hv": [
+        336.388,
+        338.007,
+        338.487
+      ],
+      "swt": [
+        258.434,
+        259.465,
+        257.873
+      ],
+      "blood": [
+        313.701,
+        308.739,
+        312.716
+      ],
+      "cpp": [
+        296.918,
+        295.533,
+        295.038
+      ],
+      "scala": [
+        486.287,
+        482.676,
+        482.904
+      ],
+      "ocaml": [
+        960.867,
+        949.314,
+        951.021
+      ],
+      "rb": [
+        3431.385,
+        3424.612,
+        3445.353
+      ],
+      "php": [
+        2221.51,
+        2193.477,
+        2194.755
+      ],
+      "fire": [
+        865.206,
+        861.253,
+        867.617
+      ],
+      "koru": [
+        402.94,
+        400.164,
+        402.44
+      ],
+      "nim": [
+        315.349,
+        314.645,
+        316.224
+      ],
+      "ts": [
+        547.503,
+        547.908,
+        541.085
+      ],
+      "fs": [
+        569.434,
+        567.021,
+        572.874
+      ],
+      "hs": [
+        868.924,
+        866.062,
+        873.694
+      ],
+      "kt": [
+        441.103,
+        444.191,
+        445.625
+      ],
+      "swift": [
+        342.037,
+        343.554,
+        340.552
+      ],
+      "dart": [
+        784.681,
+        777.602,
+        785.11
+      ],
+      "ex": [
+        2453.383,
+        2468.534,
+        2458.117
+      ],
+      "dew": [
+        421.828,
+        421.873,
+        422.464
+      ],
+      "mach": [
+        296.797,
+        298.506,
+        296.808
+      ],
+      "c3": [
+        628.817,
+        631.563,
+        630.198
+      ],
+      "vx": [
+        296.113,
+        295.707,
+        300.113
+      ]
+    },
+    "07_hashmap": {
+      "c": [
+        111.373,
+        121.51,
+        118.465
+      ],
+      "zig": [
+        107.479,
+        109.709,
+        110.176
+      ],
+      "rs": [
+        129.927,
+        124.878,
+        131.704
+      ],
+      "d": [
+        115.746,
+        118.356,
+        121.03
+      ],
+      "v": [
+        112.074,
+        114.698,
+        113.989
+      ],
+      "go": [
+        129.926,
+        132.65,
+        133.978
+      ],
+      "cs": [
+        147.85,
+        152.362,
+        147.312
+      ],
+      "h": [
+        123.01,
+        116.137,
+        118.784
+      ],
+      "hv": [
+        117.56,
+        116.152,
+        117.431
+      ],
+      "swt": [
+        140.654,
+        143.404,
+        142.067
+      ],
+      "blood": [
+        131.061,
+        129.383,
+        133.454
+      ],
+      "cpp": [
+        124.738,
+        123.022,
+        122.142
+      ],
+      "scala": [
+        207.036,
+        208.165,
+        209.456
+      ],
+      "ocaml": [
+        189.494,
+        195.372,
+        186.728
+      ],
+      "rb": [
+        7947.353,
+        8634.017,
+        8104.803
+      ],
+      "php": [
+        864.648,
+        879.903,
+        910.982
+      ],
+      "fire": [
+        156.311,
+        156.563,
+        157.284
+      ],
+      "koru": [
+        114.582,
+        116.497,
+        129.36
+      ],
+      "nim": [
+        129.121,
+        129.416,
+        135.901
+      ],
+      "ts": [
+        586.139,
+        603.546,
+        607.606
+      ],
+      "fs": [
+        152.572,
+        160.929,
+        160.689
+      ],
+      "hs": [
+        141.196,
+        150.878,
+        152.978
+      ],
+      "kt": [
+        160.545,
+        160.669,
+        161.015
+      ],
+      "swift": [
+        113.882,
+        117.367,
+        118.624
+      ],
+      "dart": [
+        153.787,
+        166.019,
+        159.469
+      ],
+      "ex": [
+        3552.168,
+        3568.979,
+        3535.152
+      ],
+      "dew": [
+        175.101,
+        176.638,
+        179.718
+      ],
+      "mach": [
+        112.99,
+        114.058,
+        111.444
+      ],
+      "c3": [
+        121.225,
+        121.331,
+        117.595
+      ],
+      "vx": [
+        113.832,
+        115.72,
+        115.751
+      ]
+    },
+    "08_binary_trees": {
+      "c": [
+        140.761,
+        143.4,
+        134.642
+      ],
+      "zig": [
+        103.814,
+        100.93,
+        102.877
+      ],
+      "rs": [
+        161.085,
+        160.868,
+        160.744
+      ],
+      "d": [
+        330.504,
+        315.338,
+        287.32
+      ],
+      "v": [
+        147.305,
+        137.127,
+        138.574
+      ],
+      "go": [
+        231.004,
+        232.277,
+        217.775
+      ],
+      "cs": [
+        170.071,
+        172.858,
+        168.521
+      ],
+      "h": [
+        151.879,
+        155.414,
+        155.652
+      ],
+      "hv": [
+        82.357,
+        94.272,
+        83.447
+      ],
+      "swt": [
+        87.507,
+        87.929,
+        86.92
+      ],
+      "blood": [
+        233.39,
+        230.01,
+        235.396
+      ],
+      "cpp": [
+        157.518,
+        158.375,
+        159.614
+      ],
+      "scala": [
+        129.191,
+        128.455,
+        125.042
+      ],
+      "ocaml": [
+        53.03,
+        50.523,
+        49.686
+      ],
+      "rb": [
+        382.301,
+        362.544,
+        356.808
+      ],
+      "php": [
+        1021.48,
+        997.251,
+        997.315
+      ],
+      "fire": [
+        52.639,
+        52.862,
+        52.734
+      ],
+      "koru": [
+        114.623,
+        118.262,
+        119.67
+      ],
+      "nim": [
+        69.393,
+        67.53,
+        66.527
+      ],
+      "ts": [
+        211.823,
+        215.28,
+        209.534
+      ],
+      "fs": [
+        200.24,
+        200.594,
+        198.931
+      ],
+      "hs": [
+        46.422,
+        43.523,
+        44.883
+      ],
+      "kt": [
+        75.437,
+        80.806,
+        77.905
+      ],
+      "swift": [
+        266.545,
+        262.087,
+        264.025
+      ],
+      "dart": [
+        89.346,
+        87.891,
+        88.016
+      ],
+      "ex": [
+        215.548,
+        215.602,
+        213.68
+      ],
+      "dew": [
+        355.864,
+        355.229,
+        352.567
+      ],
+      "mach": [
+        107.841,
+        111.367,
+        109.134
+      ],
+      "c3": [
+        202.893,
+        202.609,
+        201.24
+      ],
+      "vx": [
+        25.383,
+        25.343,
+        25.29
+      ]
+    },
+    "09_json_parse": {
+      "c": [
+        9.262,
+        9.541,
+        10.652
+      ],
+      "zig": [
+        8.654,
+        9.375,
+        8.575
+      ],
+      "rs": [
+        9.617,
+        8.962,
+        8.843
+      ],
+      "d": [
+        9.439,
+        9.039,
+        8.936
+      ],
+      "v": [
+        9.299,
+        12.476,
+        9.536
+      ],
+      "go": [
+        13.008,
+        13.148,
+        13.179
+      ],
+      "cs": [
+        102.052,
+        107.352,
+        102.555
+      ],
+      "h": [
+        9.65,
+        9.421,
+        9.553
+      ],
+      "hv": [
+        10.01,
+        10.492,
+        10.618
+      ],
+      "swt": [
+        11.846,
+        11.771,
+        12.171
+      ],
+      "blood": [
+        11.083,
+        10.978,
+        11.057
+      ],
+      "cpp": [
+        10.815,
+        10.562,
+        10.683
+      ],
+      "scala": [
+        119.775,
+        119.822,
+        119.943
+      ],
+      "ocaml": [
+        26.082,
+        26.287,
+        24.181
+      ],
+      "rb": [
+        129.253,
+        135.17,
+        133.663
+      ],
+      "php": [
+        231.028,
+        237.719,
+        228.757
+      ],
+      "fire": [
+        30.828,
+        29.027,
+        29.679
+      ],
+      "koru": [
+        8.949,
+        8.918,
+        9.395
+      ],
+      "nim": [
+        10.189,
+        11.108,
+        10.882
+      ],
+      "ts": [
+        68.354,
+        70.493,
+        69.876
+      ],
+      "fs": [
+        136.392,
+        130.937,
+        126.288
+      ],
+      "hs": [
+        29.627,
+        29.676,
+        28.61
+      ],
+      "kt": [
+        71.078,
+        77.667,
+        70.7
+      ],
+      "swift": [
+        11.701,
+        11.947,
+        11.928
+      ],
+      "dart": [
+        22.667,
+        23.089,
+        23.691
+      ],
+      "ex": [
+        358.08,
+        368.453,
+        354.032
+      ],
+      "dew": [
+        24.018,
+        23.79,
+        23.965
+      ],
+      "mach": [
+        10.083,
+        10.061,
+        10.573
+      ],
+      "c3": [
+        8.975,
+        9.763,
+        10.123
+      ],
+      "vx": [
+        12.344,
+        12.236,
+        11.992
+      ]
+    },
+    "10_dijkstra": {
+      "c": [
+        89.535,
+        90.942,
+        87.686
+      ],
+      "zig": [
+        92.36,
+        90.713,
+        86.488
+      ],
+      "rs": [
+        88.437,
+        93.048,
+        83.935
+      ],
+      "d": [
+        89.603,
+        89.772,
+        87.077
+      ],
+      "v": [
+        261.286,
+        257.468,
+        255.181
+      ],
+      "go": [
+        104.434,
+        103.575,
+        99.624
+      ],
+      "cs": [
+        132.238,
+        129.223,
+        129.543
+      ],
+      "h": [
+        88.554,
+        92.635,
+        93.469
+      ],
+      "hv": [
+        86.393,
+        91.358,
+        95.065
+      ],
+      "swt": [
+        78.261,
+        84.144,
+        84.353
+      ],
+      "blood": [
+        92.234,
+        91.065,
+        93.565
+      ],
+      "cpp": [
+        84.179,
+        93.774,
+        92.595
+      ],
+      "scala": [
+        187.651,
+        193.922,
+        190.571
+      ],
+      "ocaml": [
+        175.929,
+        173.462,
+        161.552
+      ],
+      "rb": [
+        1189.867,
+        1185.908,
+        1190.662
+      ],
+      "php": [
+        370.067,
+        341.711,
+        343.106
+      ],
+      "fire": [
+        125.194,
+        100.503,
+        110.504
+      ],
+      "koru": [
+        105.953,
+        90.139,
+        90.351
+      ],
+      "nim": [
+        91.966,
+        89.969,
+        81.174
+      ],
+      "ts": [
+        260.223,
+        272.253,
+        256.645
+      ],
+      "fs": [
+        134.317,
+        127.507,
+        132.681
+      ],
+      "hs": [
+        103.266,
+        102.143,
+        97.823
+      ],
+      "kt": [
+        142.713,
+        158.558,
+        152.033
+      ],
+      "swift": [
+        89.21,
+        91.383,
+        88.81
+      ],
+      "dart": [
+        112.811,
+        116.941,
+        116.308
+      ],
+      "ex": [
+        1557.845,
+        1539.114,
+        1530.486
+      ],
+      "dew": [
+        97.304,
+        79.872,
+        82.52
+      ],
+      "mach": [
+        87.192,
+        87.627,
+        87.526
+      ],
+      "c3": [
+        72.502,
+        81.925,
+        73.182
+      ],
+      "vx": [
+        93.316,
+        87.855,
+        92.44
+      ]
+    },
+    "11_fft": {
+      "c": [
+        80.457,
+        80.146,
+        81.514
+      ],
+      "zig": [
+        77.603,
+        75.982,
+        110.651
+      ],
+      "rs": [
+        74.077,
+        71.939,
+        72.305
+      ],
+      "d": [
+        72.807,
+        72.417,
+        70.268
+      ],
+      "v": [
+        86.18,
+        78.403,
+        76.446
+      ],
+      "go": [
+        81.89,
+        106.413,
+        102.101
+      ],
+      "cs": [
+        104.832,
+        105.688,
+        102.678
+      ],
+      "h": [
+        73.111,
+        72.913,
+        72.794
+      ],
+      "hv": [
+        73.075,
+        75.204,
+        71.119
+      ],
+      "swt": [
+        38.415,
+        38.929,
+        39.218
+      ],
+      "blood": [
+        82.759,
+        74.122,
+        84.227
+      ],
+      "cpp": [
+        80.484,
+        81.931,
+        83.794
+      ],
+      "scala": [
+        160.632,
+        161.342,
+        156.791
+      ],
+      "ocaml": [
+        76.516,
+        74.969,
+        75.232
+      ],
+      "rb": [
+        3021.598,
+        3068.01,
+        3044.921
+      ],
+      "php": [
+        1578.974,
+        1617.562,
+        1594.522
+      ],
+      "fire": [
+        356.526,
+        378.568,
+        379.753
+      ],
+      "koru": [
+        111.142,
+        110.846,
+        110.146
+      ],
+      "nim": [
+        288.363,
+        301.751,
+        305.916
+      ],
+      "ts": [
+        127.538,
+        129.608,
+        122.53
+      ],
+      "fs": [
+        126.219,
+        127.076,
+        126.042
+      ],
+      "hs": [
+        85.896,
+        86.03,
+        87.788
+      ],
+      "kt": [
+        129.078,
+        128.952,
+        117.305
+      ],
+      "swift": [
+        77.74,
+        76.296,
+        74.412
+      ],
+      "dart": [
+        83.013,
+        81.541,
+        82.407
+      ],
+      "ex": [
+        2696.742,
+        2655.397,
+        2694.855
+      ],
+      "dew": [
+        76.449,
+        75.434,
+        110.184
+      ],
+      "mach": [
+        57.681,
+        57.906,
+        58.284
+      ],
+      "c3": [
+        74.928,
+        72.329,
+        71.184
+      ],
+      "vx": [
+        76.028,
+        78.264,
+        77.849
+      ]
+    },
+    "12_raytrace": {
+      "c": [
+        15.924,
+        16.793,
+        16.469
+      ],
+      "zig": [
+        13.84,
+        13.343,
+        14.026
+      ],
+      "rs": [
+        15.646,
+        15.93,
+        15.999
+      ],
+      "d": [
+        21.162,
+        21.608,
+        21.132
+      ],
+      "v": [
+        22.918,
+        23.437,
+        23.262
+      ],
+      "go": [
+        19.896,
+        19.966,
+        20.319
+      ],
+      "cs": [
+        197.496,
+        198.645,
+        199.765
+      ],
+      "h": [
+        16.4,
+        16.349,
+        16.361
+      ],
+      "hv": [
+        18.297,
+        17.207,
+        16.817
+      ],
+      "swt": [
+        16.728,
+        17.026,
+        17.246
+      ],
+      "blood": [
+        14.776,
+        14.12,
+        14.323
+      ],
+      "cpp": [
+        16.926,
+        16.564,
+        16.643
+      ],
+      "scala": [
+        99.748,
+        97.093,
+        99.971
+      ],
+      "ocaml": [
+        21.064,
+        20.98,
+        20.937
+      ],
+      "rb": [
+        476.538,
+        472.806,
+        477.976
+      ],
+      "php": [
+        87.583,
+        88.114,
+        88.56
+      ],
+      "fire": [
+        98.74,
+        98.007,
+        99.776
+      ],
+      "koru": [
+        13.87,
+        13.625,
+        13.868
+      ],
+      "nim": [
+        19.175,
+        19.293,
+        21.805
+      ],
+      "ts": [
+        73.077,
+        76.865,
+        71.38
+      ],
+      "fs": [
+        188.246,
+        183.638,
+        186.551
+      ],
+      "hs": [
+        24.676,
+        25.565,
+        25.538
+      ],
+      "kt": [
+        50.839,
+        53.649,
+        51.994
+      ],
+      "swift": [
+        17.699,
+        18.351,
+        18.57
+      ],
+      "dart": [
+        30.693,
+        29.619,
+        29.619
+      ],
+      "ex": [
+        327.056,
+        327.962,
+        323.327
+      ],
+      "dew": [
+        16.133,
+        15.827,
+        15.731
+      ],
+      "mach": [
+        16.327,
+        16.373,
+        16.633
+      ],
+      "c3": [
+        21.948,
+        22.789,
+        22.388
+      ],
+      "vx": [
+        16.611,
+        16.535,
+        16.832
+      ]
+    },
+    "13_lz77": {
+      "c": [
+        37.126,
+        37.462,
+        38.87
+      ],
+      "zig": [
+        45.192,
+        45.83,
+        44.834
+      ],
+      "rs": [
+        35.943,
+        36.494,
+        35.418
+      ],
+      "d": [
+        35.182,
+        35.381,
+        35.128
+      ],
+      "v": [
+        47.458,
+        50.169,
+        48.473
+      ],
+      "go": [
+        46.707,
+        47.037,
+        47.745
+      ],
+      "cs": [
+        78.766,
+        78.599,
+        79.615
+      ],
+      "h": [
+        35.923,
+        36.721,
+        35.295
+      ],
+      "hv": [
+        34.774,
+        36.307,
+        36.192
+      ],
+      "swt": [
+        44.459,
+        41.792,
+        43.15
+      ],
+      "blood": [
+        39.934,
+        38.75,
+        41.053
+      ],
+      "cpp": [
+        37.258,
+        36.504,
+        36.909
+      ],
+      "scala": [
+        156.341,
+        166.664,
+        157.459
+      ],
+      "ocaml": [
+        98.099,
+        98.61,
+        98.318
+      ],
+      "rb": [
+        2003.314,
+        1980.508,
+        1990.008
+      ],
+      "php": [
+        622.33,
+        629.58,
+        618.212
+      ],
+      "fire": [
+        66.637,
+        66.665,
+        66.271
+      ],
+      "koru": [
+        34.895,
+        34.106,
+        35.432
+      ],
+      "nim": [
+        59.471,
+        58.457,
+        57.388
+      ],
+      "ts": [
+        193.679,
+        194.526,
+        196.318
+      ],
+      "fs": [
+        85.704,
+        86.462,
+        86.626
+      ],
+      "hs": [
+        70.779,
+        72.06,
+        72.023
+      ],
+      "kt": [
+        113.845,
+        116.944,
+        125.636
+      ],
+      "swift": [
+        36.783,
+        36.041,
+        35.798
+      ],
+      "dart": [
+        77.769,
+        79.328,
+        77.51
+      ],
+      "ex": [
+        2147.043,
+        2178.172,
+        2265.639
+      ],
+      "dew": [
+        55.1,
+        55.473,
+        54.629
+      ],
+      "mach": [
+        34.644,
+        34.505,
+        35.483
+      ],
+      "c3": [
+        49.517,
+        49.664,
+        49.987
+      ],
+      "vx": [
+        43.308,
+        42.979,
+        41.851
+      ]
+    },
+    "14_blake3": {
+      "c": [
+        133.528,
+        135.156,
+        135.314
+      ],
+      "zig": [
+        128.271,
+        131.641,
+        131.041
+      ],
+      "rs": [
+        153.603,
+        155.004,
+        152.995
+      ],
+      "d": [
+        146.592,
+        145.765,
+        144.853
+      ],
+      "v": [
+        131.781,
+        135.044,
+        129.626
+      ],
+      "go": [
+        383.984,
+        389.413,
+        378.071
+      ],
+      "cs": [
+        1252.51,
+        1246.666,
+        1252.109
+      ],
+      "h": [
+        141.279,
+        142.544,
+        143.443
+      ],
+      "hv": [
+        142.125,
+        142.697,
+        142.418
+      ],
+      "swt": [
+        116.998,
+        116.972,
+        119.107
+      ],
+      "blood": [
+        152.294,
+        154.401,
+        152.428
+      ],
+      "cpp": [
+        130.236,
+        131.13,
+        130.812
+      ],
+      "scala": [
+        492.719,
+        492.8,
+        452.223
+      ],
+      "ocaml": [
+        809.972,
+        812.008,
+        814.748
+      ],
+      "rb": [
+        2059.231,
+        1994.596,
+        2020.232
+      ],
+      "php": [
+        1140.996,
+        1131.222,
+        1133.29
+      ],
+      "fire": [
+        777.96,
+        791.797,
+        785.545
+      ],
+      "koru": [
+        113.36,
+        114.375,
+        113.302
+      ],
+      "nim": [
+        183.114,
+        184.467,
+        183.868
+      ],
+      "ts": [
+        905.799,
+        910.284,
+        913.148
+      ],
+      "fs": [
+        1184.846,
+        1252.624,
+        1192.621
+      ],
+      "hs": [
+        325.347,
+        325.097,
+        323.963
+      ],
+      "kt": [
+        464.032,
+        434.247,
+        462.567
+      ],
+      "swift": [
+        140.921,
+        142.887,
+        139.994
+      ],
+      "dart": [
+        406.941,
+        405.853,
+        404.774
+      ],
+      "ex": [
+        1188.461,
+        1199.687,
+        1191.352
+      ],
+      "dew": [
+        128.872,
+        126.719,
+        126.642
+      ],
+      "mach": [
+        145.1,
+        144.855,
+        142.597
+      ],
+      "c3": [
+        248.092,
+        245.165,
+        245.038
+      ],
+      "vx": [
+        163.09,
+        163.269,
+        162.509
+      ]
+    },
+    "15_regex_nfa": {
+      "c": [
+        382.069,
+        382.131,
+        380.823
+      ],
+      "zig": [
+        399.609,
+        404.941,
+        399.529
+      ],
+      "rs": [
+        374.346,
+        374.087,
+        388.935
+      ],
+      "d": [
+        251.492,
+        249.595,
+        249.121
+      ],
+      "v": [
+        389.029,
+        390.976,
+        388.518
+      ],
+      "go": [
+        434.487,
+        438.688,
+        437.762
+      ],
+      "cs": [
+        413.599,
+        419.463,
+        420.355
+      ],
+      "h": [
+        310.58,
+        310.26,
+        313.242
+      ],
+      "hv": [
+        322.321,
+        321.565,
+        324.469
+      ],
+      "swt": [
+        327.879,
+        324.99,
+        322.615
+      ],
+      "blood": [
+        387.31,
+        382.343,
+        385.436
+      ],
+      "cpp": [
+        395.58,
+        396.206,
+        396.065
+      ],
+      "scala": [
+        414.49,
+        415.767,
+        413.46
+      ],
+      "ocaml": [
+        1202.097,
+        1222.69,
+        1255.009
+      ],
+      "rb": [
+        5814.269,
+        5800.334,
+        5865.632
+      ],
+      "php": [
+        3231.851,
+        3247.588,
+        3241.953
+      ],
+      "fire": [
+        475.841,
+        478.496,
+        479.211
+      ],
+      "koru": [
+        408.677,
+        407.763,
+        410.533
+      ],
+      "nim": [
+        289.264,
+        294.304,
+        287.517
+      ],
+      "ts": [
+        933.322,
+        920.609,
+        928.088
+      ],
+      "fs": [
+        546.619,
+        541.097,
+        542.352
+      ],
+      "hs": [
+        496.473,
+        492.981,
+        496.372
+      ],
+      "kt": [
+        371.125,
+        373.482,
+        367.288
+      ],
+      "swift": [
+        399.996,
+        403.466,
+        399.876
+      ],
+      "dart": [
+        574.725,
+        575.302,
+        577.599
+      ],
+      "ex": [
+        2510.884,
+        2504.627,
+        2564.714
+      ],
+      "dew": [
+        532.375,
+        529.322,
+        530.677
+      ],
+      "mach": [
+        371.543,
+        379.492,
+        374.07
+      ],
+      "c3": [
+        277.931,
+        281.643,
+        281.441
+      ],
+      "vx": [
+        275.35,
+        272.634,
+        273.216
+      ]
+    },
+    "16_mt_mandelbrot": {
+      "c": [
+        207.723,
+        207.217,
+        210.869
+      ],
+      "zig": [
+        209.212,
+        207.864,
+        208.041
+      ],
+      "rs": [
+        221.008,
+        220.29,
+        220.044
+      ],
+      "d": [
+        233.095,
+        222.345,
+        221.208
+      ],
+      "v": [
+        211.002,
+        210.421,
+        209.669
+      ],
+      "go": [
+        212.212,
+        213.157,
+        212.595
+      ],
+      "cs": [
+        244.908,
+        244.227,
+        242.731
+      ],
+      "h": [
+        221.565,
+        219.428,
+        220.408
+      ],
+      "hv": [
+        221.707,
+        220.641,
+        220.99
+      ],
+      "swt": [
+        25.57,
+        18.772,
+        18.929
+      ],
+      "blood": [
+        219.95,
+        220.306,
+        219.621
+      ],
+      "cpp": [
+        207.391,
+        209.233,
+        208.89
+      ],
+      "scala": [
+        550.219,
+        543.35,
+        552.032
+      ],
+      "ocaml": [
+        450.804,
+        459.657,
+        451.353
+      ],
+      "rb": [
+        3427.757,
+        3382.257,
+        3509.065
+      ],
+      "php": [
+        304.27,
+        300.438,
+        302.674
+      ],
+      "fire": [
+        1796.532,
+        1774.224,
+        1807.565
+      ],
+      "koru": [
+        208.077,
+        208.71,
+        210.186
+      ],
+      "nim": [
+        207.053,
+        207.902,
+        208.06
+      ],
+      "ts": [
+        346.071,
+        336.472,
+        337.172
+      ],
+      "fs": [
+        254.185,
+        251.857,
+        255.241
+      ],
+      "hs": [
+        430.905,
+        419.452,
+        421.263
+      ],
+      "kt": [
+        513.87,
+        519.757,
+        510.863
+      ],
+      "swift": [
+        222.702,
+        221.895,
+        222.135
+      ],
+      "dart": [
+        248.164,
+        257.983,
+        245.622
+      ],
+      "ex": [
+        2167.02,
+        2162.22,
+        2242.432
+      ],
+      "dew": [
+        59.684,
+        58.546,
+        59.698
+      ],
+      "mach": [
+        253.79,
+        270.214,
+        260.216
+      ],
+      "c3": [
+        218.63,
+        219.041,
+        221.319
+      ],
+      "vx": [
+        211.225,
+        211.156,
+        214.447
+      ]
+    },
+    "17_mt_matmul": {
+      "c": [
+        20.802,
+        20.316,
+        19.265
+      ],
+      "zig": [
+        20.273,
+        21.004,
+        26.062
+      ],
+      "rs": [
+        15.648,
+        20.449,
+        17.615
+      ],
+      "d": [
+        19.896,
+        20.618,
+        16.189
+      ],
+      "v": [
+        20.283,
+        18.914,
+        18.095
+      ],
+      "go": [
+        27.616,
+        27.111,
+        29.284
+      ],
+      "cs": [
+        76.343,
+        83.034,
+        79.745
+      ],
+      "h": [
+        16.079,
+        15.681,
+        16.573
+      ],
+      "hv": [
+        18.538,
+        17.806,
+        18.545
+      ],
+      "swt": [
+        17.018,
+        17.242,
+        16.942
+      ],
+      "blood": [
+        18.658,
+        20.023,
+        16.374
+      ],
+      "cpp": [
+        18.775,
+        17.474,
+        20.188
+      ],
+      "scala": [
+        169.817,
+        161.913,
+        162.326
+      ],
+      "ocaml": [
+        82.079,
+        80.485,
+        72.3
+      ],
+      "rb": [
+        1141.484,
+        1164.332,
+        1131.884
+      ],
+      "php": [
+        462.881,
+        483.552,
+        453.026
+      ],
+      "fire": [
+        259.887,
+        263.977,
+        261.318
+      ],
+      "koru": [
+        10.904,
+        11.297,
+        13.134
+      ],
+      "nim": [
+        40.714,
+        41.852,
+        37.556
+      ],
+      "ts": [
+        198.106,
+        215.38,
+        214.378
+      ],
+      "fs": [
+        74.686,
+        69.743,
+        67.053
+      ],
+      "hs": [
+        100.033,
+        98.935,
+        90.537
+      ],
+      "kt": [
+        129.568,
+        107.021,
+        124.563
+      ],
+      "swift": [
+        17.731,
+        19.96,
+        19.263
+      ],
+      "dart": [
+        154.719,
+        146.546,
+        145.26
+      ],
+      "ex": [
+        2041.878,
+        1997.455,
+        2008.923
+      ],
+      "dew": [
+        15.756,
+        16.343,
+        16.102
+      ],
+      "mach": [
+        16.599,
+        14.575,
+        15.137
+      ],
+      "c3": [
+        16.02,
+        17.444,
+        18.842
+      ],
+      "vx": [
+        16.481,
+        20.563,
+        20.375
+      ]
+    },
+    "18_mt_raytrace": {
+      "c": [
+        66.9,
+        66.124,
+        67.265
+      ],
+      "zig": [
+        57.97,
+        61.483,
+        59.203
+      ],
+      "rs": [
+        64.209,
+        71.94,
+        68.407
+      ],
+      "d": [
+        85.776,
+        83.425,
+        82.511
+      ],
+      "v": [
+        100.402,
+        104.165,
+        114.748
+      ],
+      "go": [
+        90.708,
+        99.563,
+        85.226
+      ],
+      "cs": [
+        281.308,
+        279.569,
+        277.679
+      ],
+      "h": [
+        71.74,
+        65.739,
+        63.47
+      ],
+      "hv": [
+        75.0,
+        75.078,
+        80.165
+      ],
+      "swt": [
+        76.283,
+        80.814,
+        77.727
+      ],
+      "blood": [
+        66.707,
+        66.735,
+        65.666
+      ],
+      "cpp": [
+        70.836,
+        70.096,
+        71.143
+      ],
+      "scala": [
+        404.822,
+        432.306,
+        359.655
+      ],
+      "ocaml": [
+        99.719,
+        108.163,
+        102.839
+      ],
+      "rb": [
+        2275.03,
+        2202.751,
+        2193.353
+      ],
+      "php": [
+        237.096,
+        218.75,
+        220.23
+      ],
+      "fire": [
+        479.696,
+        455.887,
+        456.483
+      ],
+      "koru": [
+        58.994,
+        58.753,
+        59.124
+      ],
+      "nim": [
+        87.486,
+        81.911,
+        86.461
+      ],
+      "ts": [
+        309.011,
+        308.68,
+        315.621
+      ],
+      "fs": [
+        287.624,
+        284.87,
+        286.056
+      ],
+      "hs": [
+        168.064,
+        140.481,
+        144.931
+      ],
+      "kt": [
+        373.673,
+        355.664,
+        358.703
+      ],
+      "swift": [
+        78.581,
+        73.726,
+        75.045
+      ],
+      "dart": [
+        139.294,
+        131.605,
+        133.036
+      ],
+      "ex": [
+        929.27,
+        916.201,
+        916.755
+      ],
+      "dew": [
+        76.327,
+        76.234,
+        77.411
+      ],
+      "mach": [
+        84.476,
+        76.947,
+        80.031
+      ],
+      "c3": [
+        94.16,
+        88.968,
+        101.196
+      ],
+      "vx": [
+        66.584,
+        70.228,
+        66.505
+      ]
+    },
+    "19_mt_blake3": {
+      "c": [
+        24.284,
+        24.209,
+        21.397
+      ],
+      "zig": [
+        21.121,
+        20.217,
+        20.409
+      ],
+      "rs": [
+        27.035,
+        31.013,
+        28.88
+      ],
+      "d": [
+        28.301,
+        28.202,
+        24.511
+      ],
+      "v": [
+        26.443,
+        25.034,
+        20.098
+      ],
+      "go": [
+        78.796,
+        77.473,
+        62.52
+      ],
+      "cs": [
+        204.952,
+        213.864,
+        206.768
+      ],
+      "h": [
+        26.958,
+        23.193,
+        23.108
+      ],
+      "hv": [
+        25.245,
+        29.221,
+        25.595
+      ],
+      "swt": [
+        20.301,
+        21.693,
+        19.795
+      ],
+      "blood": [
+        23.56,
+        23.976,
+        23.313
+      ],
+      "cpp": [
+        23.365,
+        24.061,
+        27.996
+      ],
+      "scala": [
+        259.793,
+        279.702,
+        265.119
+      ],
+      "ocaml": [
+        137.569,
+        136.469,
+        132.241
+      ],
+      "rb": [
+        642.448,
+        541.779,
+        559.798
+      ],
+      "php": [
+        296.852,
+        267.36,
+        264.136
+      ],
+      "fire": [
+        215.811,
+        218.691,
+        216.342
+      ],
+      "koru": [
+        16.717,
+        19.204,
+        16.89
+      ],
+      "nim": [
+        28.569,
+        32.077,
+        28.275
+      ],
+      "ts": [
+        310.545,
+        310.153,
+        308.547
+      ],
+      "fs": [
+        365.44,
+        331.529,
+        329.247
+      ],
+      "hs": [
+        93.814,
+        100.465,
+        79.566
+      ],
+      "kt": [
+        252.624,
+        234.527,
+        250.973
+      ],
+      "swift": [
+        24.502,
+        26.849,
+        30.985
+      ],
+      "dart": [
+        77.269,
+        95.44,
+        75.218
+      ],
+      "ex": [
+        583.702,
+        558.052,
+        550.626
+      ],
+      "dew": [
+        24.352,
+        21.514,
+        25.121
+      ],
+      "mach": [
+        22.017,
+        26.768,
+        22.203
+      ],
+      "c3": [
+        40.712,
+        49.775,
+        46.722
+      ],
+      "vx": [
+        26.804,
+        26.188,
+        25.794
+      ]
+    },
+    "20_mt_binary_trees": {
+      "c": [
+        57.069,
+        52.593,
+        52.886
+      ],
+      "zig": [
+        31.943,
+        34.787,
+        38.656
+      ],
+      "rs": [
+        54.364,
+        55.971,
+        64.839
+      ],
+      "d": [
+        3301.678,
+        3262.27,
+        3256.313
+      ],
+      "v": [
+        297.93,
+        317.55,
+        318.775
+      ],
+      "go": [
+        104.977,
+        108.153,
+        108.184
+      ],
+      "cs": [
+        420.496,
+        411.41,
+        424.723
+      ],
+      "h": [
+        56.154,
+        58.681,
+        55.459
+      ],
+      "hv": [
+        75.754,
+        75.977,
+        87.875
+      ],
+      "swt": [
+        28.257,
+        23.62,
+        27.293
+      ],
+      "blood": [
+        71.859,
+        70.536,
+        72.683
+      ],
+      "cpp": [
+        54.394,
+        55.648,
+        57.999
+      ],
+      "scala": [
+        124.467,
+        125.662,
+        124.73
+      ],
+      "ocaml": [
+        35.094,
+        30.931,
+        31.161
+      ],
+      "rb": [
+        152.514,
+        140.219,
+        133.245
+      ],
+      "php": [
+        886.104,
+        804.897,
+        828.135
+      ],
+      "fire": [
+        38.145,
+        38.717,
+        38.587
+      ],
+      "koru": [
+        36.225,
+        35.19,
+        38.9
+      ],
+      "nim": [
+        21.079,
+        16.792,
+        21.398
+      ],
+      "ts": [
+        221.554,
+        232.771,
+        237.902
+      ],
+      "fs": [
+        354.984,
+        392.449,
+        348.226
+      ],
+      "hs": [
+        54.684,
+        57.869,
+        56.825
+      ],
+      "kt": [
+        66.822,
+        65.406,
+        66.609
+      ],
+      "swift": [
+        81.312,
+        84.281,
+        98.216
+      ],
+      "dart": [
+        206.309,
+        190.338,
+        183.208
+      ],
+      "ex": [
+        181.988,
+        186.111,
+        181.714
+      ],
+      "dew": [
+        109.679,
+        90.228,
+        99.459
+      ],
+      "mach": [
+        34.264,
+        35.463,
+        36.442
+      ],
+      "c3": [
+        60.729,
+        66.382,
+        59.687
+      ],
+      "vx": [
+        11.829,
+        11.635,
+        12.311
+      ]
+    }
+  },
+  "steady": {
+    "summary": [
+      {
+        "id": "hv",
+        "name": "HV",
+        "color": "#00d4a1",
+        "geomean_vs_c": 0.9849,
+        "score_c100": 101.5,
+        "compute18_vs_c": 0.9874,
+        "st_vs_c": 0.9496,
+        "mt_vs_c": 1.0989
+      },
+      {
+        "id": "c",
+        "name": "C",
+        "color": "#94a3b8",
+        "geomean_vs_c": 1.0,
+        "score_c100": 100.0,
+        "compute18_vs_c": 1.0,
+        "st_vs_c": 1.0,
+        "mt_vs_c": 1.0
+      },
+      {
+        "id": "h",
+        "name": "H",
+        "color": "#e62429",
+        "geomean_vs_c": 1.0414,
+        "score_c100": 96.0,
+        "compute18_vs_c": 1.0382,
+        "st_vs_c": 1.0269,
+        "mt_vs_c": 1.0859
+      }
+    ],
+    "matrix_ms": {
+      "01_sieve": {
+        "c": 66.903,
+        "h": 66.314,
+        "hv": 65.615
+      },
+      "02_nbody": {
+        "c": 745.914,
+        "h": 755.046,
+        "hv": 753.279
+      },
+      "03_matmul": {
+        "c": 17.152,
+        "h": 16.543,
+        "hv": 16.586
+      },
+      "04_mandelbrot": {
+        "c": 768.036,
+        "h": 819.902,
+        "hv": 819.853
+      },
+      "05_quicksort": {
+        "c": 87.007,
+        "h": 86.447,
+        "hv": 85.635
+      },
+      "06_sha256": {
+        "c": 295.267,
+        "h": 328.766,
+        "hv": 335.307
+      },
+      "07_hashmap": {
+        "c": 108.752,
+        "h": 103.433,
+        "hv": 111.251
+      },
+      "08_binary_trees": {
+        "c": 149.962,
+        "h": 163.057,
+        "hv": 79.558
+      },
+      "09_json_parse": {
+        "c": 7.801,
+        "h": 7.842,
+        "hv": 7.552
+      },
+      "10_dijkstra": {
+        "c": 80.808,
+        "h": 85.139,
+        "hv": 82.403
+      },
+      "11_fft": {
+        "c": 79.774,
+        "h": 67.341,
+        "hv": 68.662
+      },
+      "12_raytrace": {
+        "c": 15.364,
+        "h": 23.978,
+        "hv": 14.592
+      },
+      "13_lz77": {
+        "c": 30.334,
+        "h": 31.361,
+        "hv": 31.252
+      },
+      "14_blake3": {
+        "c": 131.938,
+        "h": 141.531,
+        "hv": 141.823
+      },
+      "15_regex_nfa": {
+        "c": 380.469,
+        "h": 309.862,
+        "hv": 316.27
+      },
+      "16_mt_mandelbrot": {
+        "c": 205.136,
+        "h": 218.208,
+        "hv": 218.558
+      },
+      "17_mt_matmul": {
+        "c": 17.269,
+        "h": 13.084,
+        "hv": 12.919
+      },
+      "18_mt_raytrace": {
+        "c": 65.625,
+        "h": 103.894,
+        "hv": 66.472
+      },
+      "19_mt_blake3": {
+        "c": 19.461,
+        "h": 21.859,
+        "hv": 22.112
+      },
+      "20_mt_binary_trees": {
+        "c": 36.197,
+        "h": 38.136,
+        "hv": 63.22
+      }
+    }
+  },
+  "memory": {
+    "schema_version": 1,
+    "metric": "peak_rss_kib",
+    "measurement": "Native vfork()+execvp()+wait4() kernel ru_maxrss (KiB), median of interleaved runs with exact RESULT= parity",
+    "platform": "linux x86_64",
+    "cpu": "AMD Ryzen 9 7950X 16-Core Processor",
+    "runs_per_cell": 3,
+    "total_samples": 1800,
+    "control_lang": "c",
+    "control_label": "C (gcc -O3)",
+    "languages": [
+      {
+        "id": "swt",
+        "name": "Sweat",
+        "color": "#b8cc4a",
+        "tier": "Native AOT",
+        "memory": "Ownership / Box",
+        "repo": "https://github.com/taserob/sweat-lang",
+        "is_control": false,
+        "geomean_vs_c": 0.663,
+        "score_c100": 150.8,
+        "small_vs_c": 0.6656,
+        "heavy_vs_c": 0.6148,
+        "st_vs_c": 0.6898,
+        "mt_vs_c": 0.5887,
+        "median_rss_kib": 4096,
+        "max_rss_kib": 104144,
+        "min_rss_kib": 1060,
+        "lowest_in_row": 8,
+        "rank_vs_c": 1
+      },
+      {
+        "id": "mach",
+        "name": "Mach",
+        "color": "#e11d90",
+        "tier": "Native AOT",
+        "memory": "Manual (zero-GC)",
+        "repo": "https://github.com/briar-systems/mach",
+        "is_control": false,
+        "geomean_vs_c": 0.7269,
+        "score_c100": 137.6,
+        "small_vs_c": 0.667,
+        "heavy_vs_c": 0.645,
+        "st_vs_c": 0.7006,
+        "mt_vs_c": 0.8118,
+        "median_rss_kib": 4964,
+        "max_rss_kib": 104416,
+        "min_rss_kib": 1060,
+        "lowest_in_row": 5,
+        "rank_vs_c": 2
+      },
+      {
+        "id": "dew",
+        "name": "Dewdrop",
+        "color": "#1b8a4b",
+        "tier": "Native AOT",
+        "memory": "Checked arrays / regions (zero-GC)",
+        "repo": "https://github.com/dewdrop-org/dewdrop",
+        "is_control": false,
+        "geomean_vs_c": 0.7273,
+        "score_c100": 137.5,
+        "small_vs_c": 0.6295,
+        "heavy_vs_c": 0.7387,
+        "st_vs_c": 0.7534,
+        "mt_vs_c": 0.6544,
+        "median_rss_kib": 4096,
+        "max_rss_kib": 107664,
+        "min_rss_kib": 816,
+        "lowest_in_row": 4,
+        "rank_vs_c": 3
+      },
+      {
+        "id": "koru",
+        "name": "Koru",
+        "color": "#14b8a6",
+        "tier": "Native AOT",
+        "memory": "Manual / Zig backend",
+        "repo": "https://github.com/korulang/koru",
+        "is_control": false,
+        "geomean_vs_c": 0.8514,
+        "score_c100": 117.5,
+        "small_vs_c": 0.7815,
+        "heavy_vs_c": 0.7998,
+        "st_vs_c": 0.8637,
+        "mt_vs_c": 0.8155,
+        "median_rss_kib": 5420,
+        "max_rss_kib": 105780,
+        "min_rss_kib": 1092,
+        "lowest_in_row": 0,
+        "rank_vs_c": 4
+      },
+      {
+        "id": "c3",
+        "name": "C3",
+        "color": "#6366f1",
+        "tier": "Native AOT",
+        "memory": "Manual (malloc/free)",
+        "repo": "https://github.com/c3lang/c3c",
+        "is_control": false,
+        "geomean_vs_c": 0.8925,
+        "score_c100": 112.0,
+        "small_vs_c": 0.7486,
+        "heavy_vs_c": 0.9404,
+        "st_vs_c": 0.8752,
+        "mt_vs_c": 0.9462,
+        "median_rss_kib": 6380,
+        "max_rss_kib": 107716,
+        "min_rss_kib": 1096,
+        "lowest_in_row": 0,
+        "rank_vs_c": 5
+      },
+      {
+        "id": "nim",
+        "name": "Nim",
+        "color": "#eab308",
+        "tier": "Native AOT",
+        "memory": "ORC (ARC + cycle collector)",
+        "repo": "https://github.com/nim-lang/Nim",
+        "is_control": false,
+        "geomean_vs_c": 0.9556,
+        "score_c100": 104.6,
+        "small_vs_c": 1.0054,
+        "heavy_vs_c": 0.885,
+        "st_vs_c": 0.9547,
+        "mt_vs_c": 0.9585,
+        "median_rss_kib": 5800,
+        "max_rss_kib": 133352,
+        "min_rss_kib": 1100,
+        "lowest_in_row": 0,
+        "rank_vs_c": 6
+      },
+      {
+        "id": "zig",
+        "name": "Zig",
+        "color": "#f7a32e",
+        "tier": "Native AOT",
+        "memory": "Manual allocator",
+        "repo": "https://github.com/ziglang/zig",
+        "is_control": false,
+        "geomean_vs_c": 0.9593,
+        "score_c100": 104.2,
+        "small_vs_c": 0.6747,
+        "heavy_vs_c": 0.8019,
+        "st_vs_c": 0.7405,
+        "mt_vs_c": 2.0856,
+        "median_rss_kib": 7470,
+        "max_rss_kib": 105108,
+        "min_rss_kib": 1060,
+        "lowest_in_row": 2,
+        "rank_vs_c": 7
+      },
+      {
+        "id": "h",
+        "name": "H",
+        "color": "#e62429",
+        "tier": "Native AOT",
+        "memory": "Manual (--no-gc, @[nogc])",
+        "repo": "https://github.com/hlangdev/h-lang",
+        "is_control": false,
+        "geomean_vs_c": 0.9764,
+        "score_c100": 102.4,
+        "small_vs_c": 0.9275,
+        "heavy_vs_c": 0.9662,
+        "st_vs_c": 0.9562,
+        "mt_vs_c": 1.0394,
+        "median_rss_kib": 6330,
+        "max_rss_kib": 107872,
+        "min_rss_kib": 1376,
+        "lowest_in_row": 0,
+        "rank_vs_c": 8
+      },
+      {
+        "id": "fire",
+        "name": "Fire",
+        "color": "#f97316",
+        "tier": "Native AOT",
+        "memory": "Index-arena ByteBuf",
+        "repo": "https://github.com/justrach/firelang",
+        "is_control": false,
+        "geomean_vs_c": 0.9899,
+        "score_c100": 101.0,
+        "small_vs_c": 0.9733,
+        "heavy_vs_c": 1.04,
+        "st_vs_c": 0.9414,
+        "mt_vs_c": 1.1506,
+        "median_rss_kib": 7270,
+        "max_rss_kib": 99492,
+        "min_rss_kib": 1096,
+        "lowest_in_row": 1,
+        "rank_vs_c": 9
+      },
+      {
+        "id": "c",
+        "name": "C",
+        "color": "#94a3b8",
+        "tier": "Native AOT",
+        "memory": "Manual (malloc/free)",
+        "repo": "https://github.com/gcc-mirror/gcc",
+        "is_control": true,
+        "geomean_vs_c": 1.0,
+        "score_c100": 100.0,
+        "small_vs_c": 1.0,
+        "heavy_vs_c": 1.0,
+        "st_vs_c": 1.0,
+        "mt_vs_c": 1.0,
+        "median_rss_kib": 6500,
+        "max_rss_kib": 107968,
+        "min_rss_kib": 1404,
+        "lowest_in_row": 0,
+        "rank_vs_c": 10
+      },
+      {
+        "id": "blood",
+        "name": "Blood",
+        "color": "#a3144d",
+        "tier": "Native AOT",
+        "memory": "Ownership / Box",
+        "repo": "https://github.com/anomalyco/blood",
+        "is_control": false,
+        "geomean_vs_c": 1.0092,
+        "score_c100": 99.1,
+        "small_vs_c": 0.9422,
+        "heavy_vs_c": 1.0244,
+        "st_vs_c": 1.0189,
+        "mt_vs_c": 0.9806,
+        "median_rss_kib": 6830,
+        "max_rss_kib": 132256,
+        "min_rss_kib": 1424,
+        "lowest_in_row": 0,
+        "rank_vs_c": 11
+      },
+      {
+        "id": "rs",
+        "name": "Rust",
+        "color": "#de703d",
+        "tier": "Native AOT",
+        "memory": "Ownership / Box",
+        "repo": "https://github.com/rust-lang/rust",
+        "is_control": false,
+        "geomean_vs_c": 1.0949,
+        "score_c100": 91.3,
+        "small_vs_c": 1.0978,
+        "heavy_vs_c": 1.0495,
+        "st_vs_c": 1.079,
+        "mt_vs_c": 1.144,
+        "median_rss_kib": 7016,
+        "max_rss_kib": 108272,
+        "min_rss_kib": 1728,
+        "lowest_in_row": 0,
+        "rank_vs_c": 12
+      },
+      {
+        "id": "hv",
+        "name": "HV",
+        "color": "#00d4a1",
+        "tier": "Native AOT",
+        "memory": "GC in dual-plane sandbox",
+        "repo": "https://github.com/hlangdev/hv-lang",
+        "is_control": false,
+        "geomean_vs_c": 1.1024,
+        "score_c100": 90.7,
+        "small_vs_c": 1.1346,
+        "heavy_vs_c": 1.0606,
+        "st_vs_c": 1.0711,
+        "mt_vs_c": 1.2018,
+        "median_rss_kib": 6632,
+        "max_rss_kib": 107716,
+        "min_rss_kib": 1912,
+        "lowest_in_row": 0,
+        "rank_vs_c": 13
+      },
+      {
+        "id": "d",
+        "name": "D",
+        "color": "#b0424f",
+        "tier": "Native AOT",
+        "memory": "GC (-boundscheck=off)",
+        "repo": "https://github.com/ldc-developers/ldc",
+        "is_control": false,
+        "geomean_vs_c": 1.2788,
+        "score_c100": 78.2,
+        "small_vs_c": 1.2915,
+        "heavy_vs_c": 1.2872,
+        "st_vs_c": 1.2527,
+        "mt_vs_c": 1.3602,
+        "median_rss_kib": 7356,
+        "max_rss_kib": 125632,
+        "min_rss_kib": 2160,
+        "lowest_in_row": 0,
+        "rank_vs_c": 14
+      },
+      {
+        "id": "cpp",
+        "name": "C++",
+        "color": "#3b82f6",
+        "tier": "Native AOT",
+        "memory": "Manual / RAII",
+        "repo": "https://github.com/gcc-mirror/gcc",
+        "is_control": false,
+        "geomean_vs_c": 1.4346,
+        "score_c100": 69.7,
+        "small_vs_c": 1.7591,
+        "heavy_vs_c": 1.2587,
+        "st_vs_c": 1.445,
+        "mt_vs_c": 1.4039,
+        "median_rss_kib": 8108,
+        "max_rss_kib": 109276,
+        "min_rss_kib": 3284,
+        "lowest_in_row": 0,
+        "rank_vs_c": 15
+      },
+      {
+        "id": "v",
+        "name": "V",
+        "color": "#59ade0",
+        "tier": "Native AOT",
+        "memory": "GC / autofree",
+        "repo": "https://github.com/vlang/v",
+        "is_control": false,
+        "geomean_vs_c": 1.4702,
+        "score_c100": 68.0,
+        "small_vs_c": 1.5364,
+        "heavy_vs_c": 1.4788,
+        "st_vs_c": 1.4833,
+        "mt_vs_c": 1.4314,
+        "median_rss_kib": 8472,
+        "max_rss_kib": 109456,
+        "min_rss_kib": 2560,
+        "lowest_in_row": 0,
+        "rank_vs_c": 16
+      },
+      {
+        "id": "vx",
+        "name": "Vx",
+        "color": "#7dd3fc",
+        "tier": "Native AOT",
+        "memory": "Ownership / RefArena (08/20)",
+        "repo": "https://github.com/vx-lang/Vx",
+        "is_control": false,
+        "geomean_vs_c": 1.585,
+        "score_c100": 63.1,
+        "small_vs_c": 2.2727,
+        "heavy_vs_c": 1.2745,
+        "st_vs_c": 1.615,
+        "mt_vs_c": 1.4985,
+        "median_rss_kib": 8672,
+        "max_rss_kib": 110268,
+        "min_rss_kib": 4404,
+        "lowest_in_row": 0,
+        "rank_vs_c": 17
+      },
+      {
+        "id": "go",
+        "name": "Go",
+        "color": "#00add8",
+        "tier": "Native AOT",
+        "memory": "Concurrent GC",
+        "repo": "https://github.com/golang/go",
+        "is_control": false,
+        "geomean_vs_c": 2.1558,
+        "score_c100": 46.4,
+        "small_vs_c": 2.5831,
+        "heavy_vs_c": 1.6601,
+        "st_vs_c": 2.0604,
+        "mt_vs_c": 2.4695,
+        "median_rss_kib": 13956,
+        "max_rss_kib": 139312,
+        "min_rss_kib": 3640,
+        "lowest_in_row": 0,
+        "rank_vs_c": 18
+      },
+      {
+        "id": "hs",
+        "name": "Haskell",
+        "color": "#8f6ac8",
+        "tier": "Native AOT",
+        "memory": "Generational GC (GHC RTS)",
+        "repo": "https://github.com/ghc/ghc",
+        "is_control": false,
+        "geomean_vs_c": 2.2128,
+        "score_c100": 45.2,
+        "small_vs_c": 2.9562,
+        "heavy_vs_c": 1.4864,
+        "st_vs_c": 1.9707,
+        "mt_vs_c": 3.1326,
+        "median_rss_kib": 10852,
+        "max_rss_kib": 115320,
+        "min_rss_kib": 5168,
+        "lowest_in_row": 0,
+        "rank_vs_c": 19
+      },
+      {
+        "id": "ocaml",
+        "name": "OCaml",
+        "color": "#ec6813",
+        "tier": "Native AOT",
+        "memory": "GC (OCaml 5 domains)",
+        "repo": "https://github.com/ocaml/ocaml",
+        "is_control": false,
+        "geomean_vs_c": 2.4171,
+        "score_c100": 41.4,
+        "small_vs_c": 2.5222,
+        "heavy_vs_c": 1.7389,
+        "st_vs_c": 1.8861,
+        "mt_vs_c": 5.0872,
+        "median_rss_kib": 14228,
+        "max_rss_kib": 111196,
+        "min_rss_kib": 4928,
+        "lowest_in_row": 0,
+        "rank_vs_c": 20
+      },
+      {
+        "id": "swift",
+        "name": "Swift",
+        "color": "#f05138",
+        "tier": "Native AOT",
+        "memory": "ARC",
+        "repo": "https://github.com/swiftlang/swift",
+        "is_control": false,
+        "geomean_vs_c": 2.4308,
+        "score_c100": 41.1,
+        "small_vs_c": 3.8682,
+        "heavy_vs_c": 1.865,
+        "st_vs_c": 2.427,
+        "mt_vs_c": 2.4422,
+        "median_rss_kib": 12782,
+        "max_rss_kib": 116268,
+        "min_rss_kib": 8444,
+        "lowest_in_row": 0,
+        "rank_vs_c": 21
+      },
+      {
+        "id": "dart",
+        "name": "Dart",
+        "color": "#00b4ab",
+        "tier": "Native AOT",
+        "memory": "Generational GC (Dart AOT)",
+        "repo": "https://github.com/dart-lang/sdk",
+        "is_control": false,
+        "geomean_vs_c": 2.6392,
+        "score_c100": 37.9,
+        "small_vs_c": 3.0151,
+        "heavy_vs_c": 2.2823,
+        "st_vs_c": 2.2062,
+        "mt_vs_c": 4.5182,
+        "median_rss_kib": 12122,
+        "max_rss_kib": 308112,
+        "min_rss_kib": 6152,
+        "lowest_in_row": 0,
+        "rank_vs_c": 22
+      },
+      {
+        "id": "rb",
+        "name": "Ruby",
+        "color": "#cc342d",
+        "tier": "Scripting",
+        "memory": "GC (+YJIT)",
+        "repo": "https://github.com/ruby/ruby",
+        "is_control": false,
+        "geomean_vs_c": 3.9992,
+        "score_c100": 25.0,
+        "small_vs_c": 7.9799,
+        "heavy_vs_c": 2.4082,
+        "st_vs_c": 4.6985,
+        "mt_vs_c": 2.4661,
+        "median_rss_kib": 23216,
+        "max_rss_kib": 186332,
+        "min_rss_kib": 15648,
+        "lowest_in_row": 0,
+        "rank_vs_c": 23
+      },
+      {
+        "id": "cs",
+        "name": "C#",
+        "color": "#8c5cdb",
+        "tier": "Managed / JIT",
+        "memory": "Generational GC",
+        "repo": "https://github.com/dotnet/roslyn",
+        "is_control": false,
+        "geomean_vs_c": 6.4403,
+        "score_c100": 15.5,
+        "small_vs_c": 13.0758,
+        "heavy_vs_c": 4.3461,
+        "st_vs_c": 6.6488,
+        "mt_vs_c": 5.8532,
+        "median_rss_kib": 36066,
+        "max_rss_kib": 164936,
+        "min_rss_kib": 29748,
+        "lowest_in_row": 0,
+        "rank_vs_c": 24
+      },
+      {
+        "id": "fs",
+        "name": "F#",
+        "color": "#30b9db",
+        "tier": "Managed / JIT",
+        "memory": "Generational GC (.NET)",
+        "repo": "https://github.com/dotnet/fsharp",
+        "is_control": false,
+        "geomean_vs_c": 6.9478,
+        "score_c100": 14.4,
+        "small_vs_c": 14.8975,
+        "heavy_vs_c": 4.4445,
+        "st_vs_c": 7.3029,
+        "mt_vs_c": 5.9828,
+        "median_rss_kib": 40110,
+        "max_rss_kib": 167924,
+        "min_rss_kib": 33800,
+        "lowest_in_row": 0,
+        "rank_vs_c": 25
+      },
+      {
+        "id": "kt",
+        "name": "Kotlin",
+        "color": "#7f52ff",
+        "tier": "Managed / JIT",
+        "memory": "JVM GC",
+        "repo": "https://github.com/JetBrains/kotlin",
+        "is_control": false,
+        "geomean_vs_c": 11.7304,
+        "score_c100": 8.5,
+        "small_vs_c": 21.5686,
+        "heavy_vs_c": 8.6908,
+        "st_vs_c": 11.7502,
+        "mt_vs_c": 11.671,
+        "median_rss_kib": 63726,
+        "max_rss_kib": 414200,
+        "min_rss_kib": 50244,
+        "lowest_in_row": 0,
+        "rank_vs_c": 26
+      },
+      {
+        "id": "scala",
+        "name": "Scala",
+        "color": "#dc322f",
+        "tier": "Managed / JIT",
+        "memory": "JVM GC",
+        "repo": "https://github.com/scala/scala3",
+        "is_control": false,
+        "geomean_vs_c": 13.3878,
+        "score_c100": 7.5,
+        "small_vs_c": 25.977,
+        "heavy_vs_c": 9.584,
+        "st_vs_c": 13.4675,
+        "mt_vs_c": 13.1515,
+        "median_rss_kib": 74814,
+        "max_rss_kib": 411520,
+        "min_rss_kib": 62472,
+        "lowest_in_row": 0,
+        "rank_vs_c": 27
+      },
+      {
+        "id": "ts",
+        "name": "TypeScript",
+        "color": "#3178c6",
+        "tier": "Managed / JIT",
+        "memory": "V8 Generational GC",
+        "repo": "https://github.com/microsoft/TypeScript",
+        "is_control": false,
+        "geomean_vs_c": 20.2692,
+        "score_c100": 4.9,
+        "small_vs_c": 30.6392,
+        "heavy_vs_c": 12.0303,
+        "st_vs_c": 14.5224,
+        "mt_vs_c": 55.1107,
+        "median_rss_kib": 88794,
+        "max_rss_kib": 809160,
+        "min_rss_kib": 72616,
+        "lowest_in_row": 0,
+        "rank_vs_c": 28
+      },
+      {
+        "id": "ex",
+        "name": "Elixir",
+        "color": "#8847b9",
+        "tier": "Managed / JIT",
+        "memory": "Per-process BEAM GC",
+        "repo": "https://github.com/elixir-lang/elixir",
+        "is_control": false,
+        "geomean_vs_c": 21.6793,
+        "score_c100": 4.6,
+        "small_vs_c": 34.3283,
+        "heavy_vs_c": 15.661,
+        "st_vs_c": 21.4946,
+        "mt_vs_c": 22.2428,
+        "median_rss_kib": 116490,
+        "max_rss_kib": 772132,
+        "min_rss_kib": 81056,
+        "lowest_in_row": 0,
+        "rank_vs_c": 29
+      },
+      {
+        "id": "php",
+        "name": "PHP",
+        "color": "#777bb4",
+        "tier": "Scripting",
+        "memory": "Refcount + cycle GC",
+        "repo": "https://github.com/php/php-src",
+        "is_control": false,
+        "geomean_vs_c": 24.1238,
+        "score_c100": 4.1,
+        "small_vs_c": 44.3558,
+        "heavy_vs_c": 14.7579,
+        "st_vs_c": 20.3474,
+        "mt_vs_c": 40.203,
+        "median_rss_kib": 129348,
+        "max_rss_kib": 1160056,
+        "min_rss_kib": 103392,
+        "lowest_in_row": 0,
+        "rank_vs_c": 30
+      }
+    ],
+    "workloads": [
+      {
+        "id": "01_sieve",
+        "name": "Odd-only bit-packed Sieve of Eratosthenes",
+        "threading": "single-threaded",
+        "lowest_lang_id": "mach",
+        "lowest_lang": "Mach",
+        "lowest_kib": 5804,
+        "c_kib": 7472
+      },
+      {
+        "id": "02_nbody",
+        "name": "5-body gravitational N-body simulation",
+        "threading": "single-threaded",
+        "lowest_lang_id": "zig",
+        "lowest_lang": "Zig",
+        "lowest_kib": 1060,
+        "c_kib": 1596
+      },
+      {
+        "id": "03_matmul",
+        "name": "Dense 512x512 f64 matrix multiplication (i-k-j)",
+        "threading": "single-threaded",
+        "lowest_lang_id": "swt",
+        "lowest_lang": "Sweat",
+        "lowest_kib": 5888,
+        "c_kib": 7240
+      },
+      {
+        "id": "04_mandelbrot",
+        "name": "2048x2048 Mandelbrot fractal + FNV-1a checksum",
+        "threading": "single-threaded",
+        "lowest_lang_id": "dew",
+        "lowest_lang": "Dewdrop",
+        "lowest_kib": 816,
+        "c_kib": 1620
+      },
+      {
+        "id": "05_quicksort",
+        "name": "Iterative Hoare quicksort + insertion cutoff (u64)",
+        "threading": "single-threaded",
+        "lowest_lang_id": "mach",
+        "lowest_lang": "Mach",
+        "lowest_kib": 15448,
+        "c_kib": 16912
+      },
+      {
+        "id": "06_sha256",
+        "name": "Pure-language streaming SHA-256 over 128 MiB",
+        "threading": "single-threaded",
+        "lowest_lang_id": "swt",
+        "lowest_lang": "Sweat",
+        "lowest_kib": 1072,
+        "c_kib": 2376
+      },
+      {
+        "id": "07_hashmap",
+        "name": "Open-addressing linear-probing hash table churn",
+        "threading": "single-threaded",
+        "lowest_lang_id": "fire",
+        "lowest_lang": "Fire",
+        "lowest_kib": 99492,
+        "c_kib": 107968
+      },
+      {
+        "id": "08_binary_trees",
+        "name": "Heap-allocated binary tree churn (depth 4..16)",
+        "threading": "single-threaded",
+        "lowest_lang_id": "dew",
+        "lowest_lang": "Dewdrop",
+        "lowest_kib": 2068,
+        "c_kib": 9788
+      },
+      {
+        "id": "09_json_parse",
+        "name": "Recursive-descent JSON parser over synthetic records",
+        "threading": "single-threaded",
+        "lowest_lang_id": "swt",
+        "lowest_lang": "Sweat",
+        "lowest_kib": 8704,
+        "c_kib": 12424
+      },
+      {
+        "id": "10_dijkstra",
+        "name": "Sparse directed graph shortest paths (200k nodes)",
+        "threading": "single-threaded",
+        "lowest_lang_id": "swt",
+        "lowest_lang": "Sweat",
+        "lowest_kib": 13056,
+        "c_kib": 15004
+      },
+      {
+        "id": "11_fft",
+        "name": "In-place radix-2 Cooley-Tukey 1D FFT (N = 262,144, 12 passes)",
+        "threading": "single-threaded",
+        "lowest_lang_id": "swt",
+        "lowest_lang": "Sweat",
+        "lowest_kib": 4096,
+        "c_kib": 5732
+      },
+      {
+        "id": "12_raytrace",
+        "name": "512x512 3D sphere + checkerboard plane ray tracer (4 bounces)",
+        "threading": "single-threaded",
+        "lowest_lang_id": "mach",
+        "lowest_lang": "Mach",
+        "lowest_kib": 1060,
+        "c_kib": 1884
+      },
+      {
+        "id": "13_lz77",
+        "name": "Hash-table LZ77 compression + decompression over 16 MiB",
+        "threading": "single-threaded",
+        "lowest_lang_id": "swt",
+        "lowest_lang": "Sweat",
+        "lowest_kib": 34304,
+        "c_kib": 36816
+      },
+      {
+        "id": "14_blake3",
+        "name": "Pure-language streaming BLAKE3 Merkle-tree hashing over 128 MiB",
+        "threading": "single-threaded",
+        "lowest_lang_id": "swt",
+        "lowest_lang": "Sweat",
+        "lowest_kib": 1072,
+        "c_kib": 2428
+      },
+      {
+        "id": "15_regex_nfa",
+        "name": "29-state Thompson NFA bytecode VM across 400,000 lines",
+        "threading": "single-threaded",
+        "lowest_lang_id": "zig",
+        "lowest_lang": "Zig",
+        "lowest_kib": 1068,
+        "c_kib": 1404
+      },
+      {
+        "id": "16_mt_mandelbrot",
+        "name": "Multi-threaded 4096x4096 Mandelbrot fractal (16 workers)",
+        "threading": "multi-threaded",
+        "lowest_lang_id": "swt",
+        "lowest_lang": "Sweat",
+        "lowest_kib": 1092,
+        "c_kib": 2404
+      },
+      {
+        "id": "17_mt_matmul",
+        "name": "Multi-threaded 1024x1024 f64 matrix multiply (16 workers)",
+        "threading": "multi-threaded",
+        "lowest_lang_id": "dew",
+        "lowest_lang": "Dewdrop",
+        "lowest_kib": 24432,
+        "c_kib": 25776
+      },
+      {
+        "id": "18_mt_raytrace",
+        "name": "Multi-threaded 1024x1024 4x4 SSAA ray tracer (16 workers)",
+        "threading": "multi-threaded",
+        "lowest_lang_id": "mach",
+        "lowest_lang": "Mach",
+        "lowest_kib": 1076,
+        "c_kib": 1856
+      },
+      {
+        "id": "19_mt_blake3",
+        "name": "Multi-threaded BLAKE3 over 256 MiB (64 tasks, 16 workers)",
+        "threading": "multi-threaded",
+        "lowest_lang_id": "dew",
+        "lowest_lang": "Dewdrop",
+        "lowest_kib": 4076,
+        "c_kib": 5760
+      },
+      {
+        "id": "20_mt_binary_trees",
+        "name": "Multi-threaded binary tree churn (depth 4..16, 16 workers)",
+        "threading": "multi-threaded",
+        "lowest_lang_id": "mach",
+        "lowest_lang": "Mach",
+        "lowest_kib": 23552,
+        "c_kib": 73604
+      }
+    ],
+    "rss_matrix_kib": {
+      "01_sieve": {
+        "c": 7472,
+        "cpp": 9000,
+        "c3": 7080,
+        "zig": 6216,
+        "rs": 7740,
+        "d": 8336,
+        "v": 8600,
+        "go": 13896,
+        "cs": 35380,
+        "scala": 65948,
+        "h": 7380,
+        "hv": 7352,
+        "swt": 5888,
+        "blood": 7400,
+        "ocaml": 11064,
+        "rb": 21276,
+        "php": 115420,
+        "fire": 7180,
+        "koru": 7112,
+        "nim": 7392,
+        "ts": 76084,
+        "fs": 40964,
+        "hs": 10772,
+        "kt": 58388,
+        "swift": 12868,
+        "dart": 12176,
+        "ex": 93300,
+        "dew": 6164,
+        "mach": 5804,
+        "vx": 10272
+      },
+      "02_nbody": {
+        "c": 1596,
+        "cpp": 3396,
+        "c3": 1096,
+        "zig": 1060,
+        "rs": 1880,
+        "d": 2160,
+        "v": 2792,
+        "go": 5644,
+        "cs": 30912,
+        "scala": 63484,
+        "h": 1384,
+        "hv": 1936,
+        "swt": 1068,
+        "blood": 1424,
+        "ocaml": 4928,
+        "rb": 15648,
+        "php": 105312,
+        "fire": 1660,
+        "koru": 1112,
+        "nim": 1620,
+        "ts": 72616,
+        "fs": 34704,
+        "hs": 5168,
+        "kt": 51504,
+        "swift": 8444,
+        "dart": 6268,
+        "ex": 81360,
+        "dew": 1060,
+        "mach": 1092,
+        "vx": 4444
+      },
+      "03_matmul": {
+        "c": 7240,
+        "cpp": 9008,
+        "c3": 6984,
+        "zig": 6432,
+        "rs": 7820,
+        "d": 8268,
+        "v": 8548,
+        "go": 13928,
+        "cs": 35904,
+        "scala": 68612,
+        "h": 6956,
+        "hv": 7284,
+        "swt": 5888,
+        "blood": 7536,
+        "ocaml": 11180,
+        "rb": 25180,
+        "php": 122652,
+        "fire": 7876,
+        "koru": 7340,
+        "nim": 7232,
+        "ts": 79356,
+        "fs": 41408,
+        "hs": 10932,
+        "kt": 59080,
+        "swift": 13088,
+        "dart": 12068,
+        "ex": 151500,
+        "dew": 6164,
+        "mach": 6160,
+        "vx": 10072
+      },
+      "04_mandelbrot": {
+        "c": 1620,
+        "cpp": 3472,
+        "c3": 1320,
+        "zig": 1072,
+        "rs": 1920,
+        "d": 2484,
+        "v": 3060,
+        "go": 5676,
+        "cs": 29748,
+        "scala": 62472,
+        "h": 1612,
+        "hv": 1912,
+        "swt": 1060,
+        "blood": 1636,
+        "ocaml": 5412,
+        "rb": 20700,
+        "php": 112104,
+        "fire": 1608,
+        "koru": 1572,
+        "nim": 1840,
+        "ts": 73720,
+        "fs": 35936,
+        "hs": 5276,
+        "kt": 52132,
+        "swift": 8660,
+        "dart": 6296,
+        "ex": 81056,
+        "dew": 816,
+        "mach": 1072,
+        "vx": 4636
+      },
+      "05_quicksort": {
+        "c": 16912,
+        "cpp": 18468,
+        "c3": 16524,
+        "zig": 15792,
+        "rs": 17232,
+        "d": 17844,
+        "v": 17808,
+        "go": 24212,
+        "cs": 48328,
+        "scala": 78736,
+        "h": 16584,
+        "hv": 16880,
+        "swt": 15616,
+        "blood": 17344,
+        "ocaml": 20452,
+        "rb": 100056,
+        "php": 137100,
+        "fire": 16228,
+        "koru": 16708,
+        "nim": 16840,
+        "ts": 95160,
+        "fs": 51156,
+        "hs": 20548,
+        "kt": 70188,
+        "swift": 24076,
+        "dart": 21772,
+        "ex": 97304,
+        "dew": 16404,
+        "mach": 15448,
+        "vx": 19780
+      },
+      "06_sha256": {
+        "c": 2376,
+        "cpp": 3888,
+        "c3": 2120,
+        "zig": 1548,
+        "rs": 2744,
+        "d": 3236,
+        "v": 3580,
+        "go": 5804,
+        "cs": 31352,
+        "scala": 66612,
+        "h": 2380,
+        "hv": 2420,
+        "swt": 1072,
+        "blood": 2424,
+        "ocaml": 6008,
+        "rb": 17100,
+        "php": 103604,
+        "fire": 2100,
+        "koru": 2084,
+        "nim": 2144,
+        "ts": 72820,
+        "fs": 33800,
+        "hs": 6012,
+        "kt": 54588,
+        "swift": 8828,
+        "dart": 7188,
+        "ex": 277800,
+        "dew": 2072,
+        "mach": 1080,
+        "vx": 5292
+      },
+      "07_hashmap": {
+        "c": 107968,
+        "cpp": 109276,
+        "c3": 107716,
+        "zig": 105108,
+        "rs": 108272,
+        "d": 108676,
+        "v": 109456,
+        "go": 139312,
+        "cs": 164656,
+        "scala": 223496,
+        "h": 107872,
+        "hv": 107716,
+        "swt": 104144,
+        "blood": 132256,
+        "ocaml": 111196,
+        "rb": 186332,
+        "php": 403328,
+        "fire": 99492,
+        "koru": 105780,
+        "nim": 133352,
+        "ts": 186988,
+        "fs": 167924,
+        "hs": 115320,
+        "kt": 210192,
+        "swift": 113532,
+        "dart": 111420,
+        "ex": 273988,
+        "dew": 107664,
+        "mach": 104416,
+        "vx": 110268
+      },
+      "08_binary_trees": {
+        "c": 9788,
+        "cpp": 11588,
+        "c3": 9256,
+        "zig": 4096,
+        "rs": 10120,
+        "d": 25600,
+        "v": 36468,
+        "go": 16912,
+        "cs": 61428,
+        "scala": 376640,
+        "h": 9576,
+        "hv": 12916,
+        "swt": 4096,
+        "blood": 9800,
+        "ocaml": 10352,
+        "rb": 25768,
+        "php": 128544,
+        "fire": 7360,
+        "koru": 5172,
+        "nim": 5456,
+        "ts": 304268,
+        "fs": 64224,
+        "hs": 13136,
+        "kt": 364684,
+        "swift": 20684,
+        "dart": 49024,
+        "ex": 111028,
+        "dew": 2068,
+        "mach": 3840,
+        "vx": 8660
+      },
+      "09_json_parse": {
+        "c": 12424,
+        "cpp": 13480,
+        "c3": 10148,
+        "zig": 11528,
+        "rs": 11804,
+        "d": 12012,
+        "v": 14972,
+        "go": 18008,
+        "cs": 44328,
+        "scala": 80600,
+        "h": 11184,
+        "hv": 11008,
+        "swt": 8704,
+        "blood": 11568,
+        "ocaml": 17276,
+        "rb": 26356,
+        "php": 130152,
+        "fire": 10856,
+        "koru": 11432,
+        "nim": 10772,
+        "ts": 87532,
+        "fs": 49828,
+        "hs": 19380,
+        "kt": 71204,
+        "swift": 17512,
+        "dart": 16904,
+        "ex": 222396,
+        "dew": 10260,
+        "mach": 9432,
+        "vx": 14528
+      },
+      "10_dijkstra": {
+        "c": 15004,
+        "cpp": 19204,
+        "c3": 14804,
+        "zig": 15212,
+        "rs": 15320,
+        "d": 15760,
+        "v": 20984,
+        "go": 32344,
+        "cs": 50928,
+        "scala": 89044,
+        "h": 14720,
+        "hv": 15064,
+        "swt": 13056,
+        "blood": 17196,
+        "ocaml": 33168,
+        "rb": 41500,
+        "php": 161732,
+        "fire": 17120,
+        "koru": 16044,
+        "nim": 20160,
+        "ts": 90056,
+        "fs": 55780,
+        "hs": 18012,
+        "kt": 78768,
+        "swift": 23012,
+        "dart": 21912,
+        "ex": 103212,
+        "dew": 16148,
+        "mach": 14948,
+        "vx": 17828
+      },
+      "11_fft": {
+        "c": 5732,
+        "cpp": 7216,
+        "c3": 5776,
+        "zig": 4384,
+        "rs": 6292,
+        "d": 6356,
+        "v": 8396,
+        "go": 12012,
+        "cs": 36228,
+        "scala": 66920,
+        "h": 5704,
+        "hv": 5796,
+        "swt": 4096,
+        "blood": 5744,
+        "ocaml": 9344,
+        "rb": 25016,
+        "php": 113412,
+        "fire": 5856,
+        "koru": 5540,
+        "nim": 5736,
+        "ts": 79416,
+        "fs": 39256,
+        "hs": 9124,
+        "kt": 58300,
+        "swift": 12392,
+        "dart": 10108,
+        "ex": 347892,
+        "dew": 4116,
+        "mach": 4096,
+        "vx": 8684
+      },
+      "12_raytrace": {
+        "c": 1884,
+        "cpp": 3284,
+        "c3": 1116,
+        "zig": 1068,
+        "rs": 1892,
+        "d": 2264,
+        "v": 2760,
+        "go": 3640,
+        "cs": 32704,
+        "scala": 63368,
+        "h": 1636,
+        "hv": 2216,
+        "swt": 1072,
+        "blood": 1664,
+        "ocaml": 4992,
+        "rb": 21416,
+        "php": 103392,
+        "fire": 1704,
+        "koru": 1092,
+        "nim": 1688,
+        "ts": 78752,
+        "fs": 35092,
+        "hs": 9464,
+        "kt": 50244,
+        "swift": 8660,
+        "dart": 6260,
+        "ex": 82148,
+        "dew": 1072,
+        "mach": 1060,
+        "vx": 4588
+      },
+      "13_lz77": {
+        "c": 36816,
+        "cpp": 52896,
+        "c3": 36164,
+        "zig": 35624,
+        "rs": 37264,
+        "d": 38536,
+        "v": 52176,
+        "go": 44800,
+        "cs": 68628,
+        "scala": 121644,
+        "h": 36912,
+        "hv": 36884,
+        "swt": 34304,
+        "blood": 36856,
+        "ocaml": 54964,
+        "rb": 57116,
+        "php": 186000,
+        "fire": 37036,
+        "koru": 36496,
+        "nim": 36668,
+        "ts": 108932,
+        "fs": 71952,
+        "hs": 40148,
+        "kt": 110852,
+        "swift": 43340,
+        "dart": 41968,
+        "ex": 121952,
+        "dew": 51476,
+        "mach": 35340,
+        "vx": 39384
+      },
+      "14_blake3": {
+        "c": 2428,
+        "cpp": 3916,
+        "c3": 2120,
+        "zig": 1108,
+        "rs": 2992,
+        "d": 3236,
+        "v": 3576,
+        "go": 5780,
+        "cs": 32720,
+        "scala": 67164,
+        "h": 2104,
+        "hv": 2440,
+        "swt": 1072,
+        "blood": 2408,
+        "ocaml": 5964,
+        "rb": 18104,
+        "php": 106844,
+        "fire": 2140,
+        "koru": 2136,
+        "nim": 2108,
+        "ts": 77728,
+        "fs": 34268,
+        "hs": 5884,
+        "kt": 58624,
+        "swift": 9060,
+        "dart": 7144,
+        "ex": 289736,
+        "dew": 2068,
+        "mach": 1092,
+        "vx": 5060
+      },
+      "15_regex_nfa": {
+        "c": 1404,
+        "cpp": 3396,
+        "c3": 1096,
+        "zig": 1068,
+        "rs": 1728,
+        "d": 2184,
+        "v": 2560,
+        "go": 5676,
+        "cs": 30612,
+        "scala": 66236,
+        "h": 1376,
+        "hv": 1948,
+        "swt": 1112,
+        "blood": 1664,
+        "ocaml": 4992,
+        "rb": 20856,
+        "php": 105452,
+        "fire": 1096,
+        "koru": 1108,
+        "nim": 1100,
+        "ts": 76028,
+        "fs": 36112,
+        "hs": 9212,
+        "kt": 58064,
+        "swift": 8584,
+        "dart": 6152,
+        "ex": 81584,
+        "dew": 1108,
+        "mach": 1092,
+        "vx": 4540
+      },
+      "16_mt_mandelbrot": {
+        "c": 2404,
+        "cpp": 5364,
+        "c3": 2640,
+        "zig": 12388,
+        "rs": 3760,
+        "d": 3540,
+        "v": 4540,
+        "go": 13984,
+        "cs": 31604,
+        "scala": 70892,
+        "h": 2936,
+        "hv": 3408,
+        "swt": 1092,
+        "blood": 2140,
+        "ocaml": 38128,
+        "rb": 15892,
+        "php": 149060,
+        "fire": 1672,
+        "koru": 3412,
+        "nim": 3164,
+        "ts": 412120,
+        "fs": 36208,
+        "hs": 8180,
+        "kt": 55732,
+        "swift": 9860,
+        "dart": 6968,
+        "ex": 84472,
+        "dew": 1536,
+        "mach": 4124,
+        "vx": 4784
+      },
+      "17_mt_matmul": {
+        "c": 25776,
+        "cpp": 27688,
+        "c3": 24812,
+        "zig": 34640,
+        "rs": 25600,
+        "d": 26724,
+        "v": 27276,
+        "go": 32716,
+        "cs": 58068,
+        "scala": 92344,
+        "h": 25432,
+        "hv": 26300,
+        "swt": 24832,
+        "blood": 26428,
+        "ocaml": 60756,
+        "rb": 33992,
+        "php": 866636,
+        "fire": 24652,
+        "koru": 25788,
+        "nim": 25832,
+        "ts": 429460,
+        "fs": 61024,
+        "hs": 30556,
+        "kt": 84232,
+        "swift": 32040,
+        "dart": 308112,
+        "ex": 251484,
+        "dew": 24432,
+        "mach": 26648,
+        "vx": 28972
+      },
+      "18_mt_raytrace": {
+        "c": 1856,
+        "cpp": 3360,
+        "c3": 1348,
+        "zig": 8508,
+        "rs": 2196,
+        "d": 2964,
+        "v": 3304,
+        "go": 11880,
+        "cs": 29904,
+        "scala": 79616,
+        "h": 1912,
+        "hv": 2276,
+        "swt": 1092,
+        "blood": 1968,
+        "ocaml": 36120,
+        "rb": 15820,
+        "php": 151216,
+        "fire": 2140,
+        "koru": 1372,
+        "nim": 2140,
+        "ts": 413620,
+        "fs": 35200,
+        "hs": 70336,
+        "kt": 68372,
+        "swift": 9084,
+        "dart": 6256,
+        "ex": 85200,
+        "dew": 1092,
+        "mach": 1076,
+        "vx": 4404
+      },
+      "19_mt_blake3": {
+        "c": 5760,
+        "cpp": 7120,
+        "c3": 5676,
+        "zig": 14164,
+        "rs": 6144,
+        "d": 6444,
+        "v": 6796,
+        "go": 14120,
+        "cs": 37008,
+        "scala": 89440,
+        "h": 5576,
+        "hv": 5980,
+        "swt": 4096,
+        "blood": 6260,
+        "ocaml": 40088,
+        "rb": 19928,
+        "php": 225980,
+        "fire": 27500,
+        "koru": 5300,
+        "nim": 5864,
+        "ts": 418456,
+        "fs": 38436,
+        "hs": 10676,
+        "kt": 79420,
+        "swift": 12696,
+        "dart": 76088,
+        "ex": 772132,
+        "dew": 4076,
+        "mach": 6172,
+        "vx": 8584
+      },
+      "20_mt_binary_trees": {
+        "c": 73604,
+        "cpp": 74848,
+        "c3": 73804,
+        "zig": 37208,
+        "rs": 73556,
+        "d": 125632,
+        "v": 105388,
+        "go": 58348,
+        "cs": 164936,
+        "scala": 411520,
+        "h": 74292,
+        "hv": 100212,
+        "swt": 28420,
+        "blood": 63460,
+        "ocaml": 49528,
+        "rb": 26112,
+        "php": 1160056,
+        "fire": 40544,
+        "koru": 27480,
+        "nim": 38468,
+        "ts": 809160,
+        "fs": 125024,
+        "hs": 78372,
+        "kt": 414200,
+        "swift": 116268,
+        "dart": 89840,
+        "ex": 189952,
+        "dew": 35032,
+        "mach": 23552,
+        "vx": 70312
+      }
+    }
+  },
+  "conciseness": {
+    "schema_version": 1,
+    "metric_primary": "sloc",
+    "metrics": [
+      "sloc",
+      "non_ws_bytes",
+      "tokens",
+      "raw_lines"
+    ],
+    "rules": [
+      "Standard idiomatic formatting only (no semicolon packing or code-golf tricks).",
+      "SLOC counts non-blank lines after stripping language-specific comments.",
+      "Non-whitespace bytes and lexical tokens are computed on comment-stripped source.",
+      "Every program reads input.csv (and edge_input.csv when present) from stdin and must match expected output byte-for-byte."
+    ],
+    "tasks": [
+      {
+        "id": "01_log_report",
+        "name": "Service Log Analyzer & JSON Report",
+        "description": "Parse CSV access logs from stdin, validate & reject malformed rows, filter prod non-health traffic, aggregate per-service stats with sorted P95 latency, multi-key sort services, and emit compact JSON.",
+        "input_lines": 309,
+        "input_bytes": 13639,
+        "expected_result": "RESULT={\"matched\":154,\"filtered\":132,\"malformed\":14,\"services\":[{\"service\":\"billing\",\"count\":38,\"errors\":10,\"bytes\":136574,\"min_ms\":35,\"avg_ms\":155,\"p95_ms\":471,\"max_ms\":471},{\"service\":\"worker\",\"count\":29,\"errors\":3,\"bytes\":106818,\"min_ms\":71,\"avg_ms\":189,\"p95_ms\":323,\"max_ms\":342},{\"service\":\"ingest\",\"count\":24,\"errors\":3,\"bytes\":117761,\"min_ms\":19,\"avg_ms\":82,\"p95_ms\":198,\"max_ms\":464},{\"service\":\"search\",\"count\":21,\"errors\":2,\"bytes\":102817,\"min_ms\":46,\"avg_ms\":142,\"p95_ms\":200,\"max_ms\":220},{\"service\":\"auth\",\"count\":27,\"errors\":0,\"bytes\":109472,\"min_ms\":13,\"avg_ms\":31,\"p95_ms\":55,\"max_ms\":56},{\"service\":\"edge\",\"count\":15,\"errors\":0,\"bytes\":50285,\"min_ms\":4,\"avg_ms\":11,\"p95_ms\":18,\"max_ms\":18}]}",
+        "c_sloc": 164,
+        "entries": [
+          {
+            "id": "swt",
+            "name": "Sweat",
+            "parity": true,
+            "file": "conciseness/01_log_report/prog.swt",
+            "raw_lines": 68,
+            "sloc": 63,
+            "non_ws_bytes": 1506,
+            "tokens": 563,
+            "tokens_per_sloc": 8.94,
+            "max_line_len": 118,
+            "anti_golf_warnings": [],
+            "rank": 1,
+            "sloc_vs_c": 0.384,
+            "color": "#b8cc4a",
+            "tier": "Native AOT",
+            "ext": "swt",
+            "memory": "Ownership / Box",
+            "repo": "https://github.com/taserob/sweat-lang",
+            "is_control": false
+          },
+          {
+            "id": "rb",
+            "name": "Ruby",
+            "parity": true,
+            "file": "conciseness/01_log_report/prog.rb",
+            "raw_lines": 76,
+            "sloc": 65,
+            "non_ws_bytes": 1190,
+            "tokens": 434,
+            "tokens_per_sloc": 6.68,
+            "max_line_len": 75,
+            "anti_golf_warnings": [],
+            "rank": 2,
+            "sloc_vs_c": 0.396,
+            "color": "#cc342d",
+            "tier": "Scripting",
+            "ext": "rb",
+            "memory": "GC (+YJIT)",
+            "repo": "https://github.com/ruby/ruby",
+            "is_control": false
+          },
+          {
+            "id": "fs",
+            "name": "F#",
+            "parity": true,
+            "file": "conciseness/01_log_report/prog.fs",
+            "raw_lines": 75,
+            "sloc": 67,
+            "non_ws_bytes": 1989,
+            "tokens": 619,
+            "tokens_per_sloc": 9.24,
+            "max_line_len": 126,
+            "anti_golf_warnings": [],
+            "rank": 3,
+            "sloc_vs_c": 0.409,
+            "color": "#30b9db",
+            "tier": "Managed / JIT",
+            "ext": "fs",
+            "memory": "Generational GC (.NET)",
+            "repo": "https://github.com/dotnet/fsharp",
+            "is_control": false
+          },
+          {
+            "id": "ex",
+            "name": "Elixir",
+            "parity": true,
+            "file": "conciseness/01_log_report/prog.ex",
+            "raw_lines": 93,
+            "sloc": 77,
+            "non_ws_bytes": 1853,
+            "tokens": 688,
+            "tokens_per_sloc": 8.94,
+            "max_line_len": 108,
+            "anti_golf_warnings": [],
+            "rank": 4,
+            "sloc_vs_c": 0.47,
+            "color": "#8847b9",
+            "tier": "Managed / JIT",
+            "ext": "ex",
+            "memory": "Per-process BEAM GC",
+            "repo": "https://github.com/elixir-lang/elixir",
+            "is_control": false
+          },
+          {
+            "id": "php",
+            "name": "PHP",
+            "parity": true,
+            "file": "conciseness/01_log_report/prog.php",
+            "raw_lines": 89,
+            "sloc": 81,
+            "non_ws_bytes": 1702,
+            "tokens": 608,
+            "tokens_per_sloc": 7.51,
+            "max_line_len": 82,
+            "anti_golf_warnings": [],
+            "rank": 5,
+            "sloc_vs_c": 0.494,
+            "color": "#777bb4",
+            "tier": "Scripting",
+            "ext": "php",
+            "memory": "Refcount + cycle GC",
+            "repo": "https://github.com/php/php-src",
+            "is_control": false
+          },
+          {
+            "id": "hs",
+            "name": "Haskell",
+            "parity": true,
+            "file": "conciseness/01_log_report/prog.hs",
+            "raw_lines": 97,
+            "sloc": 85,
+            "non_ws_bytes": 2546,
+            "tokens": 832,
+            "tokens_per_sloc": 9.79,
+            "max_line_len": 115,
+            "anti_golf_warnings": [],
+            "rank": 6,
+            "sloc_vs_c": 0.518,
+            "color": "#8f6ac8",
+            "tier": "Native AOT",
+            "ext": "hs",
+            "memory": "Generational GC (GHC RTS)",
+            "repo": "https://github.com/ghc/ghc",
+            "is_control": false
+          },
+          {
+            "id": "nim",
+            "name": "Nim",
+            "parity": true,
+            "file": "conciseness/01_log_report/prog.nim",
+            "raw_lines": 97,
+            "sloc": 88,
+            "non_ws_bytes": 1684,
+            "tokens": 601,
+            "tokens_per_sloc": 6.83,
+            "max_line_len": 80,
+            "anti_golf_warnings": [],
+            "rank": 7,
+            "sloc_vs_c": 0.537,
+            "color": "#eab308",
+            "tier": "Native AOT",
+            "ext": "nim",
+            "memory": "ORC (ARC + cycle collector)",
+            "repo": "https://github.com/nim-lang/Nim",
+            "is_control": false
+          },
+          {
+            "id": "d",
+            "name": "D",
+            "parity": true,
+            "file": "conciseness/01_log_report/prog.d",
+            "raw_lines": 97,
+            "sloc": 89,
+            "non_ws_bytes": 1983,
+            "tokens": 734,
+            "tokens_per_sloc": 8.25,
+            "max_line_len": 111,
+            "anti_golf_warnings": [],
+            "rank": 8,
+            "sloc_vs_c": 0.543,
+            "color": "#b0424f",
+            "tier": "Native AOT",
+            "ext": "d",
+            "memory": "GC (-boundscheck=off)",
+            "repo": "https://github.com/ldc-developers/ldc",
+            "is_control": false
+          },
+          {
+            "id": "cs",
+            "name": "C#",
+            "parity": true,
+            "file": "conciseness/01_log_report/prog.cs",
+            "raw_lines": 98,
+            "sloc": 90,
+            "non_ws_bytes": 2370,
+            "tokens": 795,
+            "tokens_per_sloc": 8.83,
+            "max_line_len": 131,
+            "anti_golf_warnings": [],
+            "rank": 9,
+            "sloc_vs_c": 0.549,
+            "color": "#8c5cdb",
+            "tier": "Managed / JIT",
+            "ext": "cs",
+            "memory": "Generational GC",
+            "repo": "https://github.com/dotnet/roslyn",
+            "is_control": false
+          },
+          {
+            "id": "kt",
+            "name": "Kotlin",
+            "parity": true,
+            "file": "conciseness/01_log_report/prog.kt",
+            "raw_lines": 98,
+            "sloc": 91,
+            "non_ws_bytes": 2038,
+            "tokens": 692,
+            "tokens_per_sloc": 7.6,
+            "max_line_len": 117,
+            "anti_golf_warnings": [],
+            "rank": 10,
+            "sloc_vs_c": 0.555,
+            "color": "#7f52ff",
+            "tier": "Managed / JIT",
+            "ext": "kt",
+            "memory": "JVM GC",
+            "repo": "https://github.com/JetBrains/kotlin",
+            "is_control": false
+          },
+          {
+            "id": "dart",
+            "name": "Dart",
+            "parity": true,
+            "file": "conciseness/01_log_report/prog.dart",
+            "raw_lines": 116,
+            "sloc": 104,
+            "non_ws_bytes": 1929,
+            "tokens": 672,
+            "tokens_per_sloc": 6.46,
+            "max_line_len": 79,
+            "anti_golf_warnings": [],
+            "rank": 11,
+            "sloc_vs_c": 0.634,
+            "color": "#00b4ab",
+            "tier": "Native AOT",
+            "ext": "dart",
+            "memory": "Generational GC (Dart AOT)",
+            "repo": "https://github.com/dart-lang/sdk",
+            "is_control": false
+          },
+          {
+            "id": "ts",
+            "name": "TypeScript",
+            "parity": true,
+            "file": "conciseness/01_log_report/prog.ts",
+            "raw_lines": 125,
+            "sloc": 110,
+            "non_ws_bytes": 1995,
+            "tokens": 739,
+            "tokens_per_sloc": 6.72,
+            "max_line_len": 88,
+            "anti_golf_warnings": [],
+            "rank": 12,
+            "sloc_vs_c": 0.671,
+            "color": "#3178c6",
+            "tier": "Managed / JIT",
+            "ext": "ts",
+            "memory": "V8 Generational GC",
+            "repo": "https://github.com/microsoft/TypeScript",
+            "is_control": false
+          },
+          {
+            "id": "swift",
+            "name": "Swift",
+            "parity": true,
+            "file": "conciseness/01_log_report/prog.swift",
+            "raw_lines": 120,
+            "sloc": 110,
+            "non_ws_bytes": 2253,
+            "tokens": 696,
+            "tokens_per_sloc": 6.33,
+            "max_line_len": 116,
+            "anti_golf_warnings": [],
+            "rank": 13,
+            "sloc_vs_c": 0.671,
+            "color": "#f05138",
+            "tier": "Native AOT",
+            "ext": "swift",
+            "memory": "ARC",
+            "repo": "https://github.com/swiftlang/swift",
+            "is_control": false
+          },
+          {
+            "id": "scala",
+            "name": "Scala",
+            "parity": true,
+            "file": "conciseness/01_log_report/prog.scala",
+            "raw_lines": 122,
+            "sloc": 114,
+            "non_ws_bytes": 2421,
+            "tokens": 885,
+            "tokens_per_sloc": 7.76,
+            "max_line_len": 105,
+            "anti_golf_warnings": [],
+            "rank": 14,
+            "sloc_vs_c": 0.695,
+            "color": "#dc322f",
+            "tier": "Managed / JIT",
+            "ext": "scala",
+            "memory": "JVM GC",
+            "repo": "https://github.com/scala/scala3",
+            "is_control": false
+          },
+          {
+            "id": "ocaml",
+            "name": "OCaml",
+            "parity": true,
+            "file": "conciseness/01_log_report/prog.ml",
+            "raw_lines": 124,
+            "sloc": 118,
+            "non_ws_bytes": 2501,
+            "tokens": 822,
+            "tokens_per_sloc": 6.97,
+            "max_line_len": 122,
+            "anti_golf_warnings": [],
+            "rank": 15,
+            "sloc_vs_c": 0.72,
+            "color": "#ec6813",
+            "tier": "Native AOT",
+            "ext": "ml",
+            "memory": "GC (OCaml 5 domains)",
+            "repo": "https://github.com/ocaml/ocaml",
+            "is_control": false
+          },
+          {
+            "id": "cpp",
+            "name": "C++",
+            "parity": true,
+            "file": "conciseness/01_log_report/prog.cpp",
+            "raw_lines": 133,
+            "sloc": 120,
+            "non_ws_bytes": 3035,
+            "tokens": 1186,
+            "tokens_per_sloc": 9.88,
+            "max_line_len": 110,
+            "anti_golf_warnings": [],
+            "rank": 16,
+            "sloc_vs_c": 0.732,
+            "color": "#3b82f6",
+            "tier": "Native AOT",
+            "ext": "cpp",
+            "memory": "Manual / RAII",
+            "repo": "https://github.com/gcc-mirror/gcc",
+            "is_control": false
+          },
+          {
+            "id": "go",
+            "name": "Go",
+            "parity": true,
+            "file": "conciseness/01_log_report/prog.go",
+            "raw_lines": 135,
+            "sloc": 125,
+            "non_ws_bytes": 2192,
+            "tokens": 733,
+            "tokens_per_sloc": 5.86,
+            "max_line_len": 75,
+            "anti_golf_warnings": [],
+            "rank": 17,
+            "sloc_vs_c": 0.762,
+            "color": "#00add8",
+            "tier": "Native AOT",
+            "ext": "go",
+            "memory": "Concurrent GC",
+            "repo": "https://github.com/golang/go",
+            "is_control": false
+          },
+          {
+            "id": "rs",
+            "name": "Rust",
+            "parity": true,
+            "file": "conciseness/01_log_report/prog.rs",
+            "raw_lines": 145,
+            "sloc": 136,
+            "non_ws_bytes": 2562,
+            "tokens": 993,
+            "tokens_per_sloc": 7.3,
+            "max_line_len": 129,
+            "anti_golf_warnings": [],
+            "rank": 18,
+            "sloc_vs_c": 0.829,
+            "color": "#de703d",
+            "tier": "Native AOT",
+            "ext": "rs",
+            "memory": "Ownership / Box",
+            "repo": "https://github.com/rust-lang/rust",
+            "is_control": false
+          },
+          {
+            "id": "fire",
+            "name": "Fire",
+            "parity": true,
+            "file": "conciseness/01_log_report/prog.fire",
+            "raw_lines": 165,
+            "sloc": 148,
+            "non_ws_bytes": 3569,
+            "tokens": 1300,
+            "tokens_per_sloc": 8.78,
+            "max_line_len": 112,
+            "anti_golf_warnings": [],
+            "rank": 19,
+            "sloc_vs_c": 0.902,
+            "color": "#f97316",
+            "tier": "Native AOT",
+            "ext": "fire",
+            "memory": "Index-arena ByteBuf",
+            "repo": "https://github.com/justrach/firelang",
+            "is_control": false
+          },
+          {
+            "id": "c3",
+            "name": "C3",
+            "parity": true,
+            "file": "conciseness/01_log_report/prog.c3",
+            "raw_lines": 162,
+            "sloc": 149,
+            "non_ws_bytes": 2742,
+            "tokens": 999,
+            "tokens_per_sloc": 6.7,
+            "max_line_len": 114,
+            "anti_golf_warnings": [],
+            "rank": 20,
+            "sloc_vs_c": 0.909,
+            "color": "#6366f1",
+            "tier": "Native AOT",
+            "ext": "c3",
+            "memory": "Manual (malloc/free)",
+            "repo": "https://github.com/c3lang/c3c",
+            "is_control": false
+          },
+          {
+            "id": "koru",
+            "name": "Koru",
+            "parity": true,
+            "file": "conciseness/01_log_report/prog.kz",
+            "raw_lines": 166,
+            "sloc": 152,
+            "non_ws_bytes": 4065,
+            "tokens": 1455,
+            "tokens_per_sloc": 9.57,
+            "max_line_len": 119,
+            "anti_golf_warnings": [],
+            "rank": 21,
+            "sloc_vs_c": 0.927,
+            "color": "#14b8a6",
+            "tier": "Native AOT",
+            "ext": "kz",
+            "memory": "Manual / Zig backend",
+            "repo": "https://github.com/korulang/koru",
+            "is_control": false
+          },
+          {
+            "id": "zig",
+            "name": "Zig",
+            "parity": true,
+            "file": "conciseness/01_log_report/prog.zig",
+            "raw_lines": 167,
+            "sloc": 155,
+            "non_ws_bytes": 3926,
+            "tokens": 1484,
+            "tokens_per_sloc": 9.57,
+            "max_line_len": 100,
+            "anti_golf_warnings": [],
+            "rank": 22,
+            "sloc_vs_c": 0.945,
+            "color": "#f7a32e",
+            "tier": "Native AOT",
+            "ext": "zig",
+            "memory": "Manual allocator",
+            "repo": "https://github.com/ziglang/zig",
+            "is_control": false
+          },
+          {
+            "id": "v",
+            "name": "V",
+            "parity": true,
+            "file": "conciseness/01_log_report/prog.v",
+            "raw_lines": 172,
+            "sloc": 162,
+            "non_ws_bytes": 2496,
+            "tokens": 829,
+            "tokens_per_sloc": 5.12,
+            "max_line_len": 109,
+            "anti_golf_warnings": [],
+            "rank": 23,
+            "sloc_vs_c": 0.988,
+            "color": "#59ade0",
+            "tier": "Native AOT",
+            "ext": "v",
+            "memory": "GC / autofree",
+            "repo": "https://github.com/vlang/v",
+            "is_control": false
+          },
+          {
+            "id": "c",
+            "name": "C",
+            "parity": true,
+            "file": "conciseness/01_log_report/prog.c",
+            "raw_lines": 178,
+            "sloc": 164,
+            "non_ws_bytes": 3962,
+            "tokens": 1614,
+            "tokens_per_sloc": 9.84,
+            "max_line_len": 97,
+            "anti_golf_warnings": [],
+            "rank": 24,
+            "sloc_vs_c": 1.0,
+            "color": "#94a3b8",
+            "tier": "Native AOT",
+            "ext": "c",
+            "memory": "Manual (malloc/free)",
+            "repo": "https://github.com/gcc-mirror/gcc",
+            "is_control": true
+          },
+          {
+            "id": "h",
+            "name": "H",
+            "parity": true,
+            "file": "conciseness/01_log_report/prog.hln",
+            "raw_lines": 178,
+            "sloc": 168,
+            "non_ws_bytes": 2556,
+            "tokens": 851,
+            "tokens_per_sloc": 5.07,
+            "max_line_len": 110,
+            "anti_golf_warnings": [],
+            "rank": 25,
+            "sloc_vs_c": 1.024,
+            "color": "#e62429",
+            "tier": "Native AOT",
+            "ext": "hln",
+            "memory": "Manual (--no-gc, @[nogc])",
+            "repo": "https://github.com/hlangdev/h-lang",
+            "is_control": false
+          },
+          {
+            "id": "hv",
+            "name": "HV",
+            "parity": true,
+            "file": "conciseness/01_log_report/prog.hlv",
+            "raw_lines": 185,
+            "sloc": 172,
+            "non_ws_bytes": 2682,
+            "tokens": 947,
+            "tokens_per_sloc": 5.51,
+            "max_line_len": 110,
+            "anti_golf_warnings": [],
+            "rank": 26,
+            "sloc_vs_c": 1.049,
+            "color": "#00d4a1",
+            "tier": "Native AOT",
+            "ext": "hlv",
+            "memory": "GC in dual-plane sandbox",
+            "repo": "https://github.com/hlangdev/hv-lang",
+            "is_control": false
+          },
+          {
+            "id": "vx",
+            "name": "Vx",
+            "parity": true,
+            "file": "conciseness/01_log_report/prog.vx",
+            "raw_lines": 217,
+            "sloc": 201,
+            "non_ws_bytes": 3947,
+            "tokens": 1689,
+            "tokens_per_sloc": 8.4,
+            "max_line_len": 127,
+            "anti_golf_warnings": [],
+            "rank": 27,
+            "sloc_vs_c": 1.226,
+            "color": "#7dd3fc",
+            "tier": "Native AOT",
+            "ext": "vx",
+            "memory": "Ownership / RefArena (08/20)",
+            "repo": "https://github.com/vx-lang/Vx",
+            "is_control": false
+          },
+          {
+            "id": "dew",
+            "name": "Dewdrop",
+            "parity": true,
+            "file": "conciseness/01_log_report/prog.dew",
+            "raw_lines": 231,
+            "sloc": 210,
+            "non_ws_bytes": 4690,
+            "tokens": 1883,
+            "tokens_per_sloc": 8.97,
+            "max_line_len": 106,
+            "anti_golf_warnings": [],
+            "rank": 28,
+            "sloc_vs_c": 1.28,
+            "color": "#1b8a4b",
+            "tier": "Native AOT",
+            "ext": "dew",
+            "memory": "Checked arrays / regions (zero-GC)",
+            "repo": "https://github.com/dewdrop-org/dewdrop",
+            "is_control": false
+          },
+          {
+            "id": "blood",
+            "name": "Blood",
+            "parity": true,
+            "file": "conciseness/01_log_report/prog.blood",
+            "raw_lines": 239,
+            "sloc": 225,
+            "non_ws_bytes": 4169,
+            "tokens": 1725,
+            "tokens_per_sloc": 7.67,
+            "max_line_len": 107,
+            "anti_golf_warnings": [],
+            "rank": 29,
+            "sloc_vs_c": 1.372,
+            "color": "#a3144d",
+            "tier": "Native AOT",
+            "ext": "blood",
+            "memory": "Ownership / Box",
+            "repo": "https://github.com/anomalyco/blood",
+            "is_control": false
+          },
+          {
+            "id": "mach",
+            "name": "Mach",
+            "parity": true,
+            "file": "conciseness/01_log_report/prog.mach",
+            "raw_lines": 251,
+            "sloc": 233,
+            "non_ws_bytes": 4820,
+            "tokens": 2101,
+            "tokens_per_sloc": 9.02,
+            "max_line_len": 113,
+            "anti_golf_warnings": [],
+            "rank": 30,
+            "sloc_vs_c": 1.421,
+            "color": "#e11d90",
+            "tier": "Native AOT",
+            "ext": "mach",
+            "memory": "Manual (zero-GC)",
+            "repo": "https://github.com/briar-systems/mach",
+            "is_control": false
+          }
+        ]
+      }
+    ]
+  }
+}

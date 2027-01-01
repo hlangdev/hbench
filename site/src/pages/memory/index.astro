@@ -14,7 +14,7 @@ const fmtMem = (kib: number) => (kib >= 1024 ? `${(kib / 1024).toFixed(1)} MiB` 
 ---
 <Base
   title="Memory Footprint (Peak RSS) | langbench.org"
-  description="Standardized Peak RSS memory usage benchmark across 20 programming languages and 20 equal workloads. Lower memory usage is better."
+  description={`Standardized Peak RSS memory usage benchmark across ${memLangs.length} programming languages and ${memWorkloads.length} equal workloads. Lower memory usage is better.`}
   canonicalPath="/memory/"
 >
   <main id="main-content" class="page" tabindex="-1">

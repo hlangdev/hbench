@@ -48,12 +48,12 @@ reports also record the timed execution order. Raw samples are preserved.
 ## C-Controlled Ranking & Measurement Protocol (`langbench.org`)
 
 Official rankings published on [langbench.org](https://langbench.org) are
-tested on an **AMD Ryzen 9 7950X on Linux (`x86_64`)** across all 29 ranked
+tested on an **AMD Ryzen 9 7950X on Linux (`x86_64`)** across all 30 ranked
 languages and all 20 workloads:
 
 - **Cold interleaved pass:** 1 interleaved pass × (`1` warmup + `3` timed runs)
-  = `3` timed samples per `(language, workload)` cell (`1,740` total timed cold
-  samples across 29 languages × 20 workloads).
+  = `3` timed samples per `(language, workload)` cell (`1,800` total timed cold
+  samples across 30 languages × 20 workloads).
 - **Steady-state runs (`--steady`, separate table):** 3 passes × (`2` warmups +
   `5` timed iterations) = `15` timed samples per cell for C, H, and HV
   (`900` total steady samples). Steady-state timings are never mixed into
@@ -129,14 +129,16 @@ that fallback threads execute CPU work concurrently on every runtime.
 Release flags are toolchain defaults, not a normalized instruction-set or safety
 configuration. For example, Sweat (`1.3.2`) and Zig (`-O ReleaseFast`) emit
 512-bit AVX-512 (`%zmm`) by default on the Ryzen 9 7950X host, Dewdrop (`0.9.0`)
-emits 256-bit `x86-64-v3` (AVX2/FMA) by default, and C3 (`0.8.7`) emits 256-bit
-AVX (`%ymm`, default `--x86cpu=avx1`), while C, C++, H (`--no-gc`), HV, Rust,
-and Mach (`8.30.0`) target baseline `x86_64` SSE2. For memory safety, Rust, Go,
-C#, F#, Kotlin, Swift, Blood, and Sweat keep bounds checks on, Dewdrop compiles
-with `--prove-strict` to formally certify zero-`assume` bounds and guard elision
-on safe arrays, while C, C++, C3 (`-O3` implies `--safe=no`), H (`--no-gc`), D
-(`-boundscheck=off`), Zig (`-O ReleaseFast`), and Mach use unchecked compute
-indexing.
+emits 256-bit `x86-64-v3` (AVX2/FMA) by default, C3 (`0.8.7`) emits 256-bit
+AVX (`%ymm`, default `--x86cpu=avx1`), and Vx (`0.0.8`) compiles for the host
+CPU (no baseline `x86_64` flag; AVX2/AVX-512 where available) and uses cleared
+`std::arena::RefArena` arenas on `08` and `20`, while C, C++, H (`--no-gc`), HV,
+Rust, and Mach (`8.30.0`) target baseline `x86_64` SSE2. For memory safety,
+Rust, Go, C#, F#, Kotlin, Swift, Blood, and Sweat keep bounds checks on, Dewdrop
+compiles with `--prove-strict` to formally certify zero-`assume` bounds and
+guard elision on safe arrays, while C, C++, C3 (`-O3` implies `--safe=no`), H
+(`--no-gc`), D (`-boundscheck=off`), Zig (`-O ReleaseFast`), Mach, and Vx use
+unchecked compute indexing.
 Publish exact versions and flags, CPU, OS, warmup count, run count, and raw
 samples. Use matching hardware and runtime settings, avoid competing jobs, and
 repeat complete runs before interpreting small differences. Do not use
@@ -165,8 +167,8 @@ better**:
   the timing suite (including `hlc -O3 --no-gc` for H) and must print the exact
   `RESULT=` line from `benchmarks/expected.json` on every measured run.
 - **Interleaved sampling:** Each `(language, workload)` cell takes the median
-  Peak RSS across 3 interleaved runs (`1,740` total Peak RSS observations across
-  29 languages × 20 workloads).
+  Peak RSS across 3 interleaved runs (`1,800` total Peak RSS observations across
+  30 languages × 20 workloads).
 - **C-controlled ratio (lower is better):** `C (gcc -O3)` is anchored at `1.000x`
   (`Score 100.0`) on every workload. For each language `L` and workload `w`,
   `mem_ratio(L, w) = median_rss_kib(L, w) / median_rss_kib(C, w)`, combined via

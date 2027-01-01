@@ -203,9 +203,9 @@ if [ "$OS" = "darwin" ]; then
   <key>CFBundleIdentifier</key>
   <string>io.github.hlangdev.hbench</string>
   <key>CFBundleVersion</key>
-  <string>0.6.4</string>
+  <string>0.6.5</string>
   <key>CFBundleShortVersionString</key>
-  <string>0.6.4</string>
+  <string>0.6.5</string>
   <key>CFBundleExecutable</key>
   <string>hlbench-gui</string>
   <key>CFBundlePackageType</key>

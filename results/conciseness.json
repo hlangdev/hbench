@@ -414,6 +414,21 @@
           "sloc_vs_c": 1.049
         },
         {
+          "id": "vx",
+          "name": "Vx",
+          "parity": true,
+          "file": "conciseness/01_log_report/prog.vx",
+          "raw_lines": 217,
+          "sloc": 201,
+          "non_ws_bytes": 3947,
+          "tokens": 1689,
+          "tokens_per_sloc": 8.4,
+          "max_line_len": 127,
+          "anti_golf_warnings": [],
+          "rank": 27,
+          "sloc_vs_c": 1.226
+        },
+        {
           "id": "dew",
           "name": "Dewdrop",
           "parity": true,
@@ -425,7 +440,7 @@
           "tokens_per_sloc": 8.97,
           "max_line_len": 106,
           "anti_golf_warnings": [],
-          "rank": 27,
+          "rank": 28,
           "sloc_vs_c": 1.28
         },
         {
@@ -440,7 +455,7 @@
           "tokens_per_sloc": 7.67,
           "max_line_len": 107,
           "anti_golf_warnings": [],
-          "rank": 28,
+          "rank": 29,
           "sloc_vs_c": 1.372
         },
         {
@@ -455,7 +470,7 @@
           "tokens_per_sloc": 9.02,
           "max_line_len": 113,
           "anti_golf_warnings": [],
-          "rank": 29,
+          "rank": 30,
           "sloc_vs_c": 1.421
         }
       ]
