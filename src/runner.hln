@@ -1220,7 +1220,7 @@ def compile_bench_lang_timed(lang: String, cc: String, src: String, out_bin: Str
     end
     prog = "sh"
     argv.push("-c")
-    argv.push("cd '#{stage_dir}' && mach build -O --no-debug #{std_flag}-o bench_out bench.mach && cp bench_out '#{out_bin}' && chmod +x '#{out_bin}'")
+    argv.push("cd '#{stage_dir}' && mach build -O --no-debug --native #{std_flag}-o bench_out bench.mach && cp bench_out '#{out_bin}' && chmod +x '#{out_bin}'")
   elsif lang == "c3"
     argv.push("compile")
     argv.push("-O3")

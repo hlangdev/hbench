@@ -61,7 +61,7 @@ LANG_META = {
     "cr": {"name": "Crystal", "ext": "cr", "tier": "Native AOT", "flags": "crystal build --release --no-debug", "memory": "Boehm GC", "note": "Crystal 1.22.3 LLVM AOT release builds with parallel execution contexts for MT.", "repo": "https://github.com/crystal-lang/crystal"},
     "ex": {"name": "Elixir", "ext": "ex", "tier": "Managed / JIT", "flags": "elixirc / elixir (OTP 29 JIT)", "memory": "Per-process BEAM GC", "note": "Precompiled BEAM bytecode running on Erlang/OTP 29 JIT with Task.async_stream for MT; size is .beam only.", "repo": "https://github.com/elixir-lang/elixir"},
     "dew": {"name": "Dewdrop", "ext": "dew", "tier": "Native AOT", "flags": "dew build --opt release", "memory": "Manual / region (zero-GC)", "note": "Self-hosted direct-to-SSA compiler emitting static zero-libc native x86_64 binaries.", "repo": "https://github.com/dewdrop-org/dewdrop"},
-    "mach": {"name": "Mach", "ext": "mach", "tier": "Native AOT", "flags": "mach build -O --no-debug", "memory": "Manual (zero-GC)", "note": "Self-hosted compiler and linker with zero-libc Mach stdlib targeting native x86_64.", "repo": "https://github.com/briar-systems/mach"},
+    "mach": {"name": "Mach", "ext": "mach", "tier": "Native AOT", "flags": "mach build -O --no-debug --native", "memory": "Manual (zero-GC)", "note": "Self-hosted compiler and linker with zero-libc Mach stdlib targeting native x86_64. --native uses the host CPU's instruction set extensions.", "repo": "https://github.com/briar-systems/mach"},
 }
 
 
