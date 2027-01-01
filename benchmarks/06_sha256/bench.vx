@@ -1,5 +1,6 @@
 // SHA-256 of a 1 MiB pattern buffer streamed 128 times (128 MiB).
 import core::convert;
+import core::slice;
 import std::string;
 import std::vec;
 
@@ -25,11 +26,12 @@ struct Sha256 {
   total_len : u64,
 }
 
-// Compresses the 64 bytes of `data` from `off`.
-fn compress(h : &mut Tensor<u32, [8]>, data : &Vec<u8>, off : i32) -> void {
+// Compresses the 64 bytes of `blk`.
+fn compress(h : &mut Tensor<u32, [8]>, blk : &Slice<u8>) -> void {
+  let data = blk.slice(0, 64);
   let mut w : Tensor<u32, [64]> = Tensor<u32, [64]>::new();
   for i in 0..16 {
-    let p = off + i * 4;
+    let p = i * 4;
     w[i] = (u32::from(data[p]) << 24u32) | (u32::from(data[p + 1]) << 16u32) |
            (u32::from(data[p + 2]) << 8u32) | u32::from(data[p + 3]);
   }
@@ -99,12 +101,12 @@ fn sha256_update(s : &mut Sha256, data : &Vec<u8>) -> void {
     s.buf_len += take;
     off += take;
     if s.buf_len == 64 {
-      compress(&mut s.h, &s.buf, 0);
+      compress(&mut s.h, &s.buf.slice(0, 64));
       s.buf_len = 0;
     }
   }
   while off + 64 <= len {
-    compress(&mut s.h, data, off);
+    compress(&mut s.h, &data.slice(off, off + 64));
     off += 64;
   }
   if off < len {
@@ -125,7 +127,7 @@ fn sha256_finish(s : &mut Sha256, out : &mut Vec<u8>) -> void {
       s.buf[s.buf_len] = 0u8;
       s.buf_len += 1;
     }
-    compress(&mut s.h, &s.buf, 0);
+    compress(&mut s.h, &s.buf.slice(0, 64));
     s.buf_len = 0;
   }
   while s.buf_len < 56 {
@@ -135,7 +137,7 @@ fn sha256_finish(s : &mut Sha256, out : &mut Vec<u8>) -> void {
   for i in 0..8 {
     s.buf[56 + i] = ((bits >> ((56 - i * 8) as u64)) & 0xFFu64) as u8;
   }
-  compress(&mut s.h, &s.buf, 0);
+  compress(&mut s.h, &s.buf.slice(0, 64));
   for i in 0..8 {
     let v = s.h[i];
     out.push((v >> 24u32) as u8);
