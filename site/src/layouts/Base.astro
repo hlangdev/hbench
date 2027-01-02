@@ -1,6 +1,8 @@
 ---
 import "../styles/global.css";
 import LangIcon from "../components/LangIcon.astro";
+import CommandPalette from "../components/CommandPalette.astro";
+import CompareModal from "../components/CompareModal.astro";
 import benchmarksData from "../data/benchmarks.json";
 
 interface Props {
@@ -16,6 +18,10 @@ const isCurrent = (path: string) =>
   path === "/"
     ? canonicalPath === "/"
     : canonicalPath === path || canonicalPath.startsWith(path);
+
+const langMetaMap = Object.fromEntries(
+  benchmarksData.languages.map((l) => [l.id, { name: l.name, color: l.color }])
+);
 ---
 <!DOCTYPE html>
 <html
@@ -34,52 +40,16 @@ const isCurrent = (path: string) =>
       if (saved === "light" || saved === "dark") {
         document.querySelector('meta[name="color-scheme"]').content = saved;
       }
-    } catch (_) {}
-  </script>
-  <script is:inline blocking="render">
-    (() => {
-      if (!("onpagereveal" in window)) {
-        document.documentElement.classList.add("no-cdvt");
-        return;
+      const raw = sessionStorage.getItem("lb_shutter_v1");
+      if (raw && !window.matchMedia("(prefers-reduced-motion: reduce)").matches && localStorage.getItem("langbench_motion_paused") !== "1") {
+        const st = JSON.parse(raw);
+        if (Date.now() - (st.t || 0) < 3500) {
+          document.documentElement.classList.add("shutter-locked");
+          if (st.color) document.documentElement.style.setProperty("--shutter-accent", st.color);
+          if (st.dir) document.documentElement.dataset.shutterDir = st.dir;
+        }
       }
-
-      const ORDER = ["/", "/memory/", "/conciseness/", "/workloads/", "/archive/", "/methodology/", "/submit/"];
-      const norm = (p) => (p.endsWith("/") ? p : `${p}/`);
-      const isDetail = (p) => p.startsWith("/languages/") || (p.startsWith("/workloads/") && p !== "/workloads/");
-      const computeType = (fromPath, toPath) => {
-        const a = norm(fromPath);
-        const b = norm(toPath);
-        if (a === b) return "crossfade";
-        if (!isDetail(a) && isDetail(b)) return "drill-in";
-        if (isDetail(a) && !isDetail(b)) return "drill-out";
-        const ia = ORDER.indexOf(a);
-        const ib = ORDER.indexOf(b);
-        if (ia !== -1 && ib !== -1) return ib > ia ? "nav-forward" : "nav-backward";
-        return "crossfade";
-      };
-
-      const applyType = (vt, fromUrl, toUrl) => {
-        if (!vt || !fromUrl || !toUrl) return;
-        try {
-          const a = new URL(fromUrl, location.origin);
-          const b = new URL(toUrl, location.origin);
-          if (a.origin !== b.origin) return;
-          vt.types.add(computeType(a.pathname, b.pathname));
-        } catch (_) {}
-      };
-
-      window.addEventListener("pageswap", (ev) => {
-        if (!ev.viewTransition || !ev.activation) return;
-        applyType(ev.viewTransition, ev.activation.from?.url || location.href, ev.activation.entry?.url);
-      });
-
-      window.addEventListener("pagereveal", (ev) => {
-        if (!ev.viewTransition) return;
-        const fromUrl = window.navigation?.activation?.from?.url;
-        const toUrl = window.navigation?.activation?.entry?.url || location.href;
-        applyType(ev.viewTransition, fromUrl, toUrl);
-      });
-    })();
+    } catch (_) {}
   </script>
   <script type="speculationrules" is:inline>
     {
@@ -116,6 +86,25 @@ const isCurrent = (path: string) =>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 </head>
 <body>
+  <div id="scroll-progress" class="scroll-progress" aria-hidden="true"></div>
+  <div class="ambient-stage" aria-hidden="true">
+    <canvas id="bg-stage" class="ambient-canvas"></canvas>
+    <div class="ambient-vignette"></div>
+  </div>
+
+  <div id="page-shutter" class="page-shutter" aria-hidden="true">
+    <div class="shutter-blade" style="--bi:0"></div>
+    <div class="shutter-blade" style="--bi:1"></div>
+    <div class="shutter-blade" style="--bi:2"></div>
+    <div class="shutter-blade" style="--bi:3"></div>
+    <div class="shutter-blade" style="--bi:4"></div>
+    <div class="shutter-center">
+      <span class="shutter-line"></span>
+      <span id="shutter-stamp" class="shutter-stamp mono"></span>
+      <span class="shutter-line"></span>
+    </div>
+  </div>
+
   <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
 
   <header class="topbar">
@@ -157,6 +146,20 @@ const isCurrent = (path: string) =>
       </nav>
 
       <div class="top-actions">
+        <button type="button" class="icon-btn cmd-trigger-btn" id="cmd-palette-trigger" aria-label="Quick search and jump (Ctrl+K)" title="Quick search and jump (Ctrl+K or /)">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="8"/>
+            <path d="m21 21-4.3-4.3"/>
+          </svg>
+          <span class="cmd-trigger-text">Jump</span>
+          <kbd class="cmd-kbd">⌘K</kbd>
+        </button>
+        <button type="button" class="icon-btn" id="topbar-compare-btn" onclick="window.__lbCompare?.open()" aria-label="Open head-to-head language comparison" title="Head-to-Head Compare Arena">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/>
+          </svg>
+          <span>Compare</span>
+        </button>
         <a class="icon-btn" href="https://github.com/hlangdev/hbench" target="_blank" rel="noopener noreferrer" aria-label="hbench on GitHub" title="hbench on GitHub">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
             <path d="M12 0.5C5.65 0.5 0.5 5.65 0.5 12c0 5.09 3.3 9.4 7.87 10.92 0.58 0.11 0.79-0.25 0.79-0.55v-2.1c-3.2 0.7-3.88-1.36-3.88-1.36-0.52-1.33-1.28-1.69-1.28-1.69-1.05-0.72 0.08-0.7 0.08-0.7 1.16 0.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36 0.96 0.1-0.75 0.4-1.25 0.73-1.54-2.55-0.29-5.24-1.28-5.24-5.68 0-1.25 0.45-2.28 1.18-3.08-0.12-0.29-0.51-1.46 0.11-3.04 0 0 0.97-0.31 3.16 1.18a10.9 10.9 0 0 1 5.76 0c2.19-1.49 3.16-1.18 3.16-1.18 0.62 1.58 0.23 2.75 0.11 3.04 0.74 0.8 1.18 1.83 1.18 3.08 0 4.41-2.69 5.39-5.26 5.67 0.42 0.36 0.79 1.06 0.79 2.14v3.17c0 0.31 0.21 0.67 0.8 0.55A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35 0.5 12 0.5z"/>
@@ -205,6 +208,7 @@ const isCurrent = (path: string) =>
         </span>
       </div>
       <div class="footer-links">
+        <button type="button" class="footer-motion-btn" id="ambient-motion-toggle">Pause motion</button>
         <a href="/memory/">Memory</a>
         <a href="/conciseness/">Conciseness</a>
         <a href="/methodology/">Methodology</a>
@@ -220,28 +224,9 @@ const isCurrent = (path: string) =>
     </p>
   </footer>
 
-  <script is:inline>
-    (() => {
-      const btn = document.getElementById("theme-toggle");
-      const meta = document.querySelector('meta[name="color-scheme"]');
-      const mq = window.matchMedia("(prefers-color-scheme: dark)");
-      const KEY = "langbench_color_scheme";
-      if (!btn || !meta) return;
-      btn.addEventListener("click", () => {
-        let saved = null;
-        try { saved = localStorage.getItem(KEY); } catch (_) {}
-        const sys = mq.matches ? "dark" : "light";
-        const cur = saved === "light" || saved === "dark" ? saved : sys;
-        const next = cur === "dark" ? "light" : "dark";
-        if (next !== sys) {
-          try { localStorage.setItem(KEY, next); } catch (_) {}
-          meta.content = next;
-        } else {
-          try { localStorage.removeItem(KEY); } catch (_) {}
-          meta.content = "light dark";
-        }
-      });
-    })();
-  </script>
+  <script id="lb-lang-meta" type="application/json" set:html={JSON.stringify(langMetaMap)}></script>
+  <CommandPalette />
+  <CompareModal />
+  <script src="../scripts/stage.ts"></script>
 </body>
 </html>

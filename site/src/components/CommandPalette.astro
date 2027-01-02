@@ -1,0 +1,291 @@
+---
+import data from "../data/benchmarks.json";
+---
+<dialog id="cmd-palette" class="lb-dialog cmd-dialog" closedby="any" aria-labelledby="cmd-palette-title">
+  <div class="cmd-head">
+    <h1 id="cmd-palette-title" class="visually-hidden">Quick Search and Actions</h1>
+    <svg class="cmd-search-ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <circle cx="11" cy="11" r="8"/>
+      <path d="m21 21-4.3-4.3"/>
+    </svg>
+    <input
+      id="cmd-input"
+      type="search"
+      class="cmd-input"
+      placeholder="Jump to a language, workload, page, or compare (e.g. 'h', 'nbody', 'compare')..."
+      autocomplete="off"
+      spellcheck="false"
+      autofocus
+      aria-label="Search languages, workloads, and actions"
+    >
+    <form method="dialog">
+      <button type="submit" class="cmd-close-btn" value="close" aria-label="Close quick search">Esc</button>
+    </form>
+  </div>
+  <div id="cmd-results" class="cmd-results" role="listbox" aria-label="Search results"></div>
+  <div class="cmd-foot">
+    <span><kbd>↑</kbd><kbd>↓</kbd> navigate</span>
+    <span><kbd>↵</kbd> select</span>
+    <span><kbd>Esc</kbd> close</span>
+    <span class="cmd-foot-right">Press <kbd>⌘K</kbd> or <kbd>/</kbd> anywhere</span>
+  </div>
+</dialog>
+
+<script is:inline define:vars={{
+  cmdLanguages: data.languages.map((l) => ({
+    id: l.id,
+    name: l.name,
+    tier: l.tier,
+    rank: l.rank_vs_c,
+    score: l.score_c100,
+    ratio: l.geomean_vs_c,
+    color: l.color,
+    version: l.version,
+  })),
+  cmdWorkloads: data.workloads.map((w) => ({
+    id: w.id,
+    name: w.name,
+    stress: w.stress_area,
+    threading: w.threading,
+    fastest: w.fastest_lang,
+    fastestMs: w.fastest_ms,
+  })),
+}}>
+  (() => {
+    const dialog = document.getElementById("cmd-palette");
+    const input = document.getElementById("cmd-input");
+    const list = document.getElementById("cmd-results");
+    if (!dialog || !input || !list) return;
+
+    // Fallback light-dismiss for browsers without native closedby="any"
+    if (!("closedBy" in HTMLDialogElement.prototype)) {
+      const outside = (e) => {
+        const r = dialog.getBoundingClientRect();
+        return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+      };
+      let pressedOut = false;
+      dialog.addEventListener("pointerdown", (e) => { pressedOut = outside(e); });
+      dialog.addEventListener("pointerup", (e) => { if (pressedOut && outside(e)) dialog.close(); });
+    }
+
+    dialog.addEventListener("close", () => { dialog.returnValue = ""; });
+
+    const pages = [
+      { kind: "Page", title: "Speed Rankings", sub: "Main 30-language leaderboard & interactive scatter", href: "/" },
+      { kind: "Page", title: "Memory Footprint (Peak RSS)", sub: "Kernel ru_maxrss rankings & 20×30 matrix", href: "/memory/" },
+      { kind: "Page", title: "Code Conciseness (SLOC)", sub: "Equal-program log analyzer in 30 languages", href: "/conciseness/" },
+      { kind: "Page", title: "Workloads & Heatmap Matrix", sub: "All 20 workloads with interactive heatmap", href: "/workloads/" },
+      { kind: "Page", title: "Build Archive", sub: "Historical runs and release diffs", href: "/archive/" },
+      { kind: "Page", title: "Methodology & Caveats", sub: "C-control math, steady-state runs, versions", href: "/methodology/" },
+      { kind: "Page", title: "Submit a Language", sub: "Parity verifier and PR guide", href: "/submit/" },
+    ];
+
+    const quickActions = [
+      { kind: "Action", title: "Compare C vs H vs Rust vs Go", sub: "Open Head-to-Head Arena with 4 native compilers", run: () => window.__lbCompare?.openWith(["c", "h", "rs", "go"]) },
+      { kind: "Action", title: "Compare H vs HV vs Zig vs C3", sub: "Open Head-to-Head Arena with modern systems languages", run: () => window.__lbCompare?.openWith(["h", "hv", "zig", "c3"]) },
+      { kind: "Action", title: "Compare Go vs C# vs Kotlin vs Swift", sub: "Open Head-to-Head Arena across managed & native toolchains", run: () => window.__lbCompare?.openWith(["go", "cs", "kt", "swift"]) },
+      { kind: "Action", title: "Compare TypeScript vs PHP vs Elixir vs Ruby", sub: "Open Head-to-Head Arena with scripting/VM runtimes", run: () => window.__lbCompare?.openWith(["ts", "php", "ex", "rb"]) },
+      { kind: "Action", title: "Open Head-to-Head Compare Arena", sub: "Inspect pinned languages side-by-side", run: () => window.__lbCompare?.open() },
+      { kind: "Action", title: "Toggle Light / Dark Theme", sub: "Switch interface color scheme", run: () => document.getElementById("theme-toggle")?.click() },
+    ];
+
+    const allItems = [
+      ...quickActions.map((a) => ({ ...a, search: `${a.title} ${a.sub} action`.toLowerCase() })),
+      ...cmdLanguages.map((l) => ({
+        kind: "Language",
+        title: l.name,
+        sub: `#${l.rank} · ${l.ratio.toFixed(3)}x vs C · ${l.tier}`,
+        badge: `${l.score.toFixed(1)}`,
+        color: l.color,
+        href: `/languages/${l.id}/`,
+        langId: l.id,
+        search: `${l.name} ${l.id} ${l.tier} ${l.version} language`.toLowerCase(),
+      })),
+      ...cmdWorkloads.map((w) => ({
+        kind: "Workload",
+        title: w.id,
+        sub: `${w.name} · fastest: ${w.fastest} (${w.fastestMs.toFixed(2)} ms)`,
+        badge: w.threading === "multi-threaded" ? "MT" : "ST",
+        href: `/workloads/${w.id}/`,
+        search: `${w.id} ${w.name} ${w.stress} ${w.threading} ${w.fastest} workload`.toLowerCase(),
+      })),
+      ...pages.map((p) => ({ ...p, search: `${p.title} ${p.sub} page`.toLowerCase() })),
+    ];
+
+    let filtered = [];
+    let activeIdx = 0;
+
+    function scoreItem(item, terms) {
+      let s = 0;
+      const tLow = item.title.toLowerCase();
+      for (const term of terms) {
+        if (!item.search.includes(term)) return -1;
+        if (tLow === term) s += 100;
+        else if (tLow.startsWith(term)) s += 50;
+        else if (tLow.includes(term)) s += 20;
+        else s += 5;
+      }
+      return s;
+    }
+
+    function render() {
+      const q = input.value.trim().toLowerCase();
+      if (!q) {
+        filtered = [
+          ...allItems.filter((i) => i.kind === "Action").slice(0, 4),
+          ...allItems.filter((i) => i.kind === "Language").slice(0, 6),
+          ...allItems.filter((i) => i.kind === "Workload").slice(0, 4),
+          ...allItems.filter((i) => i.kind === "Page").slice(0, 4),
+        ];
+      } else {
+        const terms = q.split(/\s+/).filter(Boolean);
+        filtered = allItems
+          .map((item) => ({ item, s: scoreItem(item, terms) }))
+          .filter((x) => x.s >= 0)
+          .sort((a, b) => b.s - a.s)
+          .slice(0, 18)
+          .map((x) => x.item);
+      }
+      activeIdx = Math.min(activeIdx, Math.max(0, filtered.length - 1));
+      list.innerHTML = "";
+      if (!filtered.length) {
+        const empty = document.createElement("div");
+        empty.className = "cmd-empty";
+        empty.textContent = "No matching languages, workloads, or actions.";
+        list.appendChild(empty);
+        return;
+      }
+
+      filtered.forEach((item, idx) => {
+        const row = document.createElement("div");
+        row.className = `cmd-item${idx === activeIdx ? " is-active" : ""}`;
+        row.setAttribute("role", "option");
+        row.setAttribute("aria-selected", idx === activeIdx ? "true" : "false");
+        row.dataset.idx = String(idx);
+
+        const left = document.createElement("div");
+        left.className = "cmd-item-main";
+        const kind = document.createElement("span");
+        kind.className = `cmd-kind cmd-kind-${item.kind.toLowerCase()}`;
+        kind.textContent = item.kind;
+        left.appendChild(kind);
+
+        if (item.color) {
+          const dot = document.createElement("span");
+          dot.className = "cmd-dot";
+          dot.style.background = item.color;
+          left.appendChild(dot);
+        }
+
+        const txt = document.createElement("div");
+        txt.className = "cmd-item-text";
+        const title = document.createElement("strong");
+        title.textContent = item.title;
+        const sub = document.createElement("span");
+        sub.textContent = item.sub;
+        txt.append(title, sub);
+        left.appendChild(txt);
+        row.appendChild(left);
+
+        const right = document.createElement("div");
+        right.className = "cmd-item-right";
+        if (item.langId) {
+          const vsBtn = document.createElement("button");
+          vsBtn.type = "button";
+          vsBtn.className = "cmd-vs-btn";
+          const pinned = window.__lbCompare?.has(item.langId);
+          vsBtn.textContent = pinned ? "✓ Pinned" : "+ VS";
+          vsBtn.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            window.__lbCompare?.toggle(item.langId);
+            render();
+          });
+          right.appendChild(vsBtn);
+        }
+        if (item.badge) {
+          const b = document.createElement("span");
+          b.className = "cmd-badge mono";
+          b.textContent = item.badge;
+          right.appendChild(b);
+        }
+        row.appendChild(right);
+
+        row.addEventListener("mouseenter", () => {
+          activeIdx = idx;
+          updateActive();
+        });
+        row.addEventListener("click", () => activate(item));
+        list.appendChild(row);
+      });
+    }
+
+    function updateActive() {
+      const items = list.querySelectorAll(".cmd-item");
+      items.forEach((el, i) => {
+        const on = i === activeIdx;
+        el.classList.toggle("is-active", on);
+        el.setAttribute("aria-selected", on ? "true" : "false");
+        if (on) el.scrollIntoView({ block: "nearest" });
+      });
+    }
+
+    function activate(item) {
+      if (!item) return;
+      dialog.close();
+      if (typeof item.run === "function") {
+        item.run();
+      } else if (item.href) {
+        window.location.href = item.href;
+      }
+    }
+
+    function openPalette() {
+      if (dialog.open) return;
+      input.value = "";
+      activeIdx = 0;
+      render();
+      dialog.showModal();
+      input.focus();
+    }
+
+    input.addEventListener("input", () => {
+      activeIdx = 0;
+      render();
+    });
+
+    input.addEventListener("keydown", (ev) => {
+      if (ev.key === "ArrowDown") {
+        ev.preventDefault();
+        if (filtered.length) {
+          activeIdx = (activeIdx + 1) % filtered.length;
+          updateActive();
+        }
+      } else if (ev.key === "ArrowUp") {
+        ev.preventDefault();
+        if (filtered.length) {
+          activeIdx = (activeIdx - 1 + filtered.length) % filtered.length;
+          updateActive();
+        }
+      } else if (ev.key === "Enter") {
+        ev.preventDefault();
+        activate(filtered[activeIdx]);
+      }
+    });
+
+    document.addEventListener("keydown", (ev) => {
+      const tag = document.activeElement?.tagName;
+      const typing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || document.activeElement?.isContentEditable;
+      if ((ev.key === "k" || ev.key === "K") && (ev.metaKey || ev.ctrlKey)) {
+        ev.preventDefault();
+        if (dialog.open) dialog.close();
+        else openPalette();
+      } else if (ev.key === "/" && !typing && !ev.metaKey && !ev.ctrlKey && !ev.altKey && !dialog.open) {
+        ev.preventDefault();
+        openPalette();
+      }
+    });
+
+    document.getElementById("cmd-palette-trigger")?.addEventListener("click", openPalette);
+    window.__lbPalette = { open: openPalette };
+  })();
+</script>

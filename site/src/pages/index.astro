@@ -19,12 +19,35 @@ const barPct = (ratio: number) => Math.min(100, Math.max(4, (Math.log(Math.max(r
     <section class="hero" aria-labelledby="main-content">
       <div class="hero-top">
         <div>
-          <h1 id="main-content" tabindex="-1">Speed Rankings</h1>
+          <h1 id="main-content" class="hero-kinetic-title" tabindex="-1">Speed Rankings</h1>
           <p class="hero-sub">
             {languages.length} programming languages tested on an <strong>AMD Ryzen 9 7950X on Linux (x86_64)</strong> across {workloads.length} workloads, with <strong id="hero-control-label">{run.control_label}</strong> anchored at <code>1.000x</code> (<code>100.0</code>).
           </p>
         </div>
         <span class="meta-count mono" id="leaderboard-summary">{languages.length} languages · All 20 (equal weight) · control C</span>
+      </div>
+
+      <div class="hero-kpi-grid" role="region" aria-label="Benchmark scale summary">
+        <div class="kpi-tile">
+          <span class="kpi-label">Languages</span>
+          <strong class="kpi-val mono" data-kpi-target={languages.length}>{languages.length}</strong>
+          <span class="kpi-sub">Native, JIT &amp; Scripting</span>
+        </div>
+        <div class="kpi-tile">
+          <span class="kpi-label">Workloads</span>
+          <strong class="kpi-val mono" data-kpi-target={workloads.length}>{workloads.length}</strong>
+          <span class="kpi-sub">15 ST · 5 MT (16 threads)</span>
+        </div>
+        <div class="kpi-tile">
+          <span class="kpi-label">Cold Samples</span>
+          <strong class="kpi-val mono" data-kpi-target={run.total_cold_samples}>{run.total_cold_samples.toLocaleString()}</strong>
+          <span class="kpi-sub">{run.cold_samples_per_cell} runs/cell · Build {run.build_id}</span>
+        </div>
+        <div class="kpi-tile">
+          <span class="kpi-label">Exact Parity</span>
+          <strong class="kpi-val mono" data-kpi-target="100" data-kpi-suffix="%">100%</strong>
+          <span class="kpi-sub">Every RESULT= verified</span>
+        </div>
       </div>
 
       <div class="spec-strip" role="region" aria-label="Benchmark environment">
@@ -40,6 +63,162 @@ const barPct = (ratio: number) => Math.min(100, Math.max(4, (Math.log(Math.max(r
       </div>
     </section>
 
+    <section class="podium-grid" id="podium-strip" aria-label="Current top 3 languages">
+      {languages.slice(0, 3).map((l, idx) => (
+        <article class={`podium-card podium-rank-${idx + 1}`} data-podium-slot={idx} style={`--podium-color:${l.color}`}>
+          <div class="podium-top">
+            <span class="podium-medal mono">#{idx + 1}</span>
+            <span class="tier-pill" data-podium-tier>{l.tier}</span>
+          </div>
+          <div class="podium-main">
+            <a class="podium-lang-link" data-podium-link href={`/languages/${l.id}/`}>
+              <span class="podium-dot" style={`background:${l.color}`} data-podium-dot></span>
+              <strong data-podium-name>{l.name}</strong>
+            </a>
+            <div class="podium-score-block">
+              <span class="podium-score mono" data-podium-score>{l.score_c100.toFixed(1)}</span>
+              <span class="podium-ratio mono" data-podium-ratio>{l.geomean_vs_c.toFixed(3)}x</span>
+            </div>
+          </div>
+          <div class="podium-dna" data-podium-dna aria-hidden="true"></div>
+          <div class="podium-foot">
+            <span class="mono muted" data-podium-split>ST {l.st_vs_c.toFixed(2)}x · MT {l.mt_vs_c.toFixed(2)}x</span>
+            <button type="button" class="chip-btn" data-podium-compare data-compare-toggle={l.id}>
+              <span data-compare-label>+</span> Compare
+            </button>
+          </div>
+        </article>
+      ))}
+    </section>
+
+    <section class="panel explorer-panel" id="tradeoff-explorer" aria-labelledby="explorer-heading">
+      <div class="explorer-head">
+        <div class="explorer-head-left">
+          <div class="studio-mode-tabs" id="studio-mode-tabs" role="tablist" aria-label="Interactive visualizer mode">
+            <button type="button" role="tab" id="tab-btn-race" class="studio-tab" data-studio="race" aria-selected="true">
+              <span class="studio-pulse" aria-hidden="true"></span>
+              Live Race Simulator
+            </button>
+            <button type="button" role="tab" id="tab-btn-scatter" class="studio-tab" data-studio="scatter" aria-selected="false">
+              Trade-Off Scatter &amp; Pareto
+            </button>
+          </div>
+          <h2 id="explorer-heading" class="visually-hidden">Interactive Benchmark Studio</h2>
+        </div>
+        <div class="explorer-head-actions">
+          <div class="scope-tabs" id="scatter-presets" role="group" aria-label="Scatter plot presets" hidden>
+            <button type="button" class="tab-btn" data-x="speed" data-y="memory" aria-pressed="true">Speed vs RAM</button>
+            <button type="button" class="tab-btn" data-x="speed" data-y="sloc" aria-pressed="false">Speed vs SLOC</button>
+            <button type="button" class="tab-btn" data-x="st" data-y="mt" aria-pressed="false">ST vs MT</button>
+            <button type="button" class="tab-btn" data-x="speed" data-y="compile" aria-pressed="false">Speed vs Compile</button>
+          </div>
+          <button type="button" class="icon-btn" id="explorer-collapse-btn" aria-expanded="true" aria-controls="explorer-body">Hide</button>
+        </div>
+      </div>
+
+      <div id="explorer-body" class="explorer-body">
+        <div id="studio-panel-race" role="tabpanel" aria-labelledby="tab-btn-race" class="race-panel">
+          <div class="explorer-controls race-controls">
+            <div class="control-group">
+              <label for="race-workload">Workload</label>
+              <select id="race-workload">
+                {workloads.map((w) => (
+                  <option value={w.id}>{w.id} — {w.name} ({w.threading === "multi-threaded" ? "MT" : "ST"})</option>
+                ))}
+              </select>
+            </div>
+            <div class="control-group">
+              <label for="race-lineup">Lineup</label>
+              <select id="race-lineup">
+                <option value="top8" selected>Actual Fastest 8 (Exact Top 8)</option>
+                <option value="top12">Actual Fastest 12</option>
+                <option value="systems">Systems (C, C++, H, HV, Rust, Zig, C3, Go)</option>
+                <option value="managed">Managed &amp; Scripting (Top 8)</option>
+                <option value="pinned">My Pinned Compare Languages</option>
+                <option value="all30">All 30 Languages</option>
+              </select>
+            </div>
+            <div class="control-group">
+              <label for="race-speed">Time Scale</label>
+              <select id="race-speed">
+                <option value="1" selected>1.0x Exact Real-Time</option>
+                <option value="0.25">0.25x Slow-Mo</option>
+                <option value="0.1">0.10x Photo-Finish</option>
+                <option value="2">2.0x Fast</option>
+                <option value="5">5.0x Turbo</option>
+                <option value="10">10x Hyper</option>
+              </select>
+            </div>
+            <div class="race-action-btns">
+              <button type="button" class="btn primary small race-start-btn" id="race-start-btn">▶ Launch Race</button>
+              <button type="button" class="btn small" id="race-skip-btn">Finish All</button>
+              <button type="button" class="btn small" id="race-relay-btn" aria-pressed="false" title="Cycle through all 20 workloads automatically">Relay 20</button>
+              <button type="button" class="btn small" id="race-duel-btn">Duel Top 4</button>
+              <label class="toggle-pill" title="Play Web Audio synth chimes as racers cross the finish line"><input type="checkbox" id="race-sound-toggle"> Synth SFX</label>
+            </div>
+            <div class="race-clock-pill mono" id="race-clock" aria-live="off">0.0 ms</div>
+          </div>
+
+          <div class="race-hud-strip" id="race-hud-strip">
+            <span class="race-hud-item" id="race-hud-focus"></span>
+            <span class="race-hud-item mono" id="race-hud-control"></span>
+            <span class="race-hud-item mono" id="race-hud-checksum"></span>
+          </div>
+
+          <div class="race-track-wrap">
+            <canvas id="race-sparks" class="race-sparks-canvas" aria-hidden="true"></canvas>
+            <div class="race-finish-line" aria-hidden="true"><span>FINISH</span></div>
+            <div id="race-lanes" class="race-lanes"></div>
+          </div>
+          <div class="race-foot">
+            <span id="race-caption" class="muted">100% linear time playback of exact measured cold-process medians on AMD Ryzen 9 7950X.</span>
+            <span id="race-winner-banner" class="race-winner-banner mono"></span>
+          </div>
+        </div>
+
+        <div id="studio-panel-scatter" role="tabpanel" aria-labelledby="tab-btn-scatter" hidden>
+          <div class="explorer-controls">
+            <div class="control-group">
+              <label for="scatter-x">X Axis</label>
+              <select id="scatter-x">
+                <option value="speed" selected>Speed vs Control (x)</option>
+                <option value="st">Single-Threaded (x)</option>
+                <option value="mt">Multi-Threaded (x)</option>
+                <option value="compile">Compile Time (ms)</option>
+                <option value="size">Binary Size (KiB)</option>
+                <option value="memory">Peak RSS vs C (x)</option>
+                <option value="sloc">Conciseness (SLOC)</option>
+              </select>
+            </div>
+            <div class="control-group">
+              <label for="scatter-y">Y Axis</label>
+              <select id="scatter-y">
+                <option value="memory" selected>Peak RSS vs C (x)</option>
+                <option value="rss_mib">Median Peak RSS (MiB)</option>
+                <option value="sloc">Conciseness (SLOC)</option>
+                <option value="tokens">Conciseness (Tokens)</option>
+                <option value="compile">Compile Time (ms)</option>
+                <option value="mt">Multi-Threaded (x)</option>
+                <option value="size">Binary Size (KiB)</option>
+              </select>
+            </div>
+            <label class="toggle-pill"><input type="checkbox" id="scatter-log" checked> Log scale</label>
+            <label class="toggle-pill"><input type="checkbox" id="scatter-pareto" checked> Pareto frontier</label>
+            <label class="toggle-pill"><input type="checkbox" id="scatter-labels" checked> Labels</label>
+            <span class="explorer-legend" aria-hidden="true">
+              <span class="legend-item"><i class="legend-dot is-pareto"></i> Pareto optimal</span>
+              <span class="legend-item"><i class="legend-dot is-pinned"></i> Pinned to Compare</span>
+            </span>
+          </div>
+
+          <div class="scatter-stage">
+            <svg id="tradeoff-svg" class="scatter-svg" viewBox="0 0 920 340" role="img" aria-label="Interactive scatter plot of programming language speed, memory, conciseness, and build trade-offs"></svg>
+            <div id="scatter-card" class="scatter-card" hidden></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <section class="panel" id="rankings" aria-label="Language benchmark rankings">
       <div class="panel-toolbar">
         <div class="scope-tabs" id="scope-tabs" role="group" aria-label="Ranking view">
@@ -48,6 +227,7 @@ const barPct = (ratio: number) => Math.min(100, Math.max(4, (Math.log(Math.max(r
           <button type="button" class="tab-btn" data-scope="balanced" aria-pressed="false">Balanced 50/50</button>
           <button type="button" class="tab-btn" data-scope="st" aria-pressed="false">ST (15)</button>
           <button type="button" class="tab-btn" data-scope="mt" aria-pressed="false">MT (5)</button>
+          <button type="button" class="tab-btn custom-mix-btn" id="open-wl-builder" aria-haspopup="dialog">Custom Mix <span id="custom-mix-count" class="mono">(20/20)</span></button>
         </div>
 
         <div class="toolbar-right">
@@ -131,12 +311,14 @@ const barPct = (ratio: number) => Math.min(100, Math.max(4, (Math.log(Math.max(r
                   <span class="sort-icon" aria-hidden="true"></span>
                 </button>
               </th>
+              <th scope="col" class="actions-col"><span class="visually-hidden">Row actions</span></th>
             </tr>
           </thead>
           <tbody id="leaderboard-tbody">
             {languages.map((l, idx) => (
               <tr
                 class={l.is_control ? "control-row" : undefined}
+                style={`--row-color:${l.color};--row-i:${Math.min(idx, 16)}`}
                 data-lang-idx={idx}
                 data-lang-id={l.id}
                 data-tier={l.tier}
@@ -169,6 +351,28 @@ const barPct = (ratio: number) => Math.min(100, Math.max(4, (Math.log(Math.max(r
                 <td class="num" data-cell="wins">{l.fastest_in_row}</td>
                 <td class="num muted" data-cell="spread">{l.is_control ? "1.000x" : `${l.pass_min_vs_c.toFixed(3)}–${l.pass_max_vs_c.toFixed(3)}x`}</td>
                 <td data-value={l.tier}><span class="tier-pill">{l.tier}</span></td>
+                <td class="row-actions-cell">
+                  <button
+                    type="button"
+                    class="row-mini-btn"
+                    data-compare-toggle={l.id}
+                    aria-pressed="false"
+                    aria-label={`Pin ${l.name} to Head-to-Head Compare`}
+                    title={`Compare ${l.name}`}
+                  >
+                    <span data-compare-label>+</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="row-mini-btn row-expand-btn"
+                    data-expand-lang={l.id}
+                    aria-expanded="false"
+                    aria-label={`Inspect ${l.name} 20-workload profile`}
+                    title={`Quick inspect ${l.name}`}
+                  >
+                    <span aria-hidden="true">▾</span>
+                  </button>
+                </td>
               </tr>
             ))}
           </tbody>
@@ -177,9 +381,53 @@ const barPct = (ratio: number) => Math.min(100, Math.max(4, (Math.log(Math.max(r
 
       <div class="panel-foot">
         <p class="wasm-badge" id="wasm-status">Static HTML baseline (loading langbench_core.wasm...)</p>
-        <p>Lower ratio / higher score is faster. Cold-process medians include runtime startup — see <a href="/methodology/">Methodology</a> for steady-state runs.</p>
+        <p>Click <strong>+</strong> to pin up to 4 languages for Head-to-Head Compare, or <strong>▾</strong> to inspect all 20 workloads inline. See <a href="/methodology/">Methodology</a> for steady-state runs.</p>
       </div>
     </section>
+
+    <dialog id="wl-builder-dialog" class="lb-dialog wl-builder-dialog" closedby="any" aria-labelledby="wl-builder-title">
+      <div class="compare-modal-head">
+        <div>
+          <h1 id="wl-builder-title">Custom Workload Mix Builder</h1>
+          <p class="compare-modal-sub">Select any subset of the 20 workloads. Rankings and the scatter plot recompute live in WebAssembly (<code>langbench_core.wasm</code>).</p>
+        </div>
+        <form method="dialog">
+          <button type="submit" class="icon-btn" value="close" aria-label="Close workload builder">✕ Done</button>
+        </form>
+      </div>
+
+      <div class="wl-builder-presets" role="group" aria-label="Workload mix presets">
+        <button type="button" class="chip-btn" data-mix-preset="all">All 20</button>
+        <button type="button" class="chip-btn" data-mix-preset="comp18">Compute 18</button>
+        <button type="button" class="chip-btn" data-mix-preset="numeric">Numeric &amp; Math</button>
+        <button type="button" class="chip-btn" data-mix-preset="strings">Strings &amp; Parsing</button>
+        <button type="button" class="chip-btn" data-mix-preset="memory">Memory &amp; Trees</button>
+        <button type="button" class="chip-btn" data-mix-preset="st">Single-Threaded (15)</button>
+        <button type="button" class="chip-btn" data-mix-preset="mt">Multi-Threaded (5)</button>
+      </div>
+
+      <div class="wl-builder-grid" id="wl-builder-grid">
+        {workloads.map((w, wi) => (
+          <label class="wl-check-card">
+            <input type="checkbox" data-wl-bit={wi} checked>
+            <span class="wl-check-body">
+              <span class="wl-check-top">
+                <strong class="mono">{w.id}</strong>
+                <span class="tag">{w.threading === "multi-threaded" ? "MT" : "ST"}</span>
+              </span>
+              <span class="wl-check-desc">{w.name}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+
+      <div class="wl-builder-foot">
+        <span id="wl-builder-status" class="mono muted">20 of 20 workloads selected</span>
+        <form method="dialog">
+          <button type="submit" class="btn primary small" value="apply">Apply Mix</button>
+        </form>
+      </div>
+    </dialog>
 
     <p class="site-disclaimer" role="note">
       <strong>Disclaimer:</strong> Synthetic microbenchmarks are not indicative of real-world application performance. Results reflect fixed single- and multi-threaded kernels on one Linux x86_64 machine (AMD Ryzen 9 7950X); production workloads depend heavily on architecture, I/O, libraries, hardware, and compiler settings.
@@ -205,7 +453,7 @@ const barPct = (ratio: number) => Math.min(100, Math.max(4, (Math.log(Math.max(r
           <strong>Workloads &amp; {languages.length}×{workloads.length} Matrix</strong>
           <span class="quick-card-arrow" aria-hidden="true">→</span>
         </span>
-        <span class="quick-desc">Compare raw timings, source files, and fastest languages per workload.</span>
+        <span class="quick-desc">Interactive heatmap matrix, raw timings, source files, and fastest languages per workload.</span>
       </a>
       <a class="quick-card" href="/methodology/">
         <span class="quick-card-head">
@@ -234,9 +482,60 @@ const barPct = (ratio: number) => Math.min(100, Math.max(4, (Math.log(Math.max(r
       const specControlEl = document.getElementById("spec-control-val");
       const ratioLabelEl = document.getElementById("col-ratio-label");
       const scoreLabelEl = document.getElementById("col-score-label");
-      if (!table || !tbody) return;
 
+      const wlBuilderBtn = document.getElementById("open-wl-builder");
+      const wlBuilderDialog = document.getElementById("wl-builder-dialog");
+      const wlBuilderGrid = document.getElementById("wl-builder-grid");
+      const wlBuilderStatus = document.getElementById("wl-builder-status");
+      const customMixCount = document.getElementById("custom-mix-count");
+
+      const explorerCollapseBtn = document.getElementById("explorer-collapse-btn");
+      const explorerBody = document.getElementById("explorer-body");
+      const studioTabs = document.getElementById("studio-mode-tabs");
+      const racePanel = document.getElementById("studio-panel-race");
+      const scatterPanel = document.getElementById("studio-panel-scatter");
+      const raceWorkloadSel = document.getElementById("race-workload");
+      const raceLineupSel = document.getElementById("race-lineup");
+      const raceSpeedSel = document.getElementById("race-speed");
+      const raceStartBtn = document.getElementById("race-start-btn");
+      const raceSkipBtn = document.getElementById("race-skip-btn");
+      const raceRelayBtn = document.getElementById("race-relay-btn");
+      const raceDuelBtn = document.getElementById("race-duel-btn");
+      const raceSoundToggle = document.getElementById("race-sound-toggle");
+      const raceLanes = document.getElementById("race-lanes");
+      const raceClock = document.getElementById("race-clock");
+      const raceCaption = document.getElementById("race-caption");
+      const raceWinnerBanner = document.getElementById("race-winner-banner");
+      const raceHudFocus = document.getElementById("race-hud-focus");
+      const raceHudControl = document.getElementById("race-hud-control");
+      const raceHudChecksum = document.getElementById("race-hud-checksum");
+      const raceSparksCanvas = document.getElementById("race-sparks");
+      const podiumStrip = document.getElementById("podium-strip");
+      const scatterSvg = document.getElementById("tradeoff-svg");
+      const scatterCard = document.getElementById("scatter-card");
+      const scatterX = document.getElementById("scatter-x");
+      const scatterY = document.getElementById("scatter-y");
+      const scatterLog = document.getElementById("scatter-log");
+      const scatterPareto = document.getElementById("scatter-pareto");
+      const scatterLabels = document.getElementById("scatter-labels");
+      const scatterPresets = document.getElementById("scatter-presets");
+
+      if (!table || !tbody) return;
       const announce = (msg) => { if (statusEl) statusEl.textContent = msg; };
+
+      // Light-dismiss fallback for Workload Builder dialog
+      if (wlBuilderDialog) {
+        if (!("closedBy" in HTMLDialogElement.prototype)) {
+          const outside = (e) => {
+            const r = wlBuilderDialog.getBoundingClientRect();
+            return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+          };
+          let pressedOut = false;
+          wlBuilderDialog.addEventListener("pointerdown", (e) => { pressedOut = outside(e); });
+          wlBuilderDialog.addEventListener("pointerup", (e) => { if (pressedOut && outside(e)) wlBuilderDialog.close(); });
+        }
+        wlBuilderDialog.addEventListener("close", () => { wlBuilderDialog.returnValue = ""; });
+      }
 
       let data, ex, mem;
       try {
@@ -255,6 +554,8 @@ const barPct = (ratio: number) => Math.min(100, Math.max(4, (Math.log(Math.max(r
       const nW = data.workloads.length;
       const langIdxById = Object.fromEntries(data.languages.map((l, i) => [l.id, i]));
       const wlIdxById = Object.fromEntries(data.workloads.map((w, i) => [w.id, i]));
+      const memById = Object.fromEntries((data.memory?.languages || []).map((m) => [m.id, m]));
+      const concById = Object.fromEntries((data.conciseness?.tasks?.[0]?.entries || []).map((c) => [c.id, c]));
       const rowsByIdx = new Map();
       for (const row of tbody.rows) rowsByIdx.set(Number(row.dataset.langIdx), row);
 
@@ -283,27 +584,412 @@ const barPct = (ratio: number) => Math.min(100, Math.max(4, (Math.log(Math.max(r
       const mtMask = (allMask ^ stMask) >>> 0;
       const treeBits = ((1 << wlIdxById["08_binary_trees"]) | (1 << wlIdxById["20_mt_binary_trees"])) >>> 0;
       const comp18Mask = (allMask ^ treeBits) >>> 0;
+
+      const bitFor = (ids) => ids.reduce((acc, id) => {
+        const idx = wlIdxById[id];
+        return idx != null ? (acc | (1 << idx)) >>> 0 : acc;
+      }, 0);
+
+      const mixPresets = {
+        all: allMask,
+        comp18: comp18Mask,
+        numeric: bitFor(["01_sieve", "02_nbody", "03_matmul", "04_mandelbrot", "11_fft", "12_raytrace", "16_mt_mandelbrot", "17_mt_matmul", "18_mt_raytrace"]),
+        strings: bitFor(["06_sha256", "09_json_parse", "13_lz77", "14_blake3", "15_regex_nfa", "19_mt_blake3"]),
+        memory: bitFor(["05_quicksort", "07_hashmap", "08_binary_trees", "10_dijkstra", "20_mt_binary_trees"]),
+        st: stMask,
+        mt: mtMask,
+      };
+
       const scopeMaskMap = { all: allMask, comp18: comp18Mask, balanced: allMask, st: stMask, mt: mtMask };
-      const scopeLabels = { all: "All 20 (equal weight)", comp18: "Compute 18", balanced: "Balanced 50/50 ST/MT", st: "ST (15)", mt: "MT (5)" };
+      const scopeLabels = { all: "All 20 (equal weight)", comp18: "Compute 18", balanced: "Balanced 50/50 ST/MT", st: "ST (15)", mt: "MT (5)", custom: "Custom Mix" };
 
       const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
       let scope = "all";
+      let customMask = allMask;
       let tier = "all";
       let baseIdx = langIdxById["c"] ?? 0;
       let sortCol = 0;
       let sortDir = 1;
+      let expandedLangId = null;
+      let drawerRow = null;
+
+      // Restore URL query state if present
+      const initParams = new URLSearchParams(window.location.search);
+      const qScope = initParams.get("scope");
+      if (qScope && (qScope in scopeMaskMap || qScope === "custom")) scope = qScope;
+      const qMask = initParams.get("mask");
+      if (qMask) {
+        const parsed = parseInt(qMask, 16) >>> 0;
+        if (parsed > 0 && (parsed & allMask) > 0) {
+          customMask = parsed & allMask;
+          scope = "custom";
+        }
+      }
+      const qBase = initParams.get("base");
+      if (qBase && qBase in langIdxById) baseIdx = langIdxById[qBase];
+      const qTier = initParams.get("tier");
+      if (qTier) tier = qTier;
+      const qSearch = initParams.get("q");
+      if (qSearch && searchInput) searchInput.value = qSearch;
+      if (tierSelect) tierSelect.value = tier;
+      if (baselineSelect) baselineSelect.value = String(baseIdx);
+
+      const countBits = (m) => {
+        let c = 0, x = m >>> 0;
+        while (x) { c += x & 1; x >>>= 1; }
+        return c;
+      };
+
+      function syncUrl() {
+        try {
+          const url = new URL(window.location.href);
+          if (scope !== "all") url.searchParams.set("scope", scope); else url.searchParams.delete("scope");
+          if (scope === "custom") url.searchParams.set("mask", customMask.toString(16)); else url.searchParams.delete("mask");
+          const bId = data.languages[baseIdx]?.id;
+          if (bId && bId !== "c") url.searchParams.set("base", bId); else url.searchParams.delete("base");
+          if (tier !== "all") url.searchParams.set("tier", tier); else url.searchParams.delete("tier");
+          const q = (searchInput?.value || "").trim();
+          if (q) url.searchParams.set("q", q); else url.searchParams.delete("q");
+          history.replaceState(null, "", url.toString());
+        } catch (_) {}
+      }
+
+      function syncScopeButtons() {
+        scopeTabs?.querySelectorAll("button[data-scope]").forEach((b) =>
+          b.setAttribute("aria-pressed", b.dataset.scope === scope ? "true" : "false")
+        );
+        const cnt = countBits(scope === "custom" ? customMask : scopeMaskMap[scope]);
+        if (customMixCount) customMixCount.textContent = `(${cnt}/${nW})`;
+        if (wlBuilderBtn) wlBuilderBtn.setAttribute("aria-pressed", scope === "custom" ? "true" : "false");
+      }
+
+      function syncBuilderCheckboxes(mask) {
+        if (!wlBuilderGrid) return;
+        wlBuilderGrid.querySelectorAll("input[data-wl-bit]").forEach((cb) => {
+          const bit = 1 << Number(cb.dataset.wlBit);
+          cb.checked = (mask & bit) !== 0;
+        });
+        const cnt = countBits(mask);
+        if (wlBuilderStatus) wlBuilderStatus.textContent = `${cnt} of ${nW} workloads selected`;
+      }
+
+      const fmtMem = (kib) => (kib == null ? "—" : kib >= 1024 ? `${(kib / 1024).toFixed(1)} MiB` : `${Math.round(kib)} KiB`);
+
+      // Latest computed WASM arrays for scatter & inline drawers
+      let lastOut = null;
+
+      function closeDrawer() {
+        if (drawerRow) {
+          drawerRow.remove();
+          drawerRow = null;
+        }
+        if (expandedLangId) {
+          const prevBtn = tbody.querySelector(`[data-expand-lang="${CSS.escape(expandedLangId)}"]`);
+          if (prevBtn) prevBtn.setAttribute("aria-expanded", "false");
+          expandedLangId = null;
+        }
+      }
+
+      function openDrawerFor(langId) {
+        const idx = langIdxById[langId];
+        const anchorRow = rowsByIdx.get(idx);
+        if (!anchorRow || !lastOut) return;
+        if (expandedLangId === langId) {
+          closeDrawer();
+          return;
+        }
+        closeDrawer();
+        expandedLangId = langId;
+        const btn = anchorRow.querySelector(`[data-expand-lang="${CSS.escape(langId)}"]`);
+        if (btn) btn.setAttribute("aria-expanded", "true");
+
+        const lang = data.languages[idx];
+        const baseLang = data.languages[baseIdx];
+        const memInfo = memById[lang.id];
+        const concInfo = concById[lang.id];
+        const activeMask = scope === "custom" ? customMask : scopeMaskMap[scope];
+
+        const tr = document.createElement("tr");
+        tr.className = "row-drawer";
+        const td = document.createElement("td");
+        td.colSpan = 10;
+
+        const ratios = data.workloads.map((w, wi) => {
+          const ms = data.matrix_ms[w.id][lang.id];
+          const bMs = data.matrix_ms[w.id][baseLang.id];
+          const r = bMs > 0 ? ms / bMs : 1;
+          const rss = data.memory?.rss_matrix_kib?.[w.id]?.[lang.id];
+          const inScope = (activeMask & (1 << wi)) !== 0;
+          return { w, ms, r, rss, inScope, fastest: w.fastest_lang_id === lang.id };
+        });
+
+        const heatColor = (r) => {
+          if (r <= 1.05) return "var(--best-ink)";
+          if (r <= 2.2) return "var(--accent)";
+          if (r <= 8.0) return "light-dark(#d97706, #fbbf24)";
+          return "var(--fail-ink)";
+        };
+
+        const barsHtml = ratios.map(({ w, ms, r, rss, inScope, fastest }) => {
+          const hPct = Math.min(100, Math.max(16, (Math.log(Math.max(r, 0.2) + 1) / Math.log(40)) * 100));
+          return `<a class="mini-wl-bar${inScope ? "" : " is-excluded"}${fastest ? " is-win" : ""}" href="/workloads/${w.id}/" data-wl-tip="${w.id} (${w.threading === "multi-threaded" ? "MT" : "ST"}): ${ms.toFixed(2)} ms · ${r.toFixed(2)}x vs ${baseLang.name}${rss != null ? ` · ${fmtMem(rss)}` : ""}">
+            <span class="mini-wl-fill" style="height:${hPct.toFixed(0)}%;background:${heatColor(r)}"></span>
+            <span class="mini-wl-num mono">${w.id.slice(0, 2)}</span>
+          </a>`;
+        }).join("");
+
+        td.innerHTML = `<div class="drawer-inner">
+          <div class="drawer-top">
+            <div class="drawer-meta">
+              <strong>${lang.name}</strong> <span class="mono muted">${lang.version}</span>
+              <code class="drawer-flags">${lang.flags}</code>
+              <span class="tier-pill">${lang.memory}</span>
+            </div>
+            <div class="drawer-actions">
+              <button type="button" class="btn small" data-set-control="${idx}">Set as Control</button>
+              <button type="button" class="btn small" data-compare-toggle="${lang.id}">${window.__lbCompare?.has(lang.id) ? "✓ Pinned" : "+ Compare"}</button>
+              <a class="btn primary small" href="/languages/${lang.id}/">Full Profile →</a>
+            </div>
+          </div>
+          <div class="drawer-stats">
+            <span><strong>Peak RSS:</strong> <span class="mono">${memInfo ? `#${memInfo.rank_vs_c} · ${memInfo.geomean_vs_c.toFixed(2)}x vs C (${fmtMem(memInfo.median_rss_kib)})` : "—"}</span></span>
+            <span><strong>Conciseness:</strong> <span class="mono">${concInfo ? `#${concInfo.rank} · ${concInfo.sloc} SLOC (${concInfo.tokens} tokens)` : "—"}</span></span>
+            <span><strong>Compile / Size:</strong> <span class="mono">${lang.median_compile_ms.toFixed(1)} ms · ${lang.median_size_kib.toFixed(0)} KiB</span></span>
+          </div>
+          <div class="drawer-strip-head">
+            <span class="muted">All 20 workloads vs ${baseLang.name} (shorter bar = faster · hover/focus any bar)</span>
+            <span class="mono drawer-bar-readout" data-drawer-readout>Hover any workload bar for exact timing &amp; Peak RSS</span>
+          </div>
+          <div class="mini-wl-strip">${barsHtml}</div>
+        </div>`;
+
+        tr.appendChild(td);
+        anchorRow.after(tr);
+        drawerRow = tr;
+
+        const readout = tr.querySelector("[data-drawer-readout]");
+        tr.querySelectorAll(".mini-wl-bar").forEach((bar) => {
+          const show = () => { if (readout) readout.textContent = bar.getAttribute("data-wl-tip") || ""; };
+          bar.addEventListener("mouseenter", show);
+          bar.addEventListener("focus", show);
+        });
+        tr.querySelector("[data-set-control]")?.addEventListener("click", () => {
+          baseIdx = idx;
+          if (baselineSelect) baselineSelect.value = String(idx);
+          refresh(true);
+          announce(`Control switched to ${lang.name}`);
+        });
+      }
+
+      // Interactive SVG Trade-Off Scatter Plot
+      function renderScatter() {
+        if (!scatterSvg || !lastOut || !data) return;
+        const xKey = scatterX?.value || "speed";
+        const yKey = scatterY?.value || "memory";
+        const useLog = !!scatterLog?.checked;
+        const showPareto = !!scatterPareto?.checked;
+        const showLabels = !!scatterLabels?.checked;
+        const baseName = data.languages[baseIdx]?.name || "C";
+        const q = (searchInput?.value || "").trim().toLowerCase();
+        const pinnedIds = window.__lbCompare?.get() || [];
+
+        const metricMeta = {
+          speed: { label: `Speed vs ${baseName} (x · lower is faster)`, val: (i) => lastOut.ratio[i], fmt: (v) => `${v.toFixed(3)}x` },
+          st: { label: `Single-Threaded vs ${baseName} (x)`, val: (i) => lastOut.st[i], fmt: (v) => `${v.toFixed(3)}x` },
+          mt: { label: `Multi-Threaded vs ${baseName} (x)`, val: (i) => lastOut.mt[i], fmt: (v) => `${v.toFixed(3)}x` },
+          compile: { label: "Median Compile Time (ms · lower is faster)", val: (i) => Math.max(data.languages[i].median_compile_ms, 0.5), fmt: (v, i) => data.languages[i].median_compile_ms === 0 ? "0 ms (interp)" : `${data.languages[i].median_compile_ms.toFixed(1)} ms` },
+          size: { label: "Median Binary Size (KiB · lower is smaller)", val: (i) => Math.max(data.languages[i].median_size_kib, 1), fmt: (v, i) => data.languages[i].median_size_kib === 0 ? "0 KiB (interp)" : `${data.languages[i].median_size_kib.toFixed(0)} KiB` },
+          memory: { label: "Peak RSS vs C (x · lower uses less RAM)", val: (i) => memById[data.languages[i].id]?.geomean_vs_c ?? 1, fmt: (v) => `${v.toFixed(3)}x` },
+          rss_mib: { label: "Median Peak RSS (MiB · lower uses less RAM)", val: (i) => (memById[data.languages[i].id]?.median_rss_kib ?? 1024) / 1024, fmt: (v) => `${v.toFixed(1)} MiB` },
+          sloc: { label: "Conciseness (SLOC · lower is shorter)", val: (i) => concById[data.languages[i].id]?.sloc ?? 100, fmt: (v) => `${Math.round(v)} SLOC` },
+          tokens: { label: "Conciseness (Tokens · lower is shorter)", val: (i) => concById[data.languages[i].id]?.tokens ?? 400, fmt: (v) => `${Math.round(v)} tok` },
+        };
+
+        const xm = metricMeta[xKey] || metricMeta.speed;
+        const ym = metricMeta[yKey] || metricMeta.memory;
+
+        const pts = [];
+        for (let i = 0; i < nL; i++) {
+          const l = data.languages[i];
+          const matchTier = tier === "all" || l.tier === tier;
+          const matchSearch = !q || `${l.name} ${l.id} ${l.tier} ${l.flags} ${l.version}`.toLowerCase().includes(q);
+          if (!matchTier || !matchSearch) continue;
+          const xv = xm.val(i);
+          const yv = ym.val(i);
+          if (!(xv > 0 && yv > 0)) continue;
+          pts.push({ i, l, xv, yv, pinned: pinnedIds.includes(l.id) });
+        }
+
+        const W = 920, H = 340;
+        const padL = 68, padR = 26, padT = 22, padB = 46;
+        const plotW = W - padL - padR;
+        const plotH = H - padT - padB;
+
+        if (!pts.length) {
+          scatterSvg.innerHTML = `<text x="${W / 2}" y="${H / 2}" text-anchor="middle" class="scatter-axis-label">No languages match current filters</text>`;
+          return;
+        }
+
+        const tx = (v) => (useLog ? Math.log10(v) : v);
+        const ty = (v) => (useLog ? Math.log10(v) : v);
+
+        const xs = pts.map((p) => tx(p.xv));
+        const ys = pts.map((p) => ty(p.yv));
+        let xMin = Math.min(...xs), xMax = Math.max(...xs);
+        let yMin = Math.min(...ys), yMax = Math.max(...ys);
+        const xSpan = Math.max(xMax - xMin, 0.2);
+        const ySpan = Math.max(yMax - yMin, 0.2);
+        xMin -= xSpan * 0.08; xMax += xSpan * 0.1;
+        yMin -= ySpan * 0.1; yMax += ySpan * 0.1;
+
+        const sx = (v) => padL + ((tx(v) - xMin) / (xMax - xMin)) * plotW;
+        const sy = (v) => padT + plotH - ((ty(v) - yMin) / (yMax - yMin)) * plotH;
+
+        // Compute lower-left Pareto frontier (lower X AND lower Y is better)
+        const sortedByX = [...pts].sort((a, b) => a.xv - b.xv || a.yv - b.yv);
+        const pareto = [];
+        let bestY = Infinity;
+        for (const p of sortedByX) {
+          if (p.yv < bestY) {
+            bestY = p.yv;
+            p.isPareto = true;
+            pareto.push(p);
+          } else {
+            p.isPareto = false;
+          }
+        }
+
+        // Gridlines & ticks
+        const makeTicks = (minT, maxT) => {
+          const out = [];
+          const steps = 4;
+          for (let s = 0; s <= steps; s++) {
+            const t = minT + ((maxT - minT) * s) / steps;
+            const raw = useLog ? Math.pow(10, t) : t;
+            out.push({ t, raw });
+          }
+          return out;
+        };
+
+        const fmtTick = (v, key) => {
+          if (key === "sloc" || key === "tokens" || key === "size") return v >= 1000 ? `${(v / 1000).toFixed(1)}k` : `${Math.round(v)}`;
+          if (key === "compile") return v >= 1000 ? `${(v / 1000).toFixed(1)}s` : `${Math.round(v)}`;
+          if (key === "rss_mib") return `${v.toFixed(v < 10 ? 1 : 0)}`;
+          return `${v < 10 ? v.toFixed(2) : v.toFixed(0)}x`;
+        };
+
+        let gridSvg = `<rect x="${padL}" y="${padT}" width="${plotW}" height="${plotH}" class="scatter-plot-bg" rx="6" />`;
+        gridSvg += `<text x="${padL + 10}" y="${padT + 16}" class="scatter-quad-hint">↙ Better on both axes</text>`;
+
+        makeTicks(xMin, xMax).forEach(({ t, raw }) => {
+          const px = padL + ((t - xMin) / (xMax - xMin)) * plotW;
+          gridSvg += `<line x1="${px.toFixed(1)}" y1="${padT}" x2="${px.toFixed(1)}" y2="${padT + plotH}" class="scatter-grid-line" />`;
+          gridSvg += `<text x="${px.toFixed(1)}" y="${padT + plotH + 16}" text-anchor="middle" class="scatter-tick mono">${fmtTick(raw, xKey)}</text>`;
+        });
+        makeTicks(yMin, yMax).forEach(({ t, raw }) => {
+          const py = padT + plotH - ((t - yMin) / (yMax - yMin)) * plotH;
+          gridSvg += `<line x1="${padL}" y1="${py.toFixed(1)}" x2="${padL + plotW}" y2="${py.toFixed(1)}" class="scatter-grid-line" />`;
+          gridSvg += `<text x="${padL - 8}" y="${(py + 3.5).toFixed(1)}" text-anchor="end" class="scatter-tick mono">${fmtTick(raw, yKey)}</text>`;
+        });
+
+        gridSvg += `<text x="${padL + plotW / 2}" y="${H - 8}" text-anchor="middle" class="scatter-axis-label">${xm.label}</text>`;
+        gridSvg += `<text x="16" y="${padT + plotH / 2}" text-anchor="middle" transform="rotate(-90 16 ${padT + plotH / 2})" class="scatter-axis-label">${ym.label}</text>`;
+
+        let paretoSvg = "";
+        if (showPareto && pareto.length >= 2) {
+          const d = pareto.map((p, idx) => `${idx === 0 ? "M" : "L"}${sx(p.xv).toFixed(1)},${sy(p.yv).toFixed(1)}`).join(" ");
+          paretoSvg = `<path d="${d}" class="scatter-pareto-line" />`;
+        }
+
+        // Simple collision avoidance for labels
+        const placedLabels = [];
+        let dotsSvg = "";
+        pts.forEach((p) => {
+          const cx = sx(p.xv);
+          const cy = sy(p.yv);
+          const r = p.pinned ? 8.5 : (p.isPareto && showPareto ? 7 : 5.8);
+          let labelHtml = "";
+          if (showLabels) {
+            const lx = cx + (cx > W - 95 ? -10 : 10);
+            const ly = cy + 4;
+            const anchor = cx > W - 95 ? "end" : "start";
+            const collides = placedLabels.some((o) => Math.abs(o.x - lx) < 42 && Math.abs(o.y - ly) < 13);
+            if (!collides || p.pinned || (showPareto && p.isPareto)) {
+              placedLabels.push({ x: lx, y: ly });
+              labelHtml = `<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="${anchor}" class="scatter-dot-label${p.pinned ? " is-pinned" : ""}">${p.l.name}</text>`;
+            }
+          }
+          dotsSvg += `<g class="scatter-point${p.isPareto && showPareto ? " is-pareto" : ""}${p.pinned ? " is-pinned" : ""}" tabindex="0" role="button" aria-label="${p.l.name}: ${xm.fmt(p.xv, p.i)}, ${ym.fmt(p.yv, p.i)}. Click to compare." data-pt-idx="${p.i}">
+            ${p.pinned ? `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="12" class="scatter-pin-ring" />` : ""}
+            ${p.isPareto && showPareto && !p.pinned ? `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="10.5" class="scatter-pareto-ring" />` : ""}
+            <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r}" fill="${p.l.color}" stroke="var(--surface)" stroke-width="1.8" />
+            ${labelHtml}
+          </g>`;
+        });
+
+        scatterSvg.innerHTML = gridSvg + paretoSvg + dotsSvg;
+
+        scatterSvg.querySelectorAll(".scatter-point").forEach((g) => {
+          const idx = Number(g.getAttribute("data-pt-idx"));
+          const l = data.languages[idx];
+          const showTip = () => {
+            if (!scatterCard) return;
+            const p = pts.find((x) => x.i === idx);
+            if (!p) return;
+            scatterCard.hidden = false;
+            scatterCard.innerHTML = `
+              <div class="sc-card-head">
+                <span class="compare-dot" style="background:${l.color}"></span>
+                <strong>${l.name}</strong>
+                <span class="mono muted">#${lastOut.rank[idx]}</span>
+                ${p.isPareto && showPareto ? '<span class="control-tag">Pareto</span>' : ""}
+              </div>
+              <div class="sc-card-metrics mono">
+                <span>${xm.label.split(" (")[0]}: <strong>${xm.fmt(p.xv, idx)}</strong></span>
+                <span>${ym.label.split(" (")[0]}: <strong>${ym.fmt(p.yv, idx)}</strong></span>
+                <span>Tier: ${l.tier}</span>
+              </div>
+              <div class="sc-card-hint">${p.pinned ? "Click to unpin from Compare" : "Click to pin to Compare"} · Shift+Click for profile</div>
+            `;
+          };
+          const hideTip = () => { if (scatterCard) scatterCard.hidden = true; };
+          g.addEventListener("mouseenter", showTip);
+          g.addEventListener("focus", showTip);
+          g.addEventListener("mouseleave", hideTip);
+          g.addEventListener("blur", hideTip);
+          g.addEventListener("click", (ev) => {
+            if (ev.shiftKey) {
+              window.location.href = `/languages/${l.id}/`;
+            } else {
+              window.__lbCompare?.toggle(l.id);
+            }
+          });
+          g.addEventListener("keydown", (ev) => {
+            if (ev.key === "Enter" || ev.key === " ") {
+              ev.preventDefault();
+              window.__lbCompare?.toggle(l.id);
+            }
+          });
+        });
+      }
 
       const reorder = (orderedRows) => {
         for (const r of orderedRows) {
           if (typeof tbody.moveBefore === "function") tbody.moveBefore(r, null);
           else tbody.appendChild(r);
         }
+        if (drawerRow && expandedLangId) {
+          const anchor = rowsByIdx.get(langIdxById[expandedLangId]);
+          if (anchor && !anchor.hidden) anchor.after(drawerRow);
+          else closeDrawer();
+        }
       };
 
       function refresh(useTransition) {
+        const activeMask = scope === "custom" ? customMask : scopeMaskMap[scope];
         const balanced = scope === "balanced" ? 1 : 0;
         const numericCol = sortCol === 1 || sortCol === 11 ? -1 : sortCol;
-        ex.lb_compute(scopeMaskMap[scope], stMask, mtMask, comp18Mask, balanced, baseIdx, numericCol, sortDir);
+        ex.lb_compute(activeMask, stMask, mtMask, comp18Mask, balanced, baseIdx, numericCol, sortDir);
 
         const outRatio = new Float64Array(mem.buffer, ex.lb_out_ratio_ptr(), nL);
         const outScore = new Float64Array(mem.buffer, ex.lb_out_score_ptr(), nL);
@@ -315,6 +1001,14 @@ const barPct = (ratio: number) => Math.min(100, Math.max(4, (Math.log(Math.max(r
         const outRank = new Int32Array(mem.buffer, ex.lb_out_rank_ptr(), nL);
         const outOrder = new Int32Array(mem.buffer, ex.lb_out_order_ptr(), nL);
         const outBar = new Float64Array(mem.buffer, ex.lb_out_bar_ptr(), nL);
+
+        lastOut = {
+          ratio: Array.from(outRatio),
+          score: Array.from(outScore),
+          st: Array.from(outSt),
+          mt: Array.from(outMt),
+          rank: Array.from(outRank),
+        };
 
         const q = (searchInput?.value || "").trim().toLowerCase();
         const baseLang = data.languages[baseIdx];
@@ -390,9 +1084,431 @@ const barPct = (ratio: number) => Math.min(100, Math.max(4, (Math.log(Math.max(r
         } else {
           reorder(orderedRows);
         }
+        const scopeDesc = scope === "custom" ? `Custom Mix (${countBits(customMask)}/${nW})` : scopeLabels[scope];
         if (summaryEl) {
-          summaryEl.textContent = `${visible} of ${nL} languages · ${scopeLabels[scope]} · control ${baseName}`;
+          summaryEl.textContent = `${visible} of ${nL} languages · ${scopeDesc} · control ${baseName}`;
         }
+        syncScopeButtons();
+        syncUrl();
+        renderScatter();
+        updatePodium();
+        if (expandedLangId) {
+          const reopen = expandedLangId;
+          closeDrawer();
+          openDrawerFor(reopen);
+        }
+      }
+
+      // Live Podium Strip with smooth score number roll-up
+      function animateNumericText(el, target, fmt) {
+        if (!el) return;
+        const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches || document.documentElement.classList.contains("motion-paused");
+        const startVal = parseFloat(el.dataset.numVal || el.textContent || "0");
+        el.dataset.numVal = String(target);
+        if (reduced || !Number.isFinite(startVal) || Math.abs(target - startVal) < 0.005) {
+          el.textContent = fmt(target);
+          return;
+        }
+        const t0 = performance.now();
+        const dur = 360;
+        const step = (now) => {
+          const p = Math.min(1, (now - t0) / dur);
+          const eased = 1 - Math.pow(1 - p, 3);
+          el.textContent = fmt(startVal + (target - startVal) * eased);
+          if (p < 1) requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
+      }
+
+      function updatePodium() {
+        if (!podiumStrip || !lastOut) return;
+        const q = (searchInput?.value || "").trim().toLowerCase();
+        const rankedVisible = data.languages
+          .map((l, idx) => ({ l, idx, rank: lastOut.rank[idx] }))
+          .filter(({ l }) => (tier === "all" || l.tier === tier) && (!q || `${l.name} ${l.id} ${l.tier}`.toLowerCase().includes(q)))
+          .sort((a, b) => a.rank - b.rank)
+          .slice(0, 3);
+
+        podiumStrip.querySelectorAll("[data-podium-slot]").forEach((card, slot) => {
+          const entry = rankedVisible[slot];
+          if (!entry) {
+            card.hidden = true;
+            return;
+          }
+          card.hidden = false;
+          const { l, idx } = entry;
+          card.style.setProperty("--podium-color", l.color);
+          const dot = card.querySelector("[data-podium-dot]");
+          if (dot) dot.style.background = l.color;
+          const nameEl = card.querySelector("[data-podium-name]");
+          if (nameEl) nameEl.textContent = l.name;
+          const tierEl = card.querySelector("[data-podium-tier]");
+          if (tierEl) tierEl.textContent = l.tier;
+          const linkEl = card.querySelector("[data-podium-link]");
+          if (linkEl) linkEl.setAttribute("href", `/languages/${l.id}/`);
+          const scoreEl = card.querySelector("[data-podium-score]");
+          animateNumericText(scoreEl, lastOut.score[idx], (v) => v.toFixed(1));
+          const ratioEl = card.querySelector("[data-podium-ratio]");
+          animateNumericText(ratioEl, lastOut.ratio[idx], (v) => `${v.toFixed(3)}x`);
+          const splitEl = card.querySelector("[data-podium-split]");
+          if (splitEl) splitEl.textContent = `ST ${lastOut.st[idx].toFixed(2)}x · MT ${lastOut.mt[idx].toFixed(2)}x`;
+          const dnaEl = card.querySelector("[data-podium-dna]");
+          if (dnaEl) {
+            const baseId = data.languages[baseIdx]?.id || "c";
+            dnaEl.innerHTML = data.workloads.map((w) => {
+              const ms = data.matrix_ms[w.id]?.[l.id] ?? 1;
+              const bMs = data.matrix_ms[w.id]?.[baseId] ?? 1;
+              const r = bMs > 0 ? ms / bMs : 1;
+              // Taller bar = faster relative to control
+              const hPct = Math.max(16, Math.min(100, Math.round(100 / Math.max(0.55, Math.pow(r, 0.7)))));
+              return `<span class="dna-bar" style="height:${hPct}%;background:${l.color}" title="${w.id}: ${ms.toFixed(2)} ms (${r.toFixed(2)}x)"></span>`;
+            }).join("");
+          }
+          const cmpBtn = card.querySelector("[data-podium-compare]");
+          if (cmpBtn) {
+            cmpBtn.setAttribute("data-compare-toggle", l.id);
+            const on = window.__lbCompare?.has(l.id);
+            cmpBtn.setAttribute("aria-pressed", on ? "true" : "false");
+            cmpBtn.classList.toggle("is-pinned", !!on);
+            const lbl = cmpBtn.querySelector("[data-compare-label]");
+            if (lbl) lbl.textContent = on ? "✓" : "+";
+          }
+        });
+      }
+
+      let raceRaf = 0;
+      let raceRunning = false;
+      let relayMode = false;
+      let relayTimer = 0;
+      let lastRaceIds = [];
+      let currentLineup = [];
+      const sparks = [];
+      let sparkRaf = 0;
+
+      let audioCtx = null;
+      function playFinishTone(place) {
+        if (!raceSoundToggle?.checked) return;
+        try {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (!AC) return;
+          if (!audioCtx) audioCtx = new AC();
+          if (audioCtx.state === "suspended") audioCtx.resume();
+          const now = audioCtx.currentTime;
+          const freqs = place === 1 ? [523.25, 659.25, 783.99] : place === 2 ? [440, 554.37] : place === 3 ? [392] : [Math.max(220, 360 - place * 14)];
+          freqs.forEach((f, idx) => {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = place === 1 ? "triangle" : "sine";
+            osc.frequency.setValueAtTime(f, now + idx * 0.035);
+            gain.gain.setValueAtTime(0.001, now + idx * 0.035);
+            gain.gain.exponentialRampToValueAtTime(0.06, now + idx * 0.035 + 0.015);
+            gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.035 + 0.24);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start(now + idx * 0.035);
+            osc.stop(now + idx * 0.035 + 0.26);
+          });
+        } catch (_) {}
+      }
+
+      function emitSparks(yPx, color, count) {
+        if (!(raceSparksCanvas instanceof HTMLCanvasElement)) return;
+        if (window.matchMedia("(prefers-reduced-motion: reduce)").matches || document.documentElement.classList.contains("motion-paused")) return;
+        const rect = raceSparksCanvas.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return;
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        if (raceSparksCanvas.width !== Math.floor(rect.width * dpr) || raceSparksCanvas.height !== Math.floor(rect.height * dpr)) {
+          raceSparksCanvas.width = Math.floor(rect.width * dpr);
+          raceSparksCanvas.height = Math.floor(rect.height * dpr);
+        }
+        const finishX = rect.width - 210;
+        for (let i = 0; i < count; i++) {
+          const ang = (Math.random() - 0.5) * Math.PI * 1.45;
+          const spd = 1.6 + Math.random() * 4.4;
+          sparks.push({
+            x: Math.max(40, finishX),
+            y: yPx,
+            vx: Math.cos(ang) * spd - 0.8,
+            vy: Math.sin(ang) * spd - 0.7,
+            life: 1,
+            decay: 0.022 + Math.random() * 0.025,
+            r: 1.6 + Math.random() * 2.4,
+            color,
+          });
+        }
+        if (!sparkRaf) {
+          const stepSparks = () => {
+            const ctx = raceSparksCanvas.getContext("2d");
+            const r = raceSparksCanvas.getBoundingClientRect();
+            const d = Math.min(window.devicePixelRatio || 1, 2);
+            ctx.setTransform(d, 0, 0, d, 0, 0);
+            ctx.clearRect(0, 0, r.width, r.height);
+            for (let i = sparks.length - 1; i >= 0; i--) {
+              const p = sparks[i];
+              p.x += p.vx;
+              p.y += p.vy;
+              p.vy += 0.11;
+              p.life -= p.decay;
+              if (p.life <= 0) {
+                sparks.splice(i, 1);
+                continue;
+              }
+              ctx.globalAlpha = p.life;
+              ctx.fillStyle = p.color;
+              ctx.beginPath();
+              ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+              ctx.fill();
+            }
+            ctx.globalAlpha = 1;
+            if (sparks.length) sparkRaf = requestAnimationFrame(stepSparks);
+            else sparkRaf = 0;
+          };
+          sparkRaf = requestAnimationFrame(stepSparks);
+        }
+      }
+
+      function pickRaceLineup(wlId) {
+        const mode = raceLineupSel?.value || "top8";
+        const cMs = data.matrix_ms[wlId]?.["c"] ?? 1;
+        const allRanked = [...data.languages]
+          .map((l) => {
+            const ms = data.matrix_ms[wlId]?.[l.id] ?? 999999;
+            const runs = data.pass_medians_ms?.[wlId]?.[l.id] || [];
+            const rssKib = data.memory?.rss_matrix_kib?.[wlId]?.[l.id] ?? null;
+            return { l, ms, runs, rssKib, ratioVsC: cMs > 0 ? ms / cMs : 1 };
+          })
+          .sort((a, b) => a.ms - b.ms)
+          .map((entry, idx) => ({ ...entry, globalRank: idx + 1 }));
+
+        if (mode === "all30") return allRanked;
+        if (mode === "top12") return allRanked.slice(0, 12);
+        if (mode === "systems") {
+          const want = ["c", "cpp", "h", "hv", "rs", "zig", "c3", "go"];
+          return allRanked.filter((x) => want.includes(x.l.id));
+        }
+        if (mode === "managed") {
+          return allRanked.filter((x) => x.l.tier !== "Native AOT").slice(0, 8);
+        }
+        if (mode === "pinned") {
+          const pins = window.__lbCompare?.get() || [];
+          const matched = allRanked.filter((x) => pins.includes(x.l.id));
+          if (matched.length >= 2) return matched;
+        }
+        return allRanked.slice(0, 8);
+      }
+
+      function formatFinishStat(entry, fastestInLineup) {
+        const medal = entry.globalRank === 1 ? "🥇" : entry.globalRank === 2 ? "🥈" : entry.globalRank === 3 ? "🥉" : `#${entry.globalRank}`;
+        const deltaMs = entry.ms - fastestInLineup;
+        const deltaStr = deltaMs < 0.005 ? `${entry.ratioVsC.toFixed(2)}x vs C` : `+${deltaMs.toFixed(1)} ms · ${entry.ratioVsC.toFixed(2)}x vs C`;
+        const rssStr = entry.rssKib != null ? ` · ${fmtMem(entry.rssKib)}` : "";
+        return `<span class="race-stat-main">${medal} ${entry.ms.toFixed(2)} ms</span><span class="race-stat-sub">${deltaStr}${rssStr}</span>`;
+      }
+
+      function renderRaceSetup(autoStart) {
+        if (!raceLanes || !raceWorkloadSel) return;
+        cancelAnimationFrame(raceRaf);
+        clearTimeout(relayTimer);
+        raceRunning = false;
+        const wlId = raceWorkloadSel.value || data.workloads[0].id;
+        const wl = data.workloads.find((w) => w.id === wlId) || data.workloads[0];
+        const cMs = data.matrix_ms[wlId]?.["c"] ?? 0;
+        const lineup = pickRaceLineup(wlId);
+        currentLineup = lineup;
+        lastRaceIds = lineup.map((x) => x.l.id);
+
+        if (raceClock) raceClock.textContent = "0.0 ms";
+        if (raceWinnerBanner) raceWinnerBanner.textContent = "";
+        if (raceStartBtn) raceStartBtn.textContent = "▶ Launch Race";
+        if (raceHudFocus) raceHudFocus.innerHTML = `<strong>${wl.id}</strong> (${wl.threading === "multi-threaded" ? "MT · 16 threads" : "ST"}): ${wl.stress_area}`;
+        if (raceHudControl) raceHudControl.textContent = `C Control: ${cMs.toFixed(2)} ms · Fastest Overall: ${wl.fastest_lang} (${wl.fastest_ms.toFixed(2)} ms)`;
+        if (raceHudChecksum) raceHudChecksum.textContent = wl.expected_result;
+        if (raceCaption) {
+          const spanStr = lineup.length ? `${lineup[0].ms.toFixed(2)} ms – ${lineup[lineup.length - 1].ms.toFixed(2)} ms` : "";
+          raceCaption.textContent = `Exact linear time · Showing ${lineup.length} of ${nL} languages (${spanStr}) · True global rank (#/30), 3-run spread & Peak RSS per workload.`;
+        }
+
+        raceLanes.innerHTML = lineup.map((entry, idx) => {
+          const spreadTip = entry.runs.length
+            ? `3 cold runs: ${entry.runs.map((r) => `${r.toFixed(2)} ms`).join(" / ")}`
+            : `Median: ${entry.ms.toFixed(2)} ms`;
+          return `
+            <div class="race-lane" data-race-idx="${idx}" data-race-ms="${entry.ms}" style="--racer-color:${entry.l.color}" title="${entry.l.name} on ${wl.id} — Global #${entry.globalRank}/${nL} · ${spreadTip}">
+              <div class="race-lane-label">
+                <span class="race-global-rank mono">#${entry.globalRank}</span>
+                <span class="compare-dot" style="background:${entry.l.color}"></span>
+                <a href="/languages/${entry.l.id}/">${entry.l.name}</a>
+              </div>
+              <div class="race-lane-track">
+                <div class="race-bar" data-race-bar style="width:0%">
+                  <span class="race-comet" aria-hidden="true"></span>
+                </div>
+              </div>
+              <div class="race-lane-stat mono" data-race-stat>
+                <span class="race-stat-main">${entry.ms.toFixed(2)} ms</span>
+                <span class="race-stat-sub">${entry.ratioVsC.toFixed(2)}x vs C${entry.rssKib != null ? ` · ${fmtMem(entry.rssKib)}` : ""}</span>
+              </div>
+            </div>
+          `;
+        }).join("");
+
+        if (autoStart) startRace();
+      }
+
+      function finishAllRacers() {
+        if (!raceLanes || !currentLineup.length) return;
+        cancelAnimationFrame(raceRaf);
+        raceRunning = false;
+        const fastestMs = currentLineup[0].ms;
+        const slowestMs = currentLineup[currentLineup.length - 1].ms;
+        const lanes = Array.from(raceLanes.querySelectorAll(".race-lane"));
+        lanes.forEach((el, i) => {
+          const entry = currentLineup[i];
+          const bar = el.querySelector("[data-race-bar]");
+          const stat = el.querySelector("[data-race-stat]");
+          if (bar) bar.style.width = "100%";
+          el.classList.add("is-finished");
+          if (i === 0) el.classList.add("is-winner");
+          if (entry.globalRank <= 3) el.classList.add("is-podium");
+          if (stat) stat.innerHTML = formatFinishStat(entry, fastestMs);
+        });
+        if (raceClock) raceClock.textContent = `${slowestMs.toFixed(1)} ms`;
+        if (raceWinnerBanner) {
+          const w0 = currentLineup[0];
+          raceWinnerBanner.textContent = `🏆 #${w0.globalRank} ${w0.l.name} · ${w0.ms.toFixed(2)} ms (${w0.ratioVsC.toFixed(2)}x vs C)`;
+        }
+        if (raceStartBtn) raceStartBtn.textContent = "↻ Replay Race";
+      }
+
+      function startRace() {
+        if (!raceLanes || !currentLineup.length) return;
+        if (raceRunning) {
+          cancelAnimationFrame(raceRaf);
+          clearTimeout(relayTimer);
+          raceRunning = false;
+          if (raceStartBtn) raceStartBtn.textContent = "▶ Launch Race";
+          return;
+        }
+        const lanes = Array.from(raceLanes.querySelectorAll(".race-lane"));
+        const speedMul = Number(raceSpeedSel?.value || 1);
+        const fastestMs = currentLineup[0].ms;
+        const slowestMs = currentLineup[currentLineup.length - 1].ms;
+
+        let finishedCount = 0;
+        const finishedSet = new Set();
+        lanes.forEach((el, i) => {
+          el.classList.remove("is-finished", "is-winner", "is-podium");
+          const bar = el.querySelector("[data-race-bar]");
+          if (bar) bar.style.width = "0%";
+          const stat = el.querySelector("[data-race-stat]");
+          if (stat) stat.innerHTML = `<span class="race-stat-main">0.0 ms</span><span class="race-stat-sub">target ${currentLineup[i].ms.toFixed(1)} ms</span>`;
+        });
+
+        raceRunning = true;
+        if (raceStartBtn) raceStartBtn.textContent = "■ Pause";
+        if (raceWinnerBanner) raceWinnerBanner.textContent = `Racing at ${speedMul}x exact linear time...`;
+        const t0 = performance.now();
+
+        const tick = (now) => {
+          const simMs = (now - t0) * speedMul;
+          if (raceClock) raceClock.textContent = `${Math.min(simMs, slowestMs).toFixed(1)} ms`;
+
+          const trackRect = raceSparksCanvas?.getBoundingClientRect();
+          lanes.forEach((el, i) => {
+            const entry = currentLineup[i];
+            const bar = el.querySelector("[data-race-bar]");
+            const stat = el.querySelector("[data-race-stat]");
+            const pct = Math.min(100, (simMs / Math.max(entry.ms, 0.01)) * 100);
+            if (bar) bar.style.width = `${pct.toFixed(2)}%`;
+
+            if (simMs >= entry.ms && !finishedSet.has(i)) {
+              finishedSet.add(i);
+              finishedCount += 1;
+              el.classList.add("is-finished");
+              if (finishedCount === 1) {
+                el.classList.add("is-winner");
+                if (raceWinnerBanner) {
+                  raceWinnerBanner.textContent = `🏆 #${entry.globalRank} ${entry.l.name} finishes in ${entry.ms.toFixed(2)} ms (${entry.ratioVsC.toFixed(2)}x vs C)!`;
+                }
+              }
+              if (entry.globalRank <= 3) el.classList.add("is-podium");
+              if (stat) stat.innerHTML = formatFinishStat(entry, fastestMs);
+
+              if (trackRect) {
+                const laneRect = el.getBoundingClientRect();
+                const yRel = (laneRect.top - trackRect.top) + laneRect.height / 2;
+                emitSparks(yRel, entry.l.color, finishedCount === 1 ? 26 : finishedCount <= 3 ? 16 : 8);
+              }
+              playFinishTone(finishedCount);
+            } else if (!finishedSet.has(i) && stat) {
+              stat.innerHTML = `<span class="race-stat-main">${simMs.toFixed(1)} ms</span><span class="race-stat-sub">${Math.round(pct)}% of ${entry.ms.toFixed(1)} ms</span>`;
+            }
+          });
+
+          if (finishedCount < lanes.length) {
+            raceRaf = requestAnimationFrame(tick);
+          } else {
+            raceRunning = false;
+            if (raceStartBtn) raceStartBtn.textContent = "↻ Replay Race";
+            if (relayMode && raceWorkloadSel) {
+              relayTimer = setTimeout(() => {
+                if (!relayMode) return;
+                const nextIdx = (raceWorkloadSel.selectedIndex + 1) % raceWorkloadSel.options.length;
+                raceWorkloadSel.selectedIndex = nextIdx;
+                renderRaceSetup(true);
+              }, 1400);
+            }
+          }
+        };
+        raceRaf = requestAnimationFrame(tick);
+      }
+
+      studioTabs?.querySelectorAll("[data-studio]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const target = btn.getAttribute("data-studio");
+          studioTabs.querySelectorAll("[data-studio]").forEach((b) =>
+            b.setAttribute("aria-selected", b === btn ? "true" : "false")
+          );
+          if (racePanel) racePanel.hidden = target !== "race";
+          if (scatterPanel) scatterPanel.hidden = target !== "scatter";
+          if (scatterPresets) scatterPresets.hidden = target !== "scatter";
+          if (target === "scatter") renderScatter();
+        });
+      });
+
+      raceStartBtn?.addEventListener("click", startRace);
+      raceSkipBtn?.addEventListener("click", finishAllRacers);
+      raceRelayBtn?.addEventListener("click", () => {
+        relayMode = !relayMode;
+        raceRelayBtn.setAttribute("aria-pressed", relayMode ? "true" : "false");
+        raceRelayBtn.classList.toggle("primary", relayMode);
+        if (relayMode && !raceRunning) startRace();
+        if (!relayMode) clearTimeout(relayTimer);
+      });
+      raceWorkloadSel?.addEventListener("change", () => renderRaceSetup(true));
+      raceLineupSel?.addEventListener("change", () => renderRaceSetup(true));
+      raceSpeedSel?.addEventListener("change", () => { if (raceRunning) { raceRunning = false; startRace(); } });
+      raceDuelBtn?.addEventListener("click", () => {
+        if (lastRaceIds.length >= 2) window.__lbCompare?.openWith(lastRaceIds.slice(0, 4));
+      });
+
+      // Animate Hero KPI Counters on load
+      const reducedNow = window.matchMedia("(prefers-reduced-motion: reduce)").matches || document.documentElement.classList.contains("motion-paused");
+      if (!reducedNow) {
+        document.querySelectorAll("[data-kpi-target]").forEach((el) => {
+          const target = Number(el.getAttribute("data-kpi-target") || "0");
+          const suffix = el.getAttribute("data-kpi-suffix") || "";
+          const t0 = performance.now();
+          const dur = 750;
+          const step = (now) => {
+            const p = Math.min(1, (now - t0) / dur);
+            const eased = 1 - Math.pow(1 - p, 4);
+            const cur = Math.round(target * eased);
+            el.textContent = `${cur.toLocaleString()}${suffix}`;
+            if (p < 1) requestAnimationFrame(step);
+          };
+          requestAnimationFrame(step);
+        });
       }
 
       function handleSort(button) {
@@ -421,11 +1537,47 @@ const barPct = (ratio: number) => Math.min(100, Math.max(4, (Math.log(Math.max(r
       scopeTabs?.querySelectorAll("button[data-scope]").forEach((btn) => {
         btn.addEventListener("click", () => {
           scope = btn.dataset.scope || "all";
-          scopeTabs.querySelectorAll("button[data-scope]").forEach((b) =>
-            b.setAttribute("aria-pressed", b === btn ? "true" : "false")
-          );
           refresh(true);
         });
+      });
+
+      wlBuilderBtn?.addEventListener("click", () => {
+        const curMask = scope === "custom" ? customMask : scopeMaskMap[scope];
+        syncBuilderCheckboxes(curMask);
+        wlBuilderDialog?.showModal();
+      });
+
+      wlBuilderGrid?.addEventListener("change", () => {
+        let mask = 0;
+        wlBuilderGrid.querySelectorAll("input[data-wl-bit]").forEach((cb) => {
+          if (cb.checked) mask = (mask | (1 << Number(cb.dataset.wlBit))) >>> 0;
+        });
+        if (mask === 0) {
+          // Keep at least one workload active
+          const first = wlBuilderGrid.querySelector("input[data-wl-bit]");
+          if (first) { first.checked = true; mask = 1; }
+        }
+        customMask = mask;
+        scope = "custom";
+        syncBuilderCheckboxes(customMask);
+        refresh(false);
+      });
+
+      wlBuilderDialog?.querySelectorAll("[data-mix-preset]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const p = btn.getAttribute("data-mix-preset");
+          if (!p || !(p in mixPresets)) return;
+          customMask = mixPresets[p];
+          scope = p === "all" || p === "comp18" || p === "st" || p === "mt" ? p : "custom";
+          syncBuilderCheckboxes(customMask);
+          refresh(true);
+        });
+      });
+
+      tbody.addEventListener("click", (ev) => {
+        const btn = ev.target.closest?.("[data-expand-lang]");
+        if (!btn) return;
+        openDrawerFor(btn.getAttribute("data-expand-lang"));
       });
 
       tierSelect?.addEventListener("change", () => {
@@ -441,9 +1593,48 @@ const barPct = (ratio: number) => Math.min(100, Math.max(4, (Math.log(Math.max(r
 
       searchInput?.addEventListener("input", () => refresh(false));
 
+      // Scatter controls
+      scatterPresets?.querySelectorAll("button[data-x]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          if (scatterX) scatterX.value = btn.dataset.x;
+          if (scatterY) scatterY.value = btn.dataset.y;
+          scatterPresets.querySelectorAll("button[data-x]").forEach((b) =>
+            b.setAttribute("aria-pressed", b === btn ? "true" : "false")
+          );
+          renderScatter();
+        });
+      });
+
+      [scatterX, scatterY, scatterLog, scatterPareto, scatterLabels].forEach((el) => {
+        el?.addEventListener("change", () => {
+          scatterPresets?.querySelectorAll("button[data-x]").forEach((b) =>
+            b.setAttribute("aria-pressed", b.dataset.x === scatterX?.value && b.dataset.y === scatterY?.value ? "true" : "false")
+          );
+          renderScatter();
+        });
+      });
+
+      explorerCollapseBtn?.addEventListener("click", () => {
+        const open = explorerCollapseBtn.getAttribute("aria-expanded") === "true";
+        explorerCollapseBtn.setAttribute("aria-expanded", open ? "false" : "true");
+        explorerCollapseBtn.textContent = open ? "Show Explorer" : "Hide";
+        if (explorerBody) explorerBody.hidden = open;
+      });
+
+      window.addEventListener("langbench:compare-change", () => {
+        renderScatter();
+        updatePodium();
+      });
+
       if (wasmBadge) {
         wasmBadge.textContent = "Scoring engine: langbench_core.wasm (freestanding H, @[nogc])";
       }
+
+      refresh(false);
+      if (raceWorkloadSel && data.workloads.some((w) => w.id === "04_mandelbrot")) {
+        raceWorkloadSel.value = "04_mandelbrot";
+      }
+      renderRaceSetup(!window.matchMedia("(prefers-reduced-motion: reduce)").matches && !document.documentElement.classList.contains("motion-paused"));
     })();
   </script>
 </Base>

@@ -37,10 +37,10 @@ const pageAccent = lang.id === "c" ? "#5c6bc0" : lang.color;
 
     <section class="intro">
       <div class="lang-hero-head">
-        <LangIcon id={lang.id} size={46} />
+        <span class="vt-hero-icon"><LangIcon id={lang.id} size={46} /></span>
         <div>
           <div class="lang-hero-title">
-            <h1>{lang.name}</h1>
+            <h1 class="vt-hero-title">{lang.name}</h1>
             <span class="tier-pill">{lang.tier}</span>
             {lang.is_control && <span class="control-tag">Control</span>}
           </div>
@@ -58,6 +58,18 @@ const pageAccent = lang.id === "c" ? "#5c6bc0" : lang.color;
           </a>
         )}
         <a class="btn small" href="/">Back to rankings</a>
+        <button type="button" class="btn small" data-compare-toggle={lang.id} aria-pressed="false">
+          <span data-compare-label>+</span> Compare {lang.name}
+        </button>
+        <div class="control-group">
+          <label for="lang-duel-select">Duel vs</label>
+          <select id="lang-duel-select" data-current-lang={lang.id}>
+            <option value="">Pick rival...</option>
+            {data.languages.filter((o) => o.id !== lang.id).map((o) => (
+              <option value={o.id}>{o.name} (#{o.rank_vs_c})</option>
+            ))}
+          </select>
+        </div>
         <a class="btn small" href="/methodology/">Methodology</a>
         <a class="btn small" href={`${site.repo}/tree/main/benchmarks`} target="_blank" rel="noopener noreferrer">Benchmark Ports</a>
       </div>
@@ -170,4 +182,19 @@ const pageAccent = lang.id === "c" ? "#5c6bc0" : lang.color;
       </div>
     </section>
   </main>
+
+  <script is:inline>
+    (() => {
+      const sel = document.getElementById("lang-duel-select");
+      if (!sel) return;
+      sel.addEventListener("change", () => {
+        const cur = sel.getAttribute("data-current-lang");
+        const rival = sel.value;
+        if (cur && rival) {
+          window.__lbCompare?.openWith([cur, rival]);
+          sel.value = "";
+        }
+      });
+    })();
+  </script>
 </Base>

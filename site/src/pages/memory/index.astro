@@ -83,6 +83,7 @@ const fmtMem = (kib: number) => (kib >= 1024 ? `${(kib / 1024).toFixed(1)} MiB` 
               <th scope="col" class="num">Peak Workload</th>
               <th scope="col" class="num">Lowest Wins</th>
               <th scope="col">Memory Model</th>
+              <th scope="col" class="actions-col"><span class="visually-hidden">Compare</span></th>
             </tr>
           </thead>
           <tbody id="mem-tbody">
@@ -125,6 +126,18 @@ const fmtMem = (kib: number) => (kib >= 1024 ? `${(kib / 1024).toFixed(1)} MiB` 
                 <td class="num mono">{fmtMem(l.max_rss_kib)}</td>
                 <td class="num mono">{l.lowest_in_row}</td>
                 <td><span class="tier-pill">{l.memory}</span></td>
+                <td class="row-actions-cell">
+                  <button
+                    type="button"
+                    class="row-mini-btn"
+                    data-compare-toggle={l.id}
+                    aria-pressed="false"
+                    aria-label={`Pin ${l.name} to Head-to-Head Compare`}
+                    title={`Compare ${l.name}`}
+                  >
+                    <span data-compare-label>+</span>
+                  </button>
+                </td>
               </tr>
             ))}
           </tbody>
@@ -143,14 +156,17 @@ const fmtMem = (kib: number) => (kib >= 1024 ? `${(kib / 1024).toFixed(1)} MiB` 
           <h2 id="mem-matrix-heading">Full {memWorkloads.length} × {memLangs.length} Peak RSS Matrix</h2>
           <p class="section-desc">Median Peak RSS across {memory?.runs_per_cell ?? 3} interleaved runs. Lowest-memory language per workload is highlighted.</p>
         </div>
-        <div class="scope-tabs" role="group" aria-label="Memory matrix units">
-          <button type="button" class="tab-btn" id="mem-unit-mib" aria-pressed="true">MiB / KiB</button>
-          <button type="button" class="tab-btn" id="mem-unit-ratio" aria-pressed="false">Ratio vs C (x)</button>
+        <div class="matrix-toolbar">
+          <div class="scope-tabs" role="group" aria-label="Memory matrix units">
+            <button type="button" class="tab-btn" id="mem-unit-mib" aria-pressed="true">MiB / KiB</button>
+            <button type="button" class="tab-btn" id="mem-unit-ratio" aria-pressed="false">Ratio vs C (x)</button>
+          </div>
+          <label class="toggle-pill"><input type="checkbox" id="mem-heat-toggle" checked> Heatmap</label>
         </div>
       </div>
 
       <div tabindex="0" role="region" aria-labelledby="mem-matrix-caption" class="table-wrapper matrix-wrapper">
-        <table class="data-table matrix-table">
+        <table id="mem-matrix-table" class="data-table matrix-table heatmap-on">
           <caption id="mem-matrix-caption" class="visually-hidden">Complete {memWorkloads.length} workloads by {memLangs.length} languages Peak RSS matrix</caption>
           <thead>
             <tr>
@@ -181,6 +197,7 @@ const fmtMem = (kib: number) => (kib >= 1024 ? `${(kib / 1024).toFixed(1)} MiB` 
                       data-mem-cell="1"
                       data-fmt={fmtMem(kib)}
                       data-ratio={`${ratio.toFixed(2)}x`}
+                      data-ratio-num={ratio.toFixed(4)}
                     >
                       {fmtMem(kib)}
                     </td>
@@ -274,8 +291,23 @@ const fmtMem = (kib: number) => (kib >= 1024 ? `${(kib / 1024).toFixed(1)} MiB` 
 
       const mibBtn = document.getElementById("mem-unit-mib");
       const ratioBtn = document.getElementById("mem-unit-ratio");
+      const memHeatToggle = document.getElementById("mem-heat-toggle");
+      const memMatrixTable = document.getElementById("mem-matrix-table");
       const cells = document.querySelectorAll('#mem-matrix-tbody td[data-mem-cell="1"]');
       if (mibBtn && ratioBtn && cells.length) {
+        const heatTint = (r) => {
+          if (!(r > 0)) return "";
+          const t = Math.max(0, Math.min(1, Math.log(Math.max(r, 0.8) / 0.8) / Math.log(30)));
+          const hue = Math.round(150 - t * 145);
+          return `hsla(${hue}, 78%, 48%, 0.16)`;
+        };
+        const applyHeat = () => {
+          const on = !!memHeatToggle?.checked;
+          memMatrixTable?.classList.toggle("heatmap-on", on);
+          for (const c of cells) {
+            c.style.background = on && !c.classList.contains("best-cell") ? heatTint(Number(c.dataset.ratioNum || 1)) : "";
+          }
+        };
         const setMode = (mode) => {
           mibBtn.setAttribute("aria-pressed", mode === "fmt" ? "true" : "false");
           ratioBtn.setAttribute("aria-pressed", mode === "ratio" ? "true" : "false");
@@ -283,6 +315,8 @@ const fmtMem = (kib: number) => (kib >= 1024 ? `${(kib / 1024).toFixed(1)} MiB` 
         };
         mibBtn.addEventListener("click", () => setMode("fmt"));
         ratioBtn.addEventListener("click", () => setMode("ratio"));
+        memHeatToggle?.addEventListener("change", applyHeat);
+        applyHeat();
       }
     })();
   </script>

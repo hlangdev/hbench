@@ -20,8 +20,82 @@ const coldPassText = coldPasses === 1 ? "1 interleaved pass" : `${coldPasses} in
       <div>
         <h1>Workloads &amp; Results Matrix</h1>
         <p class="intro-lead">
-          {workloads.length} workloads (15 single-threaded, 5 multi-threaded) across {languages.length} languages. Medians combine {run.cold_samples_per_cell} cold runs across {coldPassText}.
+          {workloads.length} workloads (15 single-threaded, 5 multi-threaded) across {languages.length} languages. Medians combine {run.cold_samples_per_cell} cold runs across {coldPassText}. Click any cell in the matrix below to inspect its 3-run spread, Peak RSS, and source code.
         </p>
+      </div>
+    </section>
+
+    <section class="section" id="matrix" aria-labelledby="matrix-heading">
+      <div class="section-head">
+        <div>
+          <h2 id="matrix-heading">Interactive {workloads.length} × {languages.length} Cold-Process Heatmap</h2>
+          <p class="section-desc">Combined {run.cold_samples_per_cell}-sample medians across {coldPassText}. Hover to cross-highlight · Click any cell to inspect runs &amp; compare.</p>
+        </div>
+        <div class="matrix-toolbar">
+          <div class="scope-tabs" role="group" aria-label="Matrix units">
+            <button type="button" class="tab-btn" id="matrix-ms-btn" aria-pressed="true">Milliseconds (ms)</button>
+            <button type="button" class="tab-btn" id="matrix-ratio-btn" aria-pressed="false">Ratio vs Control (x)</button>
+          </div>
+          <div class="scope-tabs" id="matrix-mode-tabs" role="group" aria-label="Threading filter">
+            <button type="button" class="tab-btn" data-tmode="all" aria-pressed="true">All</button>
+            <button type="button" class="tab-btn" data-tmode="single-threaded" aria-pressed="false">ST</button>
+            <button type="button" class="tab-btn" data-tmode="multi-threaded" aria-pressed="false">MT</button>
+          </div>
+          <div class="control-group">
+            <label for="matrix-base-select">Control</label>
+            <select id="matrix-base-select">
+              {languages.map((l, idx) => (
+                <option value={idx} selected={l.id === "c"}>{l.name}</option>
+              ))}
+            </select>
+          </div>
+          <label class="toggle-pill"><input type="checkbox" id="matrix-heat-toggle" checked> Heatmap</label>
+        </div>
+      </div>
+
+      <div tabindex="0" role="region" aria-labelledby="matrix-caption" class="table-wrapper matrix-wrapper">
+        <table id="matrix-table" class="data-table matrix-table heatmap-on">
+          <caption id="matrix-caption" class="visually-hidden">Complete {workloads.length} workloads by {languages.length} languages combined median timing matrix</caption>
+          <thead>
+            <tr>
+              <th scope="col">Workload</th>
+              {languages.map((l, li) => (
+                <th scope="col" class="num" data-col-li={li}>
+                  <a class="lang-link" href={`/languages/${l.id}/`}>
+                    <LangIcon id={l.id} size={18} />
+                    <span class="lang-name">{l.name}</span>
+                  </a>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody id="matrix-tbody">
+            {workloads.map((w, wi) => (
+              <tr data-threading={w.threading} data-row-wi={wi}>
+                <th scope="row" class="mono">
+                  <a href={`/workloads/${w.id}/`}>{w.id}</a>
+                </th>
+                {languages.map((l, li) => {
+                  const ms = matrix[w.id][l.id];
+                  const isBest = l.id === w.fastest_lang_id;
+                  return (
+                    <td
+                      class={`num matrix-interactive-cell${isBest ? " best-cell" : ""}`}
+                      data-wi={wi}
+                      data-li={li}
+                      data-ms={ms.toFixed(2)}
+                      tabindex="0"
+                      role="button"
+                      aria-label={`${w.id} in ${l.name}: ${ms.toFixed(2)} ms. Click to inspect.`}
+                    >
+                      {ms.toFixed(2)}
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
     </section>
 
@@ -54,68 +128,48 @@ const coldPassText = coldPasses === 1 ? "1 interleaved pass" : `${coldPasses} in
       </div>
     </section>
 
-    <section class="section" id="matrix" aria-labelledby="matrix-heading">
-      <div class="section-head">
+    <dialog id="cell-inspector-dialog" class="lb-dialog cell-dialog" closedby="any" aria-labelledby="cell-inspector-title">
+      <div class="compare-modal-head">
         <div>
-          <h2 id="matrix-heading">Full {workloads.length} × {languages.length} Cold-Process Matrix</h2>
-          <p class="section-desc">Combined {run.cold_samples_per_cell}-sample medians across {coldPassText}. Fastest language per row is highlighted.</p>
+          <h1 id="cell-inspector-title">Cell Inspector</h1>
+          <p id="cell-inspector-sub" class="compare-modal-sub"></p>
         </div>
-        <div class="scope-tabs" role="group" aria-label="Matrix units">
-          <button type="button" class="tab-btn" id="matrix-ms-btn" aria-pressed="true">Milliseconds (ms)</button>
-          <button type="button" class="tab-btn" id="matrix-ratio-btn" aria-pressed="false">Ratio vs C (x)</button>
-        </div>
+        <form method="dialog">
+          <button type="submit" class="icon-btn" value="close" aria-label="Close cell inspector">✕ Close</button>
+        </form>
       </div>
-
-      <div tabindex="0" role="region" aria-labelledby="matrix-caption" class="table-wrapper matrix-wrapper">
-        <table id="matrix-table" class="data-table matrix-table">
-          <caption id="matrix-caption" class="visually-hidden">Complete {workloads.length} workloads by {languages.length} languages combined median timing matrix</caption>
-          <thead>
-            <tr>
-              <th scope="col">Workload</th>
-              {languages.map((l) => (
-                <th scope="col" class="num">
-                  <a class="lang-link" href={`/languages/${l.id}/`}>
-                    <LangIcon id={l.id} size={18} />
-                    <span class="lang-name">{l.name}</span>
-                  </a>
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody id="matrix-tbody">
-            {workloads.map((w, wi) => (
-              <tr>
-                <th scope="row" class="mono">
-                  <a href={`/workloads/${w.id}/`}>{w.id}</a>
-                </th>
-                {languages.map((l, li) => {
-                  const ms = matrix[w.id][l.id];
-                  const isBest = l.id === w.fastest_lang_id;
-                  return (
-                    <td
-                      class={`num${isBest ? " best-cell" : ""}`}
-                      data-wi={wi}
-                      data-li={li}
-                      data-ms={ms.toFixed(2)}
-                    >
-                      {ms.toFixed(2)}
-                    </td>
-                  );
-                })}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </section>
+      <div id="cell-inspector-body" class="cell-inspector-body"></div>
+    </dialog>
   </main>
 
   <script is:inline>
     (async () => {
+      const table = document.getElementById("matrix-table");
+      const tbody = document.getElementById("matrix-tbody");
       const msBtn = document.getElementById("matrix-ms-btn");
       const ratioBtn = document.getElementById("matrix-ratio-btn");
+      const heatToggle = document.getElementById("matrix-heat-toggle");
+      const baseSelect = document.getElementById("matrix-base-select");
+      const modeTabs = document.getElementById("matrix-mode-tabs");
+      const cellDialog = document.getElementById("cell-inspector-dialog");
+      const cellTitle = document.getElementById("cell-inspector-title");
+      const cellSub = document.getElementById("cell-inspector-sub");
+      const cellBody = document.getElementById("cell-inspector-body");
       const cells = document.querySelectorAll("#matrix-tbody td[data-wi]");
-      if (!msBtn || !ratioBtn || !cells.length) return;
+      if (!table || !tbody || !msBtn || !ratioBtn || !cells.length) return;
+
+      if (cellDialog) {
+        if (!("closedBy" in HTMLDialogElement.prototype)) {
+          const outside = (e) => {
+            const r = cellDialog.getBoundingClientRect();
+            return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+          };
+          let pressedOut = false;
+          cellDialog.addEventListener("pointerdown", (e) => { pressedOut = outside(e); });
+          cellDialog.addEventListener("pointerup", (e) => { if (pressedOut && outside(e)) cellDialog.close(); });
+        }
+        cellDialog.addEventListener("close", () => { cellDialog.returnValue = ""; });
+      }
 
       let data, ex, mem;
       try {
@@ -128,25 +182,139 @@ const coldPassText = coldPasses === 1 ? "1 interleaved pass" : `${coldPasses} in
 
       const nL = data.languages.length;
       const nW = data.workloads.length;
-      const cIdx = data.languages.findIndex((l) => l.id === "c");
+      let baseIdx = data.languages.findIndex((l) => l.id === "c");
+      let unitMode = "ms";
       ex.lb_init(nL, nW);
       const mat = new Float64Array(mem.buffer, ex.lb_matrix_ptr(), 2048);
       data.workloads.forEach((w, wi) => {
         data.languages.forEach((l, li) => { mat[wi * 64 + li] = data.matrix_ms[w.id][l.id]; });
       });
 
-      function setMode(mode) {
-        msBtn.setAttribute("aria-pressed", mode === "ms" ? "true" : "false");
-        ratioBtn.setAttribute("aria-pressed", mode === "ratio" ? "true" : "false");
+      const fmtMem = (kib) => (kib == null ? "—" : kib >= 1024 ? `${(kib / 1024).toFixed(1)} MiB` : `${Math.round(kib)} KiB`);
+
+      function heatTint(ratio) {
+        if (!(ratio > 0)) return "";
+        // Log-scaled continuous green -> amber -> red tint
+        const t = Math.max(0, Math.min(1, Math.log(Math.max(ratio, 0.7) / 0.7) / Math.log(25)));
+        const hue = Math.round(150 - t * 145);
+        return `hsla(${hue}, 78%, 48%, 0.16)`;
+      }
+
+      function renderMatrix() {
+        const heatOn = !!heatToggle?.checked;
+        table.classList.toggle("heatmap-on", heatOn);
+        msBtn.setAttribute("aria-pressed", unitMode === "ms" ? "true" : "false");
+        ratioBtn.setAttribute("aria-pressed", unitMode === "ratio" ? "true" : "false");
         for (const cell of cells) {
-          cell.textContent = mode === "ms"
-            ? cell.dataset.ms
-            : `${ex.lb_matrix_ratio(Number(cell.dataset.wi), Number(cell.dataset.li), cIdx).toFixed(2)}x`;
+          const wi = Number(cell.dataset.wi);
+          const li = Number(cell.dataset.li);
+          const ratio = ex.lb_matrix_ratio(wi, li, baseIdx);
+          cell.textContent = unitMode === "ms" ? cell.dataset.ms : `${ratio.toFixed(2)}x`;
+          cell.style.background = heatOn && !cell.classList.contains("best-cell") ? heatTint(ratio) : "";
         }
       }
 
-      msBtn.addEventListener("click", () => setMode("ms"));
-      ratioBtn.addEventListener("click", () => setMode("ratio"));
+      // Crosshair hover highlight
+      let lastCol = -1;
+      const clearCross = () => {
+        if (lastCol >= 0) {
+          table.querySelectorAll(`[data-col-li="${lastCol}"], td[data-li="${lastCol}"]`).forEach((el) => el.classList.remove("col-hover"));
+          lastCol = -1;
+        }
+      };
+      tbody.addEventListener("pointerover", (ev) => {
+        const td = ev.target.closest?.("td[data-li]");
+        if (!td) return;
+        const li = Number(td.dataset.li);
+        if (li === lastCol) return;
+        clearCross();
+        lastCol = li;
+        table.querySelectorAll(`[data-col-li="${li}"], td[data-li="${li}"]`).forEach((el) => el.classList.add("col-hover"));
+      });
+      table.addEventListener("pointerleave", clearCross);
+
+      function inspectCell(td) {
+        if (!cellDialog || !cellBody) return;
+        const wi = Number(td.dataset.wi);
+        const li = Number(td.dataset.li);
+        const w = data.workloads[wi];
+        const l = data.languages[li];
+        const baseL = data.languages[baseIdx];
+        const ms = data.matrix_ms[w.id][l.id];
+        const ratio = ex.lb_matrix_ratio(wi, li, baseIdx);
+        const runs = data.pass_medians_ms?.[w.id]?.[l.id] || [];
+        const rss = data.memory?.rss_matrix_kib?.[w.id]?.[l.id];
+        const sortedRow = data.languages.map((x) => ({ id: x.id, ms: data.matrix_ms[w.id][x.id] })).sort((a, b) => a.ms - b.ms);
+        const rowRank = sortedRow.findIndex((x) => x.id === l.id) + 1;
+        const maxRun = Math.max(...runs, ms, 0.01);
+
+        if (cellTitle) cellTitle.textContent = `${l.name} on ${w.id}`;
+        if (cellSub) cellSub.textContent = `${w.name} (${w.threading}) · Rank #${rowRank} of ${nL} on this workload`;
+
+        const runsHtml = runs.map((rv, ri) => {
+          const pct = Math.max(8, (rv / maxRun) * 100);
+          return `<div class="cell-run-row">
+            <span class="mono muted">Run ${ri + 1}</span>
+            <span class="bar-track"><span class="bar-fill" style="width:${pct.toFixed(1)}%;background:${l.color}"></span></span>
+            <span class="mono">${rv.toFixed(2)} ms</span>
+          </div>`;
+        }).join("");
+
+        cellBody.innerHTML = `
+          <div class="cell-kpi-grid">
+            <div class="cell-kpi"><span>Median Time</span><strong class="mono">${ms.toFixed(2)} ms</strong></div>
+            <div class="cell-kpi"><span>vs ${baseL.name}</span><strong class="mono">${ratio.toFixed(2)}x</strong></div>
+            <div class="cell-kpi"><span>Workload Rank</span><strong class="mono">#${rowRank} / ${nL}</strong></div>
+            <div class="cell-kpi"><span>Peak RSS</span><strong class="mono">${fmtMem(rss)}</strong></div>
+          </div>
+          <div class="cell-runs-box">
+            <h3>Individual Cold Runs</h3>
+            ${runsHtml || '<p class="muted">Single median recorded.</p>'}
+          </div>
+          <div class="cell-actions">
+            <button type="button" class="btn primary small" id="cell-compare-btn">Compare ${l.name} vs ${baseL.name}</button>
+            <a class="btn small" href="/languages/${l.id}/">${l.name} Profile</a>
+            <a class="btn small" href="/workloads/${w.id}/">${w.id} Bars</a>
+            <a class="btn small" href="${data.site.repo}/blob/main/benchmarks/${w.id}/bench.${l.ext}" target="_blank" rel="noopener noreferrer">View bench.${l.ext}</a>
+          </div>
+        `;
+        cellBody.querySelector("#cell-compare-btn")?.addEventListener("click", () => {
+          cellDialog.close();
+          const pair = l.id === baseL.id ? [l.id, "c"] : [baseL.id, l.id];
+          window.__lbCompare?.openWith(pair);
+        });
+        cellDialog.showModal();
+      }
+
+      tbody.addEventListener("click", (ev) => {
+        const td = ev.target.closest?.("td[data-wi]");
+        if (td) inspectCell(td);
+      });
+      tbody.addEventListener("keydown", (ev) => {
+        if (ev.key !== "Enter" && ev.key !== " ") return;
+        const td = ev.target.closest?.("td[data-wi]");
+        if (!td) return;
+        ev.preventDefault();
+        inspectCell(td);
+      });
+
+      msBtn.addEventListener("click", () => { unitMode = "ms"; renderMatrix(); });
+      ratioBtn.addEventListener("click", () => { unitMode = "ratio"; renderMatrix(); });
+      heatToggle?.addEventListener("change", renderMatrix);
+      baseSelect?.addEventListener("change", () => { baseIdx = Number(baseSelect.value) || 0; renderMatrix(); });
+      modeTabs?.querySelectorAll("button[data-tmode]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const m = btn.dataset.tmode || "all";
+          modeTabs.querySelectorAll("button[data-tmode]").forEach((b) =>
+            b.setAttribute("aria-pressed", b === btn ? "true" : "false")
+          );
+          tbody.querySelectorAll("tr[data-threading]").forEach((tr) => {
+            tr.hidden = m !== "all" && tr.dataset.threading !== m;
+          });
+        });
+      });
+
+      renderMatrix();
     })();
   </script>
 </Base>

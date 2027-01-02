@@ -81,6 +81,7 @@ const barPct = (val: number, maxVal: number) => Math.min(100, Math.max(4, (val /
               <th scope="col" class="num">Raw Lines</th>
               <th scope="col">Tier</th>
               <th scope="col">Source</th>
+              <th scope="col" class="actions-col"><span class="visually-hidden">Compare</span></th>
             </tr>
           </thead>
           <tbody id="concise-tbody">
@@ -123,6 +124,18 @@ const barPct = (val: number, maxVal: number) => Math.min(100, Math.max(4, (val /
                 <td><span class="tier-pill">{e.tier}</span></td>
                 <td class="mono">
                   <a href={`${site.repo}/blob/main/${e.file}`} target="_blank" rel="noopener noreferrer">prog.{e.ext}</a>
+                </td>
+                <td class="row-actions-cell">
+                  <button
+                    type="button"
+                    class="row-mini-btn"
+                    data-compare-toggle={e.id}
+                    aria-pressed="false"
+                    aria-label={`Pin ${e.name} to Head-to-Head Compare`}
+                    title={`Compare ${e.name}`}
+                  >
+                    <span data-compare-label>+</span>
+                  </button>
                 </td>
               </tr>
             ))}

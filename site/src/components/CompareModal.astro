@@ -1,0 +1,469 @@
+---
+import data from "../data/benchmarks.json";
+---
+<div id="compare-tray" class="compare-tray" role="region" aria-label="Pinned languages for comparison" hidden>
+  <div class="compare-tray-inner">
+    <div class="compare-tray-left">
+      <span class="compare-tray-label">Compare</span>
+      <div id="compare-tray-chips" class="compare-tray-chips"></div>
+    </div>
+    <div class="compare-tray-actions">
+      <button type="button" id="compare-share-btn" class="btn small">Share Link</button>
+      <button type="button" id="compare-clear-btn" class="btn small">Clear</button>
+      <button type="button" id="compare-open-btn" class="btn primary small">Head-to-Head</button>
+    </div>
+  </div>
+</div>
+
+<dialog id="compare-dialog" class="lb-dialog compare-dialog" closedby="any" aria-labelledby="compare-dialog-title">
+  <div class="compare-modal-head">
+    <div>
+      <h1 id="compare-dialog-title">Head-to-Head Language Arena</h1>
+      <p class="compare-modal-sub">Side-by-side speed, Peak RSS memory, conciseness, compile time, and all 20 workloads.</p>
+    </div>
+    <form method="dialog">
+      <button type="submit" class="icon-btn" value="close" aria-label="Close comparison dialog">✕ Close</button>
+    </form>
+  </div>
+
+  <div class="compare-modal-controls">
+    <div class="compare-presets" role="group" aria-label="Quick comparison presets">
+      <button type="button" class="chip-btn" data-preset="c,h,rs,go">C · H · Rust · Go</button>
+      <button type="button" class="chip-btn" data-preset="h,hv,zig,c3">H · HV · Zig · C3</button>
+      <button type="button" class="chip-btn" data-preset="go,cs,kt,swift">Go · C# · Kotlin · Swift</button>
+      <button type="button" class="chip-btn" data-preset="ts,php,ex,rb">TS · PHP · Elixir · Ruby</button>
+    </div>
+    <div class="compare-add-wrap">
+      <label for="compare-add-select" class="visually-hidden">Add language to comparison</label>
+      <select id="compare-add-select">
+        <option value="">+ Add language...</option>
+        {data.languages.map((l) => (
+          <option value={l.id}>{l.name} (#{l.rank_vs_c} · {l.geomean_vs_c.toFixed(2)}x)</option>
+        ))}
+      </select>
+    </div>
+  </div>
+
+  <div id="compare-modal-chips" class="compare-modal-chips"></div>
+
+  <div class="compare-modal-body">
+    <div class="compare-top-grid">
+      <section class="compare-card" aria-label="Multi-dimensional profile radar">
+        <div class="compare-card-head">
+          <h2>5-Axis Profile</h2>
+          <span class="muted">Outer edge = better across all 30 languages</span>
+        </div>
+        <div id="compare-radar-wrap" class="compare-radar-wrap"></div>
+      </section>
+
+      <section class="compare-card" aria-label="Summary scorecard">
+        <div class="compare-card-head">
+          <h2>Scorecard</h2>
+          <span class="muted">Green highlights the leader per metric</span>
+        </div>
+        <div id="compare-scorecard-wrap" class="compare-scorecard-wrap"></div>
+      </section>
+    </div>
+
+    <section class="compare-card" aria-label="Per-workload breakdown">
+      <div class="compare-card-head">
+        <div>
+          <h2>All 20 Workloads Breakdown</h2>
+          <p id="compare-win-tally" class="compare-win-tally"></p>
+        </div>
+        <div class="scope-tabs" id="compare-wl-mode" role="group" aria-label="Workload breakdown metric">
+          <button type="button" class="tab-btn" data-wmode="speed" aria-pressed="true">Speed (ms)</button>
+          <button type="button" class="tab-btn" data-wmode="memory" aria-pressed="false">Peak RSS</button>
+        </div>
+      </div>
+      <div id="compare-workloads-wrap" class="compare-workloads-wrap"></div>
+    </section>
+  </div>
+</dialog>
+
+<script is:inline>
+  (() => {
+    const STORAGE_KEY = "langbench_compare_ids_v1";
+    const MAX_COMPARE = 4;
+
+    const tray = document.getElementById("compare-tray");
+    const trayChips = document.getElementById("compare-tray-chips");
+    const openBtn = document.getElementById("compare-open-btn");
+    const clearBtn = document.getElementById("compare-clear-btn");
+    const shareBtn = document.getElementById("compare-share-btn");
+    const dialog = document.getElementById("compare-dialog");
+    const modalChips = document.getElementById("compare-modal-chips");
+    const addSelect = document.getElementById("compare-add-select");
+    const radarWrap = document.getElementById("compare-radar-wrap");
+    const scorecardWrap = document.getElementById("compare-scorecard-wrap");
+    const workloadsWrap = document.getElementById("compare-workloads-wrap");
+    const winTallyEl = document.getElementById("compare-win-tally");
+    const wlModeTabs = document.getElementById("compare-wl-mode");
+    if (!tray || !dialog) return;
+
+    // Fallback light-dismiss for Safari / browsers without closedby="any"
+    if (!("closedBy" in HTMLDialogElement.prototype)) {
+      const outside = (e) => {
+        const r = dialog.getBoundingClientRect();
+        return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+      };
+      let pressedOut = false;
+      dialog.addEventListener("pointerdown", (e) => { pressedOut = outside(e); });
+      dialog.addEventListener("pointerup", (e) => { if (pressedOut && outside(e)) dialog.close(); });
+    }
+    dialog.addEventListener("close", () => { dialog.returnValue = ""; });
+
+    let dataPromise = null;
+    let cachedData = null;
+    let wlMode = "speed";
+    let pinned = [];
+
+    function loadInitialPinned() {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const fromUrl = params.get("compare");
+        if (fromUrl) {
+          return fromUrl.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean).slice(0, MAX_COMPARE);
+        }
+        const saved = sessionStorage.getItem(STORAGE_KEY);
+        if (saved) {
+          const arr = JSON.parse(saved);
+          if (Array.isArray(arr)) return arr.slice(0, MAX_COMPARE);
+        }
+      } catch (_) {}
+      return [];
+    }
+
+    pinned = loadInitialPinned();
+
+    function persist() {
+      try { sessionStorage.setItem(STORAGE_KEY, JSON.stringify(pinned)); } catch (_) {}
+      try {
+        const url = new URL(window.location.href);
+        if (pinned.length) url.searchParams.set("compare", pinned.join(","));
+        else url.searchParams.delete("compare");
+        history.replaceState(null, "", url.toString());
+      } catch (_) {}
+      window.dispatchEvent(new CustomEvent("langbench:compare-change", { detail: { ids: [...pinned] } }));
+    }
+
+    async function ensureData() {
+      if (cachedData) return cachedData;
+      if (!dataPromise) {
+        dataPromise = fetch("/data.json").then((r) => r.json()).then((d) => {
+          cachedData = d;
+          return d;
+        });
+      }
+      return dataPromise;
+    }
+
+    const fmtMem = (kib) => (kib == null ? "—" : kib >= 1024 ? `${(kib / 1024).toFixed(1)} MiB` : `${Math.round(kib)} KiB`);
+
+    function syncRowButtons() {
+      document.querySelectorAll("[data-compare-toggle]").forEach((btn) => {
+        const id = btn.getAttribute("data-compare-toggle");
+        const on = pinned.includes(id);
+        btn.setAttribute("aria-pressed", on ? "true" : "false");
+        btn.classList.toggle("is-pinned", on);
+        const label = btn.querySelector("[data-compare-label]");
+        if (label) label.textContent = on ? "✓" : "+";
+      });
+    }
+
+    function renderTray() {
+      syncRowButtons();
+      if (!pinned.length) {
+        tray.hidden = true;
+        return;
+      }
+      tray.hidden = false;
+      trayChips.innerHTML = "";
+      pinned.forEach((id) => {
+        const lang = cachedData?.languages?.find((l) => l.id === id);
+        const chip = document.createElement("span");
+        chip.className = "compare-chip";
+        const dot = document.createElement("span");
+        dot.className = "compare-dot";
+        dot.style.background = lang?.color || "var(--accent)";
+        const name = document.createElement("span");
+        name.textContent = lang?.name || id.toUpperCase();
+        const rm = document.createElement("button");
+        rm.type = "button";
+        rm.className = "compare-chip-rm";
+        rm.setAttribute("aria-label", `Remove ${lang?.name || id} from comparison`);
+        rm.textContent = "×";
+        rm.addEventListener("click", () => toggle(id));
+        chip.append(dot, name, rm);
+        trayChips.appendChild(chip);
+      });
+      if (openBtn) {
+        openBtn.textContent = pinned.length >= 2 ? `Head-to-Head (${pinned.length})` : `Inspect ${pinned.length === 1 ? (cachedData?.languages?.find((l) => l.id === pinned[0])?.name || pinned[0]) : ""}`;
+      }
+    }
+
+    function buildRadarSvg(data, langs) {
+      const memById = Object.fromEntries((data.memory?.languages || []).map((m) => [m.id, m]));
+      const concById = Object.fromEntries((data.conciseness?.tasks?.[0]?.entries || []).map((c) => [c.id, c]));
+
+      const logNorm = (vals, val) => {
+        const valid = vals.filter((v) => v > 0);
+        const lo = Math.log(Math.min(...valid));
+        const hi = Math.log(Math.max(...valid));
+        if (hi <= lo || val <= 0) return 0.5;
+        // Lower value = better -> closer to 1.0
+        return Math.max(0.08, Math.min(1, 1 - (Math.log(val) - lo) / (hi - lo)));
+      };
+
+      const stVals = data.languages.map((l) => l.st_vs_c);
+      const mtVals = data.languages.map((l) => l.mt_vs_c);
+      const memVals = (data.memory?.languages || []).map((m) => m.geomean_vs_c);
+      const slocVals = (data.conciseness?.tasks?.[0]?.entries || []).map((c) => c.sloc);
+      const cmpVals = data.languages.map((l) => Math.max(l.median_compile_ms, 0.5));
+
+      const axes = [
+        { label: "ST Speed", score: (l) => logNorm(stVals, l.st_vs_c) },
+        { label: "MT Speed", score: (l) => logNorm(mtVals, l.mt_vs_c) },
+        { label: "Low RAM", score: (l) => logNorm(memVals, memById[l.id]?.geomean_vs_c ?? 10) },
+        { label: "Concise", score: (l) => logNorm(slocVals, concById[l.id]?.sloc ?? 100) },
+        { label: "Fast Build", score: (l) => logNorm(cmpVals, Math.max(l.median_compile_ms, 0.5)) },
+      ];
+
+      const W = 340, H = 270, cx = 170, cy = 138, R = 92;
+      const angleFor = (i) => (-Math.PI / 2) + (i * 2 * Math.PI) / axes.length;
+      const pt = (i, r) => [cx + Math.cos(angleFor(i)) * r, cy + Math.sin(angleFor(i)) * r];
+
+      let rings = "";
+      [0.25, 0.5, 0.75, 1].forEach((f) => {
+        const pts = axes.map((_, i) => pt(i, R * f).map((n) => n.toFixed(1)).join(",")).join(" ");
+        rings += `<polygon points="${pts}" class="radar-ring" />`;
+      });
+
+      let spokes = "";
+      let labels = "";
+      axes.forEach((ax, i) => {
+        const [x2, y2] = pt(i, R);
+        spokes += `<line x1="${cx}" y1="${cy}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" class="radar-spoke" />`;
+        const [lx, ly] = pt(i, R + 22);
+        const anchor = Math.abs(lx - cx) < 12 ? "middle" : lx > cx ? "start" : "end";
+        labels += `<text x="${lx.toFixed(1)}" y="${(ly + 4).toFixed(1)}" text-anchor="${anchor}" class="radar-label">${ax.label}</text>`;
+      });
+
+      let polys = "";
+      langs.forEach((l, li) => {
+        const coords = axes.map((ax, i) => pt(i, R * ax.score(l)));
+        const pts = coords.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
+        const dots = coords.map(([x, y], i) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.8" fill="${l.color}" stroke="var(--surface)" stroke-width="1.5"><title>${l.name} · ${axes[i].label}: ${Math.round(axes[i].score(l) * 100)}/100</title></circle>`).join("");
+        polys += `<g class="radar-series" style="--series-delay:${li * 70}ms"><polygon points="${pts}" fill="${l.color}" fill-opacity="0.18" stroke="${l.color}" stroke-width="2.3" />${dots}</g>`;
+      });
+
+      return `<svg viewBox="0 0 ${W} ${H}" class="radar-svg" role="img" aria-label="5-axis comparison radar chart">${rings}${spokes}${polys}${labels}</svg>`;
+    }
+
+    function renderModal() {
+      if (!cachedData) return;
+      const data = cachedData;
+      const langs = pinned.map((id) => data.languages.find((l) => l.id === id)).filter(Boolean);
+
+      modalChips.innerHTML = "";
+      langs.forEach((l, idx) => {
+        const pill = document.createElement("span");
+        pill.className = "compare-modal-pill";
+        pill.style.setProperty("--pill-color", l.color);
+        pill.innerHTML = `<span class="compare-dot" style="background:${l.color}"></span><strong>${l.name}</strong><span class="mono muted">#${l.rank_vs_c}</span>${idx === 0 ? '<span class="control-tag">Base</span>' : ""}`;
+        const rm = document.createElement("button");
+        rm.type = "button";
+        rm.className = "compare-chip-rm";
+        rm.setAttribute("aria-label", `Remove ${l.name}`);
+        rm.textContent = "×";
+        rm.addEventListener("click", () => toggle(l.id));
+        pill.appendChild(rm);
+        modalChips.appendChild(pill);
+      });
+
+      if (!langs.length) {
+        radarWrap.innerHTML = '<p class="muted">Pick 2–4 languages above or click + on any table row to start comparing.</p>';
+        scorecardWrap.innerHTML = "";
+        workloadsWrap.innerHTML = "";
+        if (winTallyEl) winTallyEl.textContent = "";
+        return;
+      }
+
+      radarWrap.innerHTML = buildRadarSvg(data, langs);
+
+      const memById = Object.fromEntries((data.memory?.languages || []).map((m) => [m.id, m]));
+      const concById = Object.fromEntries((data.conciseness?.tasks?.[0]?.entries || []).map((c) => [c.id, c]));
+
+      const metrics = [
+        { label: "Speed Score (C=100)", better: "high", val: (l) => l.score_c100, fmt: (v) => v.toFixed(1) },
+        { label: "Speed vs C", better: "low", val: (l) => l.geomean_vs_c, fmt: (v) => `${v.toFixed(3)}x` },
+        { label: "Single-Threaded", better: "low", val: (l) => l.st_vs_c, fmt: (v) => `${v.toFixed(3)}x` },
+        { label: "Multi-Threaded", better: "low", val: (l) => l.mt_vs_c, fmt: (v) => `${v.toFixed(3)}x` },
+        { label: "Peak RSS vs C", better: "low", val: (l) => memById[l.id]?.geomean_vs_c ?? null, fmt: (v) => `${v.toFixed(3)}x` },
+        { label: "Median Peak RSS", better: "low", val: (l) => memById[l.id]?.median_rss_kib ?? null, fmt: (v) => fmtMem(v) },
+        { label: "Conciseness (SLOC)", better: "low", val: (l) => concById[l.id]?.sloc ?? null, fmt: (v) => `${v} lines` },
+        { label: "Compile (median)", better: "low", val: (l) => l.median_compile_ms, fmt: (v) => v === 0 ? "0 ms (interp)" : `${v.toFixed(1)} ms` },
+        { label: "Binary Size", better: "low", val: (l) => l.median_size_kib, fmt: (v) => v === 0 ? "—" : `${v.toFixed(0)} KiB` },
+      ];
+
+      let scHtml = `<table class="data-table compare-sc-table"><thead><tr><th>Metric</th>${langs.map((l) => `<th class="num"><span class="compare-dot" style="background:${l.color}"></span> ${l.name}</th>`).join("")}</tr></thead><tbody>`;
+      metrics.forEach((m) => {
+        const vals = langs.map((l) => m.val(l));
+        const valid = vals.filter((v) => v != null && v > 0);
+        const best = valid.length > 1 ? (m.better === "high" ? Math.max(...valid) : Math.min(...valid)) : null;
+        scHtml += `<tr><th>${m.label}</th>${vals.map((v) => {
+          const win = best != null && v === best;
+          return `<td class="num mono${win ? " best-cell" : ""}">${v == null ? "—" : m.fmt(v)}</td>`;
+        }).join("")}</tr>`;
+      });
+      scHtml += `</tbody></table>`;
+      scorecardWrap.innerHTML = scHtml;
+
+      // Per-workload breakdown
+      const wins = Object.fromEntries(langs.map((l) => [l.id, 0]));
+      const matrix = wlMode === "speed" ? data.matrix_ms : (data.memory?.rss_matrix_kib || {});
+      let wlHtml = "";
+      data.workloads.forEach((w) => {
+        const vals = langs.map((l) => ({ lang: l, v: matrix[w.id]?.[l.id] ?? 0 }));
+        const valid = vals.filter((x) => x.v > 0);
+        const minV = valid.length ? Math.min(...valid.map((x) => x.v)) : 1;
+        const maxV = valid.length ? Math.max(...valid.map((x) => x.v)) : 1;
+        const winner = valid.find((x) => x.v === minV);
+        if (winner) wins[winner.lang.id] += 1;
+        const baseV = vals[0]?.v || minV;
+
+        wlHtml += `<div class="compare-wl-item">
+          <div class="compare-wl-meta">
+            <a class="mono" href="/workloads/${w.id}/">${w.id}</a>
+            <span class="tag">${w.threading === "multi-threaded" ? "MT" : "ST"}</span>
+          </div>
+          <div class="compare-wl-bars">
+            ${vals.map(({ lang, v }, idx) => {
+              const pct = maxV > 0 ? Math.max(4, Math.min(100, (v / maxV) * 100)) : 4;
+              const isWin = winner && winner.lang.id === lang.id && langs.length > 1;
+              let delta = "";
+              if (idx > 0 && baseV > 0 && v > 0) {
+                const ratio = v / baseV;
+                if (ratio < 0.995) delta = `<span class="delta-faster">${(baseV / v).toFixed(2)}x faster</span>`;
+                else if (ratio > 1.005) delta = `<span class="delta-slower">${ratio.toFixed(2)}x slower</span>`;
+                else delta = `<span class="muted">~equal</span>`;
+              }
+              const formatted = wlMode === "speed" ? `${v.toFixed(2)} ms` : fmtMem(v);
+              return `<div class="compare-wl-bar-row${isWin ? " is-win" : ""}">
+                <span class="compare-wl-lang">${lang.name}</span>
+                <span class="bar-track"><span class="bar-fill" style="width:${pct.toFixed(1)}%;background:${lang.color}"></span></span>
+                <span class="mono compare-wl-val">${formatted}</span>
+                <span class="mono compare-wl-delta">${delta}</span>
+              </div>`;
+            }).join("")}
+          </div>
+        </div>`;
+      });
+      workloadsWrap.innerHTML = wlHtml;
+
+      if (winTallyEl) {
+        const unitLabel = wlMode === "speed" ? "workload speed wins" : "lowest-RAM wins";
+        winTallyEl.innerHTML = langs
+          .map((l) => `<span class="tally-pill"><span class="compare-dot" style="background:${l.color}"></span><strong>${l.name}</strong> ${wins[l.id]}</span>`)
+          .join(" ") + ` <span class="muted">(${unitLabel})</span>`;
+      }
+    }
+
+    async function toggle(id) {
+      if (!id) return;
+      await ensureData();
+      const idx = pinned.indexOf(id);
+      if (idx >= 0) {
+        pinned.splice(idx, 1);
+      } else {
+        if (pinned.length >= MAX_COMPARE) pinned.shift();
+        pinned.push(id);
+      }
+      persist();
+      renderTray();
+      if (dialog.open) renderModal();
+    }
+
+    async function openWith(ids) {
+      await ensureData();
+      pinned = ids.slice(0, MAX_COMPARE);
+      persist();
+      renderTray();
+      renderModal();
+      if (!dialog.open) dialog.showModal();
+    }
+
+    async function openModal() {
+      await ensureData();
+      if (!pinned.length) pinned = ["c", "h", "rs", "go"];
+      persist();
+      renderTray();
+      renderModal();
+      if (!dialog.open) dialog.showModal();
+    }
+
+    openBtn?.addEventListener("click", openModal);
+    clearBtn?.addEventListener("click", () => {
+      pinned = [];
+      persist();
+      renderTray();
+      if (dialog.open) dialog.close();
+    });
+    shareBtn?.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(window.location.href);
+        const orig = shareBtn.textContent;
+        shareBtn.textContent = "Copied!";
+        setTimeout(() => { shareBtn.textContent = orig; }, 1600);
+      } catch (_) {}
+    });
+
+    dialog.querySelectorAll("[data-preset]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const ids = (btn.getAttribute("data-preset") || "").split(",").filter(Boolean);
+        openWith(ids);
+      });
+    });
+
+    addSelect?.addEventListener("change", () => {
+      const id = addSelect.value;
+      if (id && !pinned.includes(id)) toggle(id);
+      addSelect.value = "";
+    });
+
+    wlModeTabs?.querySelectorAll("[data-wmode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        wlMode = btn.getAttribute("data-wmode") || "speed";
+        wlModeTabs.querySelectorAll("[data-wmode]").forEach((b) =>
+          b.setAttribute("aria-pressed", b === btn ? "true" : "false")
+        );
+        renderModal();
+      });
+    });
+
+    document.addEventListener("click", (ev) => {
+      const btn = ev.target.closest?.("[data-compare-toggle]");
+      if (!btn) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      toggle(btn.getAttribute("data-compare-toggle"));
+    });
+
+    window.__lbCompare = {
+      toggle,
+      open: openModal,
+      openWith,
+      has: (id) => pinned.includes(id),
+      get: () => [...pinned],
+    };
+
+    if (pinned.length) {
+      ensureData().then(() => {
+        renderTray();
+        if (new URLSearchParams(window.location.search).get("arena") === "1") openModal();
+      });
+    } else {
+      syncRowButtons();
+    }
+  })();
+</script>
