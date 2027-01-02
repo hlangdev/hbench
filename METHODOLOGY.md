@@ -127,7 +127,7 @@ runners reject that configuration for MT measurements. The suite does not prove
 that fallback threads execute CPU work concurrently on every runtime.
 
 Release flags are toolchain defaults, not a normalized instruction-set or safety
-configuration. For example, Sweat (`1.3.2`) and Zig (`-O ReleaseFast`) emit
+configuration. For example, Sweat (`1.3.3`) and Zig (`-O ReleaseFast`) emit
 512-bit AVX-512 (`%zmm`) by default on the Ryzen 9 7950X host, Dewdrop (`0.9.0`)
 emits 256-bit `x86-64-v3` (AVX2/FMA) by default, C3 (`0.8.7`) emits 256-bit
 AVX (`%ymm`, default `--x86cpu=avx1`), and Vx (`0.0.8`) compiles for the host
