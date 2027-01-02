@@ -1,6 +1,6 @@
 #!/usr/bin/env sh
 # SPDX-License-Identifier: BSD-3-Clause
-# Copyright (c) 2026 buntatoes
+# Copyright (c) 2026 The H Project Contributors
 #
 # Build and install hbench (hlbench CLI, hlbench-gui desktop app, and benchmark
 # suite data) into PREFIX (default: $HOME/.local), and register the desktop
