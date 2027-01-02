@@ -54,13 +54,13 @@ with or endorsed by them.
    - License: Apache-2.0 / MIT (Devicon).
 
 10. H (`site/public/logos/h.png`)
-    - Owner: The H Project (`hlangdev/h-lang`)
-    - Source: https://github.com/hlangdev/h-lang/blob/main/logo.png
+    - Owner: The H Project (`hlangdev/H`)
+    - Source: https://github.com/hlangdev/H/blob/main/logo.png
     - License: Apache-2.0.
 
 11. HV (`site/public/logos/hv.png`)
-    - Owner: The H Project (`hlangdev/hv-lang`)
-    - Source: https://github.com/hlangdev/hv-lang/blob/main/logo.png
+    - Owner: The H Project (`hlangdev/HV`)
+    - Source: https://github.com/hlangdev/HV/blob/main/logo.png
     - License: Apache-2.0.
 
 12. Alien (`site/public/logos/aln.svg`)

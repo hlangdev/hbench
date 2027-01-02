@@ -4,8 +4,8 @@
 
 For harness rules and scoring details, see [`METHODOLOGY.md`](METHODOLOGY.md). Interactive tables, per-workload matrices, and control-baseline switching live at [langbench.org](https://langbench.org). Language-specific benchmark logs are maintained in:
 
-- **H** (`hlc 0.5.6`): [langbench.org](https://langbench.org) ([`hlangdev/h-lang`](https://github.com/hlangdev/h-lang))
-- **HV** (`hvc 0.1.3`): [`hlangdev/hv-lang`](https://github.com/hlangdev/hv-lang) — [`BENCHMARKS.md`](https://github.com/hlangdev/hv-lang/blob/main/BENCHMARKS.md)
+- **H** (`hlc 0.5.6`): [langbench.org](https://langbench.org) ([`hlangdev/H`](https://github.com/hlangdev/H))
+- **HV** (`hvc 0.1.3`): [`hlangdev/HV`](https://github.com/hlangdev/HV) — [`BENCHMARKS.md`](https://github.com/hlangdev/HV/blob/main/BENCHMARKS.md)
 
 ---
 
