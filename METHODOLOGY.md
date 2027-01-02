@@ -129,16 +129,16 @@ that fallback threads execute CPU work concurrently on every runtime.
 Release flags are toolchain defaults, not a normalized instruction-set or safety
 configuration. For example, Sweat (`1.3.2`) and Zig (`-O ReleaseFast`) emit
 512-bit AVX-512 (`%zmm`) by default on the Ryzen 9 7950X host, Dewdrop (`0.9.0`)
-emits 256-bit `x86-64-v3` (AVX2/FMA) by default, C3 (`0.8.7`) emits 256-bit
-AVX (`%ymm`, default `--x86cpu=avx1`), and Vx (`0.0.8`) compiles for the host
-CPU (no baseline `x86_64` flag; AVX2/AVX-512 where available) and uses cleared
-`std::arena::RefArena` arenas on `08` and `20`, while C, C++, H (`--no-gc`), HV,
-Rust, and Mach (`8.30.0`) target baseline `x86_64` SSE2. For memory safety,
-Rust, Go, C#, F#, Kotlin, Swift, Blood, and Sweat keep bounds checks on, Dewdrop
-compiles with `--prove-strict` to formally certify zero-`assume` bounds and
-guard elision on safe arrays, while C, C++, C3 (`-O3` implies `--safe=no`), H
-(`--no-gc`), D (`-boundscheck=off`), Zig (`-O ReleaseFast`), Mach, and Vx use
-unchecked compute indexing.
+and Mach (`8.31.1`) emit 256-bit `x86-64-v3` (AVX2/FMA) by default, C3
+(`0.8.7`) emits 256-bit AVX (`%ymm`, default `--x86cpu=avx1`), and Vx (`0.0.8`)
+compiles for the host CPU (no baseline `x86_64` flag; AVX2/AVX-512 where
+available) and uses cleared `std::arena::RefArena` arenas on `08` and `20`,
+while C, C++, H (`--no-gc`), HV, and Rust target baseline `x86_64` SSE2. For
+memory safety, Rust, Go, C#, F#, Kotlin, Swift, Blood, and Sweat keep bounds
+checks on, Dewdrop compiles with `--prove-strict` to formally certify
+zero-`assume` bounds and guard elision on safe arrays, while C, C++, C3 (`-O3`
+implies `--safe=no`), H (`--no-gc`), D (`-boundscheck=off`), Zig
+(`-O ReleaseFast`), Mach, and Vx use unchecked compute indexing.
 Publish exact versions and flags, CPU, OS, warmup count, run count, and raw
 samples. Use matching hardware and runtime settings, avoid competing jobs, and
 repeat complete runs before interpreting small differences. Do not use
